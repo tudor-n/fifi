@@ -63,7 +63,7 @@ All PETG unless noted. No supports needed in the orientation given, except one s
 | `print_sensor_bracket` (left) + `print_sensor_bracket_R` | 1 + 1 | Outer face down. Dark filament is best |
 | `print_strap` | 2 | Motor straps |
 | `print_chassis` | 1 | Plate down. About 118 × 118 mm, 97 mm tall at the display brackets |
-| `print_front_shelf` | 1 | Pico shelf behind the display; the Pico sits on four pegs in its own holes |
+| `print_front_shelf` | 1 | Pico shelf v2 (27 Nov): 3 posts, notch round the 470 µF, wire slot open at the back; the Pico sits on four 7.5 mm pegs in its own holes |
 | `print_battery_shelf` | 1 | Holds the 2S holder |
 | `print_wheel_tub` + `print_wheel_tub_R` | 1 + 1 | Liner face down |
 | `print_mid_deck` | 1 | Deck side down, about 66 mm tall. Natural (translucent) PETG lets the bottle sensor see through the 0.6 mm skin under the well; otherwise use a microswitch there |
@@ -81,7 +81,7 @@ Everything is sized for **M3×10** as the short screw (M3×8 also works everywhe
 | Motor straps → chassis | 4 × M3×20 | 4, in pockets under the plate |
 | Casters → sprung blocks | 4 × M3×10, **from the top** through the flange. Drill the flange holes out to 3.2 mm, or let the screw cut its way | none (self-tapping into the blocks) |
 | Sensor brackets → plate | 4 × M3×10 (sticks out ~4 mm under the plate; fine) | 4, in pockets under the plate |
-| Shelves → posts | 8 × M3×10 | none (self-tapping into the posts) |
+| Shelves → posts | 7 × M3×10 (Pico shelf v2 uses 3 of its 4 posts: the inner-right one is under the 470 µF) | none (self-tapping into the posts) |
 | IMU → post | 1 × M3×10 | none (self-tapping) |
 | Wheel tubs → mid deck | 2 × M3×10, countersunk, from the top of the deck | none (self-tapping) |
 | Mid deck → legs | 4 × M3×10, countersunk, from the top of the deck (all four legs on the chassis, outside the well) | none (self-tapping) |

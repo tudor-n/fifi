@@ -158,6 +158,10 @@ chg_x0 = -56;  chg_y0 = -53.8; // PCB rear end and outer face (clear of the shel
 chg_z0 = plate_top + 1;   // board edge rests on the sill base
 // ---------- Pico perfboard on the front shelf: Pico at the -y end so its USB meets the right wall
 pico_cx = 33.55;  pico_cy = -10.5;   // Pico centre, on its shelf behind the display; USB end towards -y
+pico_standoff = 7.5;  // Pico underside above the shelf top (was 2.5): clears the 470 uF + the header stubs under the Pico
+// 470 uF on the power board's front (as built, 27 Nov): 6.3 mm can lying flat, pointing forward,
+// right over the inner-right shelf post (25.2, -9), its underside ~1 mm above the post top
+cap_d = 6.3;  cap_cy = -9.7;  cap_z0 = 25;  cap_x1 = 29.6;   // [measured 27 Nov] cap_x1 = its front end
 
 // ---------- layer stack
 // chassis -> wheel tubs -> MID DECK (roof over phase 1, carries all of phase 2) -> one-piece OUTER SHELL

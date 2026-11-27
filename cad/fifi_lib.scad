@@ -227,17 +227,19 @@ module post(x0, y0, x1, y1, z1) {
 // front shelf: Pico perfboard on four pegs
 // Pico shelf (v3): behind the display, above the front caster. The Pico sits on four pegs in its own holes.
 fs_posts = [[25.2, -9], [25.2, 9], [41.5, ps_y0 + 3], [41.5, ps_y1 - 3]];   // clear of the front caster cut
-module front_shelf() {
+fs_used = [fs_posts[1], fs_posts[2], fs_posts[3]];   // v2 shelf: post (25.2, -9) is under the 470 uF, unused
+module front_shelf() {   // v2 (27 Nov): 3 posts, notch round the 470 uF, open wire slot, taller Pico pegs
     top = front_shelf_z + shelf_t;
     difference() {
         translate([ps_x0, ps_y0, front_shelf_z]) cube([ps_x1 - ps_x0, ps_y1 - ps_y0, shelf_t]);
-        for (p = fs_posts) translate([p[0], p[1], 0]) cylinder(d = m3_d, h = 60);
-        translate([28.5, pico_cy + pico_l / 2 + 1.5, front_shelf_z - 1]) cube([11.5, 6, shelf_t + 2]);   // wire pass
+        for (p = fs_used) translate([p[0], p[1], 0]) cylinder(d = m3_d, h = 60);
+        translate([ps_x0 - 1, cap_cy - cap_d / 2 - 2, front_shelf_z - 1]) cube([cap_x1 + 2 - ps_x0 + 1, cap_d + 4, shelf_t + 2]);   // 470 uF notch, 2 mm clearance
+        translate([ps_x0 - 1, pico_cy + pico_l / 2 + 1.5, front_shelf_z - 1]) cube([38.5 - ps_x0 + 1, 10.5, shelf_t + 2]);   // wire slot, open at the back
     }
     for (sx = [-1, 1], sy = [-1, 1])   // Pico holes: 11.4 x 47.0 mm
         translate([pico_cx + sx * 5.7, pico_cy + sy * 23.5, top - eps]) {
-            cylinder(d = 4, h = 2.5);
-            cylinder(d = 1.8, h = 2.5 + 1 + 1.5);
+            cylinder(d = 4.5, h = pico_standoff);
+            cylinder(d = 1.8, h = pico_standoff + 1 + 1.5);
         }
 }
 
@@ -407,9 +409,9 @@ module battery() {
     color("royalblue") for (sx = [-1, 1]) translate([bh_cx + sx * 9.6, 0, z0 + 2 + 9.25]) rotate([90, 0, 0]) cylinder(d = 18.5, h = 65, center = true);
 }
 
-pico_usb_z = front_shelf_z + shelf_t + 2.5 + 1 + 1.5;   // micro-USB centre height
+pico_usb_z = front_shelf_z + shelf_t + pico_standoff + 1 + 1.5;   // micro-USB centre height
 module pico_board() {
-    z0 = front_shelf_z + shelf_t + 2.5;
+    z0 = front_shelf_z + shelf_t + pico_standoff;
     y0 = pico_cy - pico_l / 2;
     color("green") translate([pico_cx - pico_w / 2, y0, z0]) cube([pico_w, pico_l, 1]);
     color("silver") translate([pico_cx - 4, y0 - 1.3, z0 + 1]) cube([8, 5.5, 3]);   // micro-USB
@@ -422,6 +424,7 @@ module power_board() {   // DRV8833 + buck; the TCST resistors and the battery d
     z0 = plate_top + 7;
     color("red")    translate([pb_x + perf_t, pb_y0 + 0.2, z0]) cube([5, drv_l, drv_w]);
     color("blue")   translate([pb_x + perf_t, pb_y0 + 0.2 + drv_l + 0.4, z0]) cube([6, buck_l, buck_w]);
+    color("darkgreen") translate([pb_x + perf_t, cap_cy, cap_z0 + cap_d / 2]) rotate([0, 90, 0]) cylinder(d = cap_d, h = cap_x1 - pb_x - perf_t);   // 470 uF, lying forward
 }
 chg_usb_y = chg_y0 + perf_t + 1.6;  chg_usb_z = chg_z0 + chg_w / 2;
 module charger_board() {

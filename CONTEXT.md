@@ -1,6 +1,6 @@
 # fifi — project context (handoff for a new chat)
 
-_Last updated: 27 Nov 2026. Paste or attach this file at the start of a new chat to pick up where we left off._
+_Last updated: 27 Nov 2026 (evening: Pico shelf v2; folder is now a git repo)._ Paste or attach this file at the start of a new chat to pick up where we left off._
 
 ## 0. START HERE — state on 27 Nov 2026
 
@@ -9,7 +9,7 @@ _Last updated: 27 Nov 2026. Paste or attach this file at the start of a new chat
 **Next steps, in order** (cells OUT of the holder while soldering):
 1. Battery-side tidy: move the 18 AWG + blue Dupont off the left tyre; trim zip-tie tails (one lies across the holder); insulate the bare switch pins; hot-glue the switch (now at the **back left**); tape-insulate + hot-glue the BMS; fix the fuse holder flat along the right wall/rear edge with one end reachable.
 2. Power board loose ends: insulate the bare back-side links; tape under the Pico area (caster screw heads).
-3. **New Pico shelf** (small reprint on the same 4 posts — Tudor agreed to this one): clean cutout for the 470 uF, Pico back on its 4 pegs (holes 11.4 x 47), wider wire pass. **Waiting on Tudor's measurements:** (a) how far the 470 uF's end sticks out in front of the power board's front face, and the height of its top above the plate; (b) anything else under the shelf footprint and its height; (c) are all 4 shelf posts intact; (d) Pico header pins facing up for Dupont plugs (recommended) or wires soldered to the pads. Plus a side photo. Shelf module: `front_shelf()` in fifi_lib.scad, posts `fs_posts`, `front_shelf_z` 24, `ps_x0` 23.
+3. **Pico shelf v2: DONE in CAD 27 Nov, ready to print** (`print_front_shelf.stl`, PETG, flat side down; render `cad/renders/pico_shelf.png`; old STL in `cad/_old/print_front_shelf_v1.stl`). From Tudor's measurements + 3 photos: the 470 uF (16 V, 6.3 mm can) lies flat pointing forward, right over the inner-right post (25.2, -9), underside ~1 mm above the post top (cap z 25-31.4, front end x ~29.6). So: shelf on 3 posts (3 x M3x10; that post unused), 2 mm notch round the cap, wire slot 15.5 x 10.5 open at the back, Pico pegs 7.5 mm tall (was 2.5) so the Pico underside sits at z 34.5, ~3 mm above the cap (room for the header stubs). New params: `pico_standoff`, `cap_d/cap_cy/cap_z0/cap_x1`; the cap is now in `power_board()`. Collision check on the 27 pairs with the shelf/Pico/power board: clean (only expected contacts). Pico: **headers facing up + Dupont plugs** (decided).
 4. Pico wiring (Dupont plugs at the Pico end recommended so it can come out):
 
 | From | Pico |
@@ -39,6 +39,7 @@ IMU's other pins (EDA, ECL, AD0, INT, NCS, FSYNC) unconnected for now. Twist eac
 - IMU sits chip-up above the power board's top edge -> mid deck underside pocket
 - DRV8833 module real size (photo estimate ~21 x 17, pin columns 7 holes apart) and the IMU on the board
 - wire channels / tie points on the plate (wiring tidy was painful)
+- **mid deck: opening/pocket above the Pico** - with the Pico 5 mm higher (top ~z 35.5), upright Dupont plugs reach ~z 52 but the deck underside is z 46. (The shell's micro-USB opening already follows `pico_usb_z`, now z 37.)
 
 **Tools/session notes for Claude:** project folder on Tudor's PC = `/home/tudor/dev/fifi` (via the desktop device bridge; it drops sometimes). Files were accidentally deleted on 25 Nov and recovered from the Trash on 27 Nov — suggest git or a synced folder. Explain the interpretation before applying numbers; list all needed measurements first, then change everything at once; keep answers short; renders marked "latest version", old ones to `_old/`.
 
