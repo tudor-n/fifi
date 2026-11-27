@@ -1,0 +1,191 @@
+// fifi phase 1 - shared parameters (all mm)
+// Frame: x = forward (display side), y = left, z = up.
+// Origin = centre of the footprint, on the floor. Wheel axle along y at x = 0.
+// Values marked [measure] are nominal: measure your part with calipers and edit here.
+
+$fn = 72;
+
+// ---------- footprint and base plate
+foot      = 118;     // square footprint (DESIGN: < 120)
+corner_r  = 8;       // rounded corners shrink the turning sweep
+plate_z   = 10;      // belly clearance = plate underside height
+plate_t   = 3;
+plate_top = plate_z + plate_t;
+
+// ---------- wheels with two O-ring tyres each
+wheel_od     = 42;                     // over the O-rings
+axle_z       = wheel_od/2;
+oring_cs     = 3.0;                    // [measure] O-ring cross-section
+oring_squash = 0.2;                    // how far the ring sinks into the groove under load
+groove_d     = wheel_od - 2*oring_cs + 2*oring_squash;   // groove bottom diameter (36.4)
+land_d       = wheel_od - oring_cs;    // rim between grooves: ring stands half proud
+groove_w     = oring_cs + 0.4;
+land_w       = 1.2;
+lip_w        = 1.0;
+tread_w      = 2*lip_w + 2*groove_w + land_w;            // 10
+hub_r        = 6;                      // tube between encoder disc and tread
+side_margin  = 0.5;                    // tread outer face to footprint edge
+grub_hole    = true;                   // radial hole for an M3 set screw (M3x4..M3x8, headless) on the D flat
+grub_z       = 5.5;                    // hole centre from the hub's inner face: between the disc peg (0-1.2) and the shaft tip (9.4)
+
+// ---------- N20 gearmotor  [measured 2026-11-14]
+n20_w       = 12.03; // gearbox and can width (horizontal, x)   [measured: can 12.03, gearbox 11.98]
+n20_h       = 10.02; // height across the can flats (z)       [measured: can 10.02, gearbox 9.98]
+n20_gear_l  = 9.13;  // [measured]
+n20_can_l   = 15.02; // [measured: gearbox + motor body 24.15]
+n20_cap_l   = 2;     // end cap + terminals behind the can  [checked: terminals ~2 mm, shaft centred]
+n20_len     = n20_gear_l + n20_can_l + n20_cap_l;
+shaft_d     = 2.98;  // [measured]
+shaft_flat  = 2.46;  // across the D flat [measured]
+shaft_l     = 10.36; // from gearbox face [measured: 34.51 shaft tip to back of can - 24.15 body]
+bore_tol    = 0.11;  // 0.15 had a bit of play (test 2), 0.08 was too tight to push on (16 Nov)
+gear_gap    = 1.0;   // gearbox face to hub inner face
+
+// ---------- encoder disc (part of the wheel hub)
+disc_t        = 1.2;
+slots         = 24;
+disc_to_tread = 11.5;  // disc centre plane to tread inner face: room for the sensor (14.5 mm along the shaft) + the wheel tub
+disc_hex      = 9;     // the disc is a separate print: it pushes onto a hex peg on the hub (can't spin)
+disc_hex_tol  = 0.15;  // hex hole clearance; a drop of superglue holds it on
+
+// ---------- TCST2103 slot sensor  [measured 2026-11-14, ears cut off]
+// Orientation: the gap cuts ACROSS the sensor's width, in the middle of its length, so the two
+// blocks (emitter, detector) sit end to end. The length runs along the shaft (y), the width
+// around the rim (tangential), the height radially (open face towards the axle).
+tcst_l         = 11.88; // block length, along the shaft (y)   [measured]
+tcst_w         = 6.06;  // width, around the rim (tangential)   [measured 6.0-6.06]
+tcst_h         = 10.17; // open face to lead face (radial)   [measured]
+tcst_base_t    = 2.9;   // base plate under the gap (10.17 - 7.27)
+tcst_stub_l    = 14.49; // end to end over what is left of the cut-off ears   [measured]
+tcst_slot_l    = 15.5;  // pocket length along the shaft: takes uneven ear stubs up to 15.3
+tcst_slide     = 0.75;  // extra pocket width each way around the rim: slide sensor B to tune quadrature
+tcst_gap       = 3.1;   // datasheet
+tcst_gap_depth = 7.27;  // arm tops to the floor of the gap   [measured]
+tcst_axis      = 4.0;   // open face to optical axis (datasheet-ish; the slot band tolerates 2.1-5.3)
+tcst_r_open    = 10.3;  // radius where the sensor's open face sits (design choice)
+tcst_tol       = 0.2;
+quad_k         = 3;     // sensors sit (k + 1/4) slot pitches apart -> quadrature A/B
+phiA           = 75;    // angle of sensor A from +x, in the x-z plane (deg)
+
+// ---------- derived: wheel stack along y (left side; right side mirrors)
+g         = foot/2 - side_margin - tread_w - disc_to_tread - disc_t/2 - gear_gap; // gearbox face
+disc_c    = g + gear_gap + disc_t/2;
+tread_y0  = disc_c + disc_to_tread;
+tread_y1  = tread_y0 + tread_w;
+motor_y0  = g - n20_len;                 // inner end of each motor
+track     = 2*(tread_y0 + tread_w/2);
+
+r_s       = tcst_r_open + tcst_axis;     // optical axis radius
+gap_floor = tcst_r_open + tcst_gap_depth;
+disc_r    = gap_floor - 0.7;
+slot_r1   = disc_r - 1.2;
+slot_r0   = slot_r1 - 3.2;
+phiB      = phiA - (quad_k + 0.25) * 360/slots;
+band_r0   = disc_r + 1.2;
+band_r1   = tcst_r_open + tcst_h + tcst_tol + 2.0;     // 2 mm lip outside the lead face
+band_y0   = disc_c - tcst_slot_l/2 - 1.0;   // 1 mm pocket end walls
+band_y1   = disc_c + tcst_slot_l/2 + 1.0;
+band_phi0 = phiB - 18;
+band_phi1 = phiA + 18;
+foot_x0   = band_r0;
+foot_x1   = band_r1;
+
+// ---------- motor saddle (in the chassis) + strap (separate print)
+saddle_hw = 12;
+saddle_y0 = motor_y0 + 1;
+saddle_y1 = g - 3.5;
+strap_y0  = g - n20_gear_l - n20_can_l + 2;
+strap_y1  = strap_y0 + 10;
+strap_top = axle_z + n20_h/2 + 3.5;
+m3_x      = 9.5;
+m3_d      = 3.3;
+m3_tap_d  = 2.8;     // M3 screwed straight into PETG
+m3_nut_af = 5.8;     // hex across flats, with clearance
+m3_nut_h  = 3.0;     // pocket depth
+
+// ---------- W420 ball caster  [measured 2026-11-14]
+cst_flange_l = 50.53;  // along y, the screw-hole line   [measured]
+cst_flange_w = 24.52;  // along x   [measured]
+cst_flange_t = 2.95;   // [measured]
+cst_hole_sp  = 39.9;   // hole centres   [measured: 42.82 outer edges - 2.92 hole]
+cst_hole_d   = 2.92;   // [measured]; drill to 3.2 or let the M3 cut its way
+cst_cage_d   = 23.72;  // 4 pillars round the ball   [measured]
+cst_h        = 19.43;  // flange top (mounting face) to ball bottom   [measured]
+cst_ball_d   = 12.68;  // [measured]
+cst_x        = 41;     // caster centre, front (+x) and rear (-x); keeps the front screw heads clear of the display
+// The flange sits on two raised blocks (one under each screw), screwed from the top (M3x8
+// self-tapping into the block). Each block hangs off the plate on one thin beam (the flexure);
+// the open middle lets the cage drop through the plate.
+cst_preload  = 0.0;    // ball bottom this far below the floor with the flexure relaxed (0 = just touching)
+pad_top      = cst_h - cst_flange_t - cst_preload;   // 16.48: block top = flange underside
+blk_hx       = 12;     // block half-length in x (flange is 24.52)
+blk_y0       = 12.6;   // block inner edge (cage radius 11.86)
+blk_y1       = 27;     // block outer edge (flange ends at 25.27)
+flex_L       = 22;     // beam length: longer / thinner = softer
+flex_t       = 1.0;    // beam thickness (vertical) - about 1.9 N/mm per caster
+flex_w       = 5;
+slot_gap     = 1.2;    // cut around blocks and beams
+
+// ---------- shelves
+shelf_t       = 3;
+front_shelf_z = 24;  // underside
+batt_shelf_z  = 22;  // underside
+
+// ---------- 2S 18650 holder  [measure]
+bh_l  = 77;  bh_w = 41;  bh_h = 20;
+bh_cx = -34;
+
+// ---------- power board (DRV8833 + buck), cut to pb_l so its far end leaves a cable pass
+pb_l = 45;  pb_y0 = -27.5;   // clear of the right sensor bracket
+fit_extra = 0.6;   // extra slack in the board and charger sill grooves (boards vary)
+// Pico shelf behind the display
+ps_x0 = 23.0;  ps_x1 = 44.6;  ps_y0 = -36;  ps_y1 = 35;
+
+// ---------- boards  [measure]
+perf_l = 70;  perf_w = 30;  perf_t = 1.6;
+pico_l = 51;  pico_w = 21;
+imu_l  = 25.5; imu_w = 15.5;
+drv_l  = 18.5; drv_w = 16;
+buck_l = 22;  buck_w = 17;
+chg_l  = 28;  chg_w  = 17;
+bms_l  = 30;  bms_w  = 15;  bms_h = 4;
+sw_cut_x = 13.2; sw_cut_z = 19.2;      // KCD-1 panel cutout
+sw_body_x = 15;  sw_body_z = 19;  sw_body_d = 18;  // [measure] depth incl. soldered terminals
+sw_x  = 33.5;  sw_z = 27;      // left side wall, between the wheel and the display
+
+// ---------- charger board: stands vertically against the right wall, USB-C out the back
+chg_x0 = -56;  chg_y0 = -53.8; // PCB rear end and outer face (clear of the shell's rounded corner)
+chg_z0 = plate_top + 1;   // board edge rests on the sill base
+// ---------- Pico perfboard on the front shelf: Pico at the -y end so its USB meets the right wall
+pico_cx = 33.55;  pico_cy = -10.5;   // Pico centre, on its shelf behind the display; USB end towards -y
+
+// ---------- layer stack
+// chassis -> wheel tubs -> MID DECK (roof over phase 1, carries all of phase 2) -> one-piece OUTER SHELL
+shell_t   = 2;      // outer shell wall
+shell_gap = 0.2;    // outer shell inner face to anything inside
+in_face   = foot / 2 - shell_t;          // 57: outer shell inner face
+deck_z    = 46;     // mid deck underside
+deck_t    = 3;
+deck_top  = deck_z + deck_t;             // 49
+tub_gap   = 2;      // tyre to wheel tub
+tub_t     = 1.6;
+top_z     = 114;    // outer shell top surface (v3: the display sits in the lower bay)
+top_r     = 8;      // rounding of the outer shell's top edges
+// outer-shell screw points (M1.7 x 6 micro screws, horizontal through the wall)
+// [wall, position along the wall]  wall: "F" front +x, "B" back -x, "L" left +y, "R" right -y
+os_tabs   = [["B", 31], ["B", -31], ["F", 31], ["F", -31], ["L", -45], ["R", 38]];   // on the chassis
+os_bosses = [["L", 40], ["R", 40], ["B", 0], ["B", -15], ["L", -12], ["R", -12]];   // on the mid deck
+m17_pilot = 1.4;    // M1.7 self-tapping pilot
+m17_clear = 2.0;
+// mid-deck legs (6x6 columns): three on the chassis, one on the front shelf
+deck_legs = [[-52, 50], [-53, -45], [53, 50.5], [53, -50.5]];
+
+// ---------- phase 2 parts  [nominal]
+disp_w   = 86;  disp_t = 12;  disp_win = 74;   // 4" 480x480 board, window over the active area
+disp_z0  = plate_top + 8;      // display bottom edge: just above the front caster's screw heads
+well_d   = 84;  well_wall = 2;                 // bottle well (sealed; its floor is the mid deck)
+spk_d    = 23;  spk_t = 5;  spk_y = 40;  spk_z = 72;   // speaker on the back wall, left
+amp_l    = 18;  amp_xy = [-40, -47];
+btn_xy   = [-48.7, -30];                          // button on the top, rear-right
+tcrt_l   = 32;  tcrt_w = 14;  tcrt_h = 8;       // bottle sensor under the well floor
+bottle_d = 65;  bottle_h = 210;

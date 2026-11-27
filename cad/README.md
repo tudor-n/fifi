@@ -1,0 +1,164 @@
+# fifi CAD — latest version: v3 (OpenSCAD)
+
+**v3 (latest):** the display sits in the lower bay, so the body is 114 mm tall (v2 was 145 mm). The previous version is kept in `_old/v2_tall/`.
+
+**Measured update (14 Nov):** the motor, caster and TCST2103 sizes are now your real measurements. What that changed:
+- **Casters:** the real W420 is taller (19.4 mm) with a 50.5 mm flange. Each caster now sits on two raised blocks, one under each screw, screwed from the top. Each block hangs off the plate on its own spring beam. The casters moved 2 mm inwards (centres at ±41) so the front screw heads stay clear of the display.
+- **Sensor pockets:** each sensor lies with its length **along the shaft**: one block on the motor side of the disc, one on the tread side, with the disc running through the gap between them. Pockets are 15.5 mm long (uneven ear cuts fit) and 1.5 mm wider than the sensor around the rim, so sensor B can slide to set the A/B timing before you glue it (Assembly step 3).
+
+**Encoder fix (14 Nov, after the first test print):** the first version had the sensors turned 90° the wrong way (gap along the length instead of across it). Fixing it needed more room along the shaft, so:
+- The disc now sits 11.5 mm from the tread instead of 7. The tread stays at the edge and **both motors moved 4.5 mm towards the middle**; the saddles, straps and brackets moved with them.
+- **Two-piece wheel:** `print_wheel` (hub and tread, printed tread face down, no supports) plus `print_encoder_disc` (printed flat). The disc pushes onto a hex peg on the hub; a drop of superglue keeps it there.
+- Sensors A and B are now 49° apart (A at 75°, B at 26°), which keeps B clear of the motor saddle.
+- The sensor brackets bolt down through a flange on the motor side. The two Pico-shelf posts nearest the wheels moved to y = ±9 to make room, and one zip-tie pair moved.
+- **Pico shelf posts** and the **outer-shell tabs** (front and back, now at ±31) moved clear of the new caster cut-outs. The tabs are 5 mm wide instead of 7.
+- **Battery shelf:** open sides, so any 2S holder fits (zip ties hold it). Two shallow pockets underneath clear the rear caster's screw heads.
+- **Looser fits:** the power board and charger grooves have 0.6 mm more slack.
+
+What changed from v2:
+- **Display:** stands on the chassis in two tall brackets, from 21 mm above the floor; its window is centred at 64 mm. The mid deck has a notch round it.
+- **Pico:** on its own shelf behind the display, held on pegs in its 4 mounting holes. A short panel-mount USB extension brings its port to the right wall.
+- **Power board:** cut to 45 mm (DRV8833 + buck, the encoder resistors and the battery divider on its top strip). The freed end is the cable pass from the back half of the bay to the front.
+- **Small moves:**
+    - The switch moved 9 mm back, between the left wheel and the display.
+    - There are now four mid-deck legs, all on the chassis.
+    - The deck's wire holes moved clear of the battery holder and the amp.
+- **Zip-tie slots:** 5 pairs added to the plate.
+- **Well:** about 63 mm deep. Add a snug insert sized to your bottle.
+
+All sizes live in `fifi_params.scad`. Parts marked `[measure]` use **nominal sizes**: measure your real parts with calipers, change the numbers, and every part updates.
+
+Frame used everywhere: **x = forward** (the display side), **y = left**, **z = up**, origin = centre of the footprint on the floor. The wheel axle is at x = 0.
+
+## Files
+
+| File | What it is |
+|---|---|
+| `fifi_params.scad` | Every dimension, in one place |
+| `fifi_lib.scad` | All the part modules (printed parts + simple models of the bought parts) |
+| `fifi_assembly.scad` | The whole robot, both phases. Flags at the top show or hide each layer; `outer_alpha = 0.3` makes the outer shell see-through; `cut = true` cuts it in half |
+| `print_*.scad` / `print_*.stl` | One file per printed part, already in its print orientation |
+| `check_fit.scad` + `run_checks.sh` | Collision check: renders the overlap of every listed pair of part groups and prints the ones that touch or overlap |
+| `render_encoder_detail.scad` | Close-up of one wheel, its encoder disc and the two sensors |
+| `renders/` | Preview images: `final_*` (finished robot), `see_through_*`, `section_iso`, `exploded`, `inner_layer`, `phase2_no_shell_*`, the phase 1 views (incl. `phase1_underside`), and close-ups: `caster_mount`, `sensor_pockets`, `encoder_*` |
+
+## Layer stack
+
+1. **Chassis**: everything from phase 1, on the 118 × 118 mm plate.
+2. **Wheel tubs** (2): close off each wheel opening from the inside. Each rests on the plate and hangs from the mid deck by one screw.
+3. **Mid deck**: a roof over the phase 1 bay (z = 46–49 mm) that carries the rest of phase 2: the sealed bottle well, the speaker cup, the button tower, the amp pegs and the bottle-sensor pocket. It stands on four legs on the chassis, with a notch at the front for the display.
+4. **Outer shell**: one piece from the plate edge to the top (114 mm). It slides down over everything and is held by 12 × M1.7×6 screws through its walls: 6 into tabs on the chassis, 6 into bosses on the mid deck. The only openings are the wheel arches, the display window, the top of the well, the button, the switch slot, the two USB ports and the speaker grille.
+
+The outer shell is the only set of walls. A second inner wall would push the footprint over 12 cm.
+
+## What to print
+
+All PETG unless noted. No supports needed in the orientation given, except one spot on the outer shell.
+
+| Part | Qty | Notes |
+|---|---|---|
+| `print_encoder_test` | 1 | **Print this first** (with one wheel body, one disc and the left bracket) to check the motor fit, sensor pockets and disc clearance before the full chassis |
+| `print_wheel` | 2 | **Black**, tread (outer) face down, no supports |
+| `print_encoder_disc` | 2 | **Black**, flat. Light colours let the sensors' infrared through. Push onto the wheel's hex peg (any angle) with a drop of superglue |
+| `print_sensor_bracket` (left) + `print_sensor_bracket_R` | 1 + 1 | Outer face down. Dark filament is best |
+| `print_strap` | 2 | Motor straps |
+| `print_chassis` | 1 | Plate down. About 118 × 118 mm, 97 mm tall at the display brackets |
+| `print_front_shelf` | 1 | Pico shelf behind the display; the Pico sits on four pegs in its own holes |
+| `print_battery_shelf` | 1 | Holds the 2S holder |
+| `print_wheel_tub` + `print_wheel_tub_R` | 1 + 1 | Liner face down |
+| `print_mid_deck` | 1 | Deck side down, about 66 mm tall. Natural (translucent) PETG lets the bottle sensor see through the 0.6 mm skin under the well; otherwise use a microswitch there |
+| `print_outer_shell` | 1 | Top on the bed, about 101 mm tall. **Add supports only under the display window's lower edge** (a 74 mm bridge) |
+| `print_button_cap` | 1 | Flange down |
+
+About 240 g of filament for the whole robot (mid deck about 70 g, outer shell about 75 g).
+
+## Screws
+
+Everything is sized for **M3×10** as the short screw (M3×8 also works everywhere). Optional: 1 headless **M3 set screw (M3×4 to M3×8, hex socket)** per wheel, through the hole in the bare hub between the disc and the tread, tightened onto the motor shaft's flat. Not M3×10: it would stick out into the sensors as the wheel turns (cut one down to 5–6 mm if that's all you have).
+
+| Where | Screws | Nuts |
+|---|---|---|
+| Motor straps → chassis | 4 × M3×20 | 4, in pockets under the plate |
+| Casters → sprung blocks | 4 × M3×10, **from the top** through the flange. Drill the flange holes out to 3.2 mm, or let the screw cut its way | none (self-tapping into the blocks) |
+| Sensor brackets → plate | 4 × M3×10 (sticks out ~4 mm under the plate; fine) | 4, in pockets under the plate |
+| Shelves → posts | 8 × M3×10 | none (self-tapping into the posts) |
+| IMU → post | 1 × M3×10 | none (self-tapping) |
+| Wheel tubs → mid deck | 2 × M3×10, countersunk, from the top of the deck | none (self-tapping) |
+| Mid deck → legs | 4 × M3×10, countersunk, from the top of the deck (all four legs on the chassis, outside the well) | none (self-tapping) |
+| Display board → brackets | slides into the bracket slots; a dab of hot glue or a printed clip at the top | — |
+| Outer shell → chassis tabs and deck bosses | 12 × **M1.7×6** Phillips, horizontal through the walls | none (1.4 mm pilot holes) |
+
+## Layout (where everything goes)
+
+| Zone | Parts |
+|---|---|
+| Centre, on the axle | Both N20s back to back in saddles + straps; the IMU on a post between the motor ends |
+| Around each wheel | Encoder disc (on the wheel's hub) and a bracket holding 2 TCST2103s over the top-front of the disc, 49° apart, which gives quadrature. Each sensor's length runs along the shaft, straddling the disc |
+| Front bay | The vertical power perfboard (DRV8833 + buck, 45 mm, leaving a cable pass at its left end); the Pico shelf above the front caster, behind the display; the 4" display at the very front, standing in its brackets |
+| Rear bay | Battery shelf over the rear caster with the 2S holder; the BMS under the shelf; the charger standing in a sill along the right wall, USB-C out the back |
+| Left side, between the wheel and the display | The rocker switch, in a panel on the side wall |
+| Front and rear, under the plate | W420 casters in sprung pads |
+| Mid deck, centre | Bottle well, Ø84 inside, from the deck to the top. TCRT5000 bottle sensor in a pocket under its floor |
+| Mid deck, rear corners | Speaker on the back wall (left) behind a grille; amp on four pegs (right); button tower (right) under the button cap in the top |
+| Under the plate (phase 2) | 4 cliff sensors at the corners; magnetic pogo pair for the dock at the back |
+
+Key numbers (nominal): footprint 118 × 118 mm, height 114 mm, display window 74 × 74 mm centred 64 mm up, well Ø84 mm and about 63 mm deep, wheel Ø42 mm, track 107 mm, casters 86 mm apart, belly clearance 10 mm.
+
+## Assembly order
+
+1. Fit the motors in the saddles, then the straps (M3×20 from the top, nuts underneath).
+2. Push each encoder disc onto its wheel's hex peg (a drop of superglue), then push the wheels onto the shafts until the disc is about 1 mm from the gearbox face.
+3. Sensors: push two TCST2103s into each sensor bracket **from the axle side** until they stop firmly at the outer lip, leads out through the window. The sensor's length runs **along the shaft** (the gap between its two blocks lines up with the disc). Note which one is A (top) and B (front). **Don't glue them yet.** The pockets are 15.5 mm long so uneven ear stubs fit, and 1.5 mm wider than the sensor around the rim so it can slide a little. Leave A in the middle of its pocket. If the leads catch on the lip, open the window a little with a knife: the lip only needs to stop the sensor.
+4. Brackets on **after the wheels**: the disc can only enter the sensor gaps edgewise, never sideways along the shaft. Hold each bracket above its wheel with the arc parallel to the disc, line the sensor gaps up with the disc's edge, and lower it straight down until its foot sits on the plate, with the flange's two holes over the two holes beside the motor block. Then 2 × M3×10 with nuts underneath. Do this **before** fitting the power perfboard, which covers the screw heads. (Alternative: bracket on first without sensors, then straddle the disc's edge with each sensor and push it outwards into its pocket.) Turn the wheel: the disc must spin freely through both gaps; if it rubs, see Tuning.
+   Once the wiring and Pico are in (step 6), turn the wheel slowly by hand and watch both signals. Slide B until A and B change a quarter-step apart: the four states should come round evenly (00 → 01 → 11 → 10), with no two changes landing together. Then put a drop of glue or hot glue on each sensor.
+5. Casters: put each one in from above (the cage goes down through the plate, between its two blocks), flange flat on the blocks, then 2 × M3×10 from the top. Snug, not tight: the blocks are plastic.
+6. IMU, BMS, power board, charger (slides into its sill), shelves, Pico, switch, then the wiring.
+7. Phase 2: slide the display into its brackets and plug it in (it's in the lower bay now, so its cable stays short). Fit the speaker, amp, button and bottle sensor to the mid deck and wire them. Set the mid deck on its legs (fit the wheel tubs under it first), then 4 + 2 × M3×10 from the top.
+8. Outer shell last: lower it straight down (the switch panel slides into its slot), then the 12 × M1.7×6 screws.
+
+## Checks done on this version
+
+- **No collisions** between any printed or bought parts across both phases (100 pairs, `run_checks.sh`). The only contacts are faces that are meant to touch, plus the perfboard and amp pegs and the motor shaft in the hub's D bore.
+- **Clearances:** at least 0.7 mm between the mid deck and the tallest phase 1 parts; 0.35 mm between each sensor bracket and its wheel tub; 0.5 mm between the tub and the tyre's side; 2 mm around the tyre; 0.2 mm between the outer shell and everything inside. The mid deck is trimmed to the shell's inside shape, so nothing can poke into the shell's rounded top.
+- **Encoder:** the disc (Ø33.7) sits 0.7 mm clear of the bottom of each sensor gap and about 1 mm clear of each block. 24 slots × 2 sensors in quadrature = 96 counts per wheel turn, about 1.4 mm of travel per count.
+- **Centre of mass (estimated):** in phase 1, about 8 mm behind the axle (the battery is at the back and there's no display yet). The finished robot weighs about 580 g, with its centre of mass on the axle at 43 mm high. With a full 500 ml bottle it's about 1.13 kg, still on the axle, at about 97 mm high. It tips at about 24° forwards or backwards, so the 15° ramp leaves margin.
+- **Caster springs:** each caster's two blocks hang on two 1 mm × 22 mm beams, about 1.9 N/mm per caster (estimate). It's set to just touch the floor (`cst_preload = 0`), so the drive wheels keep the robot's weight, and a caster can be pushed up a few mm at the bottom of the ramp. The casters are 82 mm apart; the tip-over angle is about 23° with a full bottle, against a 15° ramp.
+
+## Measure before printing (edit `fifi_params.scad`)
+
+Most important first:
+
+1. **TCST2103:** ✅ measured 14 Nov (block 11.88 long × 6.06 × 10.17, base 2.95, 14.49 over the cut ears). The gap (3.1) and the window position are datasheet values; the slot band tolerates a window anywhere from 2.1 to 5.3 mm in from the open face.
+2. **W420 caster:** ✅ measured 14 Nov (19.43 flange top to ball bottom, flange 50.53 × 24.52 × 2.95, holes Ø2.92 at 39.9 centres, ball Ø12.68, cage 23.72 across).
+3. **N20 motor:** ✅ measured 14 Nov (can 12.03 × 10.02, gearbox 11.98 × 9.98 × 9.13 long, body 24.15, shaft Ø2.98 / 2.46 flat / 10.36 long, terminals about 2 mm, shaft centred).
+4. **O-rings,** once bought: `oring_cs`. The grooves are sized for a 3 mm ring with about a 34 mm inner diameter.
+5. **2S holder:** optional now. The shelf has open sides; only check that it isn't longer than 80 mm.
+6. **Boards and switch** (optional: the grooves are loose and everything else is held with zip ties): `perf_*`, `imu_*`, `drv_*`, `buck_*`, `chg_*`, `bms_*`, `sw_*` (the KCD-1 cutout and body depth with the wires soldered).
+7. **Phase 2, once bought:** `disp_w`, `disp_t` (with the connectors on the back), `spk_d`, `spk_t`, `tcrt_*`, the amp size and its hole spacing.
+
+After changing numbers, run the collision check again (about 10 minutes):
+
+```bash
+./run_checks.sh
+```
+
+It prints only the pairs that touch or overlap. Faces resting on each other, the perfboard pegs and the motor shaft are expected; open the reported `/tmp/fifi_check_N.stl` to see anything else.
+
+## Tuning
+
+| Symptom | Change |
+|---|---|
+| Wheel too loose or too tight on the shaft | `bore_tol` (0.11; 0.15 had a bit of play, 0.08 was too tight) |
+| Disc rubs a sensor | Check `tcst_gap` / `tcst_gap_depth`; increase the 0.7 mm in `disc_r = gap_floor - 0.7` |
+| Sensor too loose or too tight in its pocket | `tcst_tol` (0.2 default); `tcst_slot_l` if the ear stubs are longer than 15.3 mm |
+| Disc too loose or tight on the hex peg | `disc_hex_tol` (0.15 default) |
+| A and B change at the same moment and can't be slid apart | Change `quad_k` or `phiA` by a few degrees and reprint the brackets only |
+| Caster doesn't touch the floor, or lifts the wheels | `cst_preload`: + pushes the ball down, − lifts it (0.5 mm steps) |
+| Missed counts | Darker filament for the wheel; check `tcst_axis` sits inside the slot band (`slot_r0`–`slot_r1`) |
+| Drive wheels spin at the bottom of the ramp | Softer casters: `flex_t` 0.8, or `flex_L` longer |
+| Robot rocks a lot when starting or stopping | Stiffer casters: `flex_t` 1.2 |
+| O-rings loose or too tight | `oring_squash`, `groove_d` |
+| Outer shell too tight | `shell_gap` (0.2 default) |
+| Display doesn't fit its brackets | `disp_w`, `disp_t` (measure the real board), then the window follows |
+| A USB plug doesn't reach | Move the board (`chg_x0`, `pico_cy`); the shell ports follow automatically |
+| Display sits too low or too high | `disp_z0`; the window and the shell height follow |

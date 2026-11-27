@@ -1,0 +1,591 @@
+// fifi phase 1 - all part modules. Printable parts are in print_*.scad,
+// the full layout is in fifi_assembly.scad.
+include <fifi_params.scad>
+
+eps = 0.01;
+
+// =====================================================================
+//  helpers
+// =====================================================================
+module rounded_square(size, r) {
+    offset(r) offset(-r) square(size, center = true);
+}
+
+// 2D annulus sector in the plane, angles in degrees
+module sector2d(r0, r1, a0, a1, step = 3) {
+    n = ceil((a1 - a0) / step);
+    polygon(concat(
+        [for (i = [0:n]) let(a = a0 + (a1 - a0) * i / n) [r1 * cos(a), r1 * sin(a)]],
+        [for (i = [n:-1:0]) let(a = a0 + (a1 - a0) * i / n) [r0 * cos(a), r0 * sin(a)]]
+    ));
+}
+
+// D-shaft profile
+module dshaft2d(d, flat, tol) {
+    R = d / 2 + tol;
+    fy = flat - d / 2 + tol;        // centre to flat (flat on the +y side)
+    intersection() {
+        circle(r = R, $fn = 48);
+        translate([-R, -R]) square([2 * R, R + fy]);
+    }
+}
+
+module hex_pocket(af, h) {
+    cylinder(d = af / cos(30), h = h, $fn = 6);
+}
+
+// everything that sits around one wheel lives in the x-z plane at y = y0..y1;
+// this places a 2D shape drawn in (x, z-axle) coordinates
+module xz_extrude(y0, y1) {
+    translate([0, y1, axle_z]) rotate([90, 0, 0]) linear_extrude(y1 - y0) children();
+}
+
+// =====================================================================
+//  WHEEL: hub + encoder disc + O-ring tread (print disc-side down)
+//  local frame: z = 0 at the hub's inner face, axis along z
+// =====================================================================
+wl_tread0 = tread_y0 - (g + gear_gap);
+wl_tread1 = tread_y1 - (g + gear_gap);
+wl_bore_h = shaft_l - gear_gap + 0.5;
+
+module tread_profile() {
+    // (r, z) outline of the tread; grooves have a 45-degree upper wall (prints without support)
+    rl = land_d / 2;  rg = groove_d / 2;  ch = rl - rg;
+    z0 = wl_tread0;
+    zg1 = z0 + lip_w;          zg1e = zg1 + groove_w;
+    zg2 = zg1e + land_w;       zg2e = zg2 + groove_w;
+    z1 = wl_tread1;
+    polygon([
+        [hub_r - 1, z0], [rl, z0],
+        [rl, zg1], [rg, zg1], [rg, zg1e - ch], [rl, zg1e],
+        [rl, zg2], [rg, zg2], [rg, zg2e - ch], [rl, zg2e],
+        [rl, z1], [hub_r - 1, z1]
+    ]);
+}
+
+module encoder_disc() {
+    pitch = 360 / slots;
+    difference() {
+        cylinder(r = disc_r, h = disc_t);
+        for (i = [0:slots - 1]) rotate(i * pitch)
+            translate([0, 0, -1]) linear_extrude(disc_t + 2)
+                sector2d(slot_r0, slot_r1, -pitch / 4, pitch / 4, 1);
+    }
+}
+
+module wheel() {
+    difference() {
+        union() {
+            encoder_disc();
+            cylinder(r = hub_r, h = wl_tread0 + eps);
+            rotate_extrude($fn = 120) tread_profile();
+        }
+        // D bore
+        translate([0, 0, -1]) linear_extrude(wl_bore_h + 1) dshaft2d(shaft_d, shaft_flat, bore_tol);
+        // lead-in chamfer
+        translate([0, 0, -eps]) cylinder(d1 = shaft_d + 1.2, d2 = shaft_d, h = 0.6);
+        // optional M3 self-tap screw onto the D flat, under the inner O-ring
+        if (grub_hole) {
+            zh = wl_tread0 + 0.9;          // inside the shaft, under the inner lip/O-ring
+            translate([0, 0, zh]) rotate([-90, 0, 0]) {
+                cylinder(d = m3_tap_d, h = groove_d / 2 + 1);
+                translate([0, 0, 8]) cylinder(d = 6.2, h = groove_d / 2);  // head counterbore
+            }
+        }
+    }
+}
+
+// wheel placed on the robot (left side; right side mirrored)
+module wheel_placed(side = 1) {
+    mirror([0, side < 0 ? 1 : 0, 0])
+        translate([0, g + gear_gap, axle_z]) rotate([-90, 0, 0]) wheel();
+}
+
+// =====================================================================
+//  TCST2103 sensor, local frame: u = radial (+x), y across, s = tangent (+z)
+// =====================================================================
+module tcst_local_body() {
+    translate([tcst_r_open, -tcst_w / 2, -tcst_l / 2]) difference() {
+        cube([tcst_h, tcst_w, tcst_l]);
+        translate([-1, (tcst_w - tcst_gap) / 2, -1]) cube([tcst_gap_depth + 1, tcst_gap, tcst_l + 2]);
+    }
+}
+module tcst_local_pocket() {
+    t = tcst_tol;
+    // body envelope (open face inwards), then a lead window through the outer lip
+    translate([tcst_r_open - 0.6, -tcst_w / 2 - t, -tcst_l / 2 - t])
+        cube([tcst_h + 0.6 + t, tcst_w + 2 * t, tcst_l + 2 * t]);
+    translate([tcst_r_open + tcst_h, -(tcst_w / 2 - 1.0), -(tcst_l / 2 - 1.2)])
+        cube([band_r1 - tcst_r_open - tcst_h + 2, tcst_w - 2.0, tcst_l - 2.4]);
+}
+// place a sensor-local child at angle phi around the axle, at y = yc
+module at_sensor(phi, yc) {
+    translate([0, yc, axle_z]) rotate([0, -phi, 0]) children();
+}
+
+// =====================================================================
+//  CASTER flexure (front, +x). Rear = mirror([1,0,0]).
+// =====================================================================
+module caster_flexure() {
+    bx0 = cst_x - pad_lx / 2;          // inner x edge of the pad, beams start here
+    // pad (prints on the bed with the plate), hole for the caster body
+    difference() {
+        translate([bx0, -pad_ly / 2, plate_z]) cube([pad_lx, pad_ly, pad_top - plate_z]);
+        translate([cst_x, 0, 0]) cylinder(d = cst_body_d + 1, h = 40);
+        for (sy = [-1, 1]) translate([cst_x, sy * cst_hole_sp / 2, 0]) cylinder(d = m3_d, h = 40);
+    }
+    // beams, joined to the plate at the far end
+    for (sy = [-1, 1]) mirror([0, sy < 0 ? 1 : 0, 0])
+        translate([bx0, pad_ly / 2 - 1, plate_z]) cube([flex_w, flex_L + 2, flex_t]);
+}
+module caster_cut() {   // U-shaped cut through the plate around pad and beams
+    bx0 = cst_x - pad_lx / 2;
+    translate([bx0 - slot_gap, -pad_ly / 2 - slot_gap, -1]) cube([pad_lx + 2 * slot_gap, pad_ly + 2 * slot_gap, plate_top + 1.5]);
+    for (sy = [-1, 1]) mirror([0, sy < 0 ? 1 : 0, 0])
+        translate([bx0 - slot_gap, pad_ly / 2, -1]) cube([flex_w + 2 * slot_gap, flex_L, plate_top + 1.5]);
+}
+
+// =====================================================================
+//  CHASSIS (one print)
+// =====================================================================
+module plate2d() { rounded_square([foot, foot], corner_r); }
+
+module wells() {
+    for (sy = [-1, 1]) mirror([0, sy < 0 ? 1 : 0, 0]) {
+        // tyre well, open to the side
+        translate([-21, tread_y0 - 0.6, -1]) cube([42, 40, plate_top + 2]);
+        // encoder disc slot
+        translate([-15.5, disc_c - disc_t / 2 - 0.6, -1]) cube([31, disc_t + 1.2, plate_top + 2]);
+    }
+}
+
+module motor_section(extra = 0) {
+    // N20 cross-section (x-z), centred on the axle
+    intersection() {
+        circle(d = n20_w + extra);
+        square([n20_w + extra + 1, n20_h + extra], center = true);
+    }
+}
+
+module saddle() {
+    for (sy = [-1, 1]) mirror([0, sy < 0 ? 1 : 0, 0]) difference() {
+        translate([-saddle_hw, saddle_y0, plate_top - eps]) cube([2 * saddle_hw, saddle_y1 - saddle_y0, axle_z - plate_top + eps]);
+        // motor cradle (can + gearbox are the same section)
+        translate([0, saddle_y1 + 1, axle_z]) rotate([90, 0, 0]) linear_extrude(saddle_y1 - saddle_y0 + 2)
+            square([n20_w + 0.4, n20_h + 0.4], center = true);
+        // strap screws + nut pockets from underneath
+        for (sx = [-1, 1]) translate([sx * m3_x, (strap_y0 + strap_y1) / 2, 0]) {
+            cylinder(d = m3_d, h = 40);
+            translate([0, 0, plate_z - eps]) rotate(30) hex_pocket(m3_nut_af, m3_nut_h);
+        }
+    }
+}
+
+// ---- sensor bracket (separate print, one per side; right side = mirror)
+// holds both TCST2103s around the top-front of the encoder disc.
+// Bolts to the plate with two M3 screws through a flange; nuts sit in pockets under the plate.
+sb_fx0 = foot_x0;  sb_fx1 = 24;  sb_fy0 = 26;           // flange outline
+sb_scr = [[(foot_x0 + 24) / 2, 28.3], [(foot_x0 + 24) / 2, 35.0]];
+module sensor_bracket() {   // left side, in robot coordinates
+    difference() {
+        union() {
+            xz_extrude(band_y0, band_y1) sector2d(band_r0, band_r1, band_phi0, band_phi1);
+            translate([foot_x0, band_y0, plate_top]) cube([foot_x1 - foot_x0, band_y1 - band_y0, axle_z - plate_top + 2]);
+            translate([sb_fx0, sb_fy0, plate_top]) cube([sb_fx1 - sb_fx0, band_y0 - sb_fy0 + eps, 3]);
+        }
+        at_sensor(phiA, disc_c) tcst_local_pocket();
+        at_sensor(phiB, disc_c) tcst_local_pocket();
+        translate([0, disc_c - disc_t / 2 - 1, axle_z]) rotate([-90, 0, 0]) cylinder(r = disc_r + 1, h = disc_t + 2);
+        for (p = sb_scr) translate([p[0], p[1], 0]) cylinder(d = m3_d, h = 30);
+    }
+}
+module sensor_bracket_holes() {   // cut into the plate: screw holes + nut pockets from below
+    for (sy = [-1, 1]) mirror([0, sy < 0 ? 1 : 0, 0]) for (p = sb_scr)
+        translate([p[0], p[1], 0]) { cylinder(d = m3_d, h = 30); translate([0, 0, plate_z - eps]) hex_pocket(m3_nut_af, 2.5); }
+}
+
+module imu_post() {
+    difference() {
+        translate([-5, -5, plate_top - eps]) cube([10, 10, 5 + eps]);
+        translate([0, 0, plate_top - 1]) cylinder(d = m3_tap_d, h = 10);
+    }
+}
+
+// vertical power board (DRV8833 + buck + charger) stands in this sill
+pb_x = 14;   // board back face
+module board_sill() {
+    difference() {
+        translate([pb_x - 1.2, -perf_l / 2 - 1, plate_top - eps]) cube([perf_t + 2.6, perf_l + 2, 5]);
+        translate([pb_x - 0.1, -perf_l / 2 - 0.2, plate_top + 1]) cube([perf_t + 0.3, perf_l + 0.4, 10]);
+    }
+}
+
+module post(x0, y0, x1, y1, z1) {
+    translate([x0, y0, plate_top - eps]) cube([x1 - x0, y1 - y0, z1 - plate_top + eps]);
+}
+
+// ---- shelves (separate prints) screw onto 6x6 posts with M3 self-tapping screws
+// front shelf: Pico perfboard on four pegs
+fs_x0 = 24.5; fs_x1 = 56; fs_y0 = -54; fs_y1 = 26;
+fs_posts = [[27.7, fs_y0 + 3], [27.7, fs_y1 - 3], [fs_x1 - 3, fs_y0 + 3], [fs_x1 - 3, fs_y1 - 3]];
+module front_shelf() {
+    top = front_shelf_z + shelf_t;
+    difference() {
+        translate([fs_x0, fs_y0, front_shelf_z]) cube([fs_x1 - fs_x0, fs_y1 - fs_y0, shelf_t]);
+        for (p = fs_posts) translate([p[0], p[1], 0]) cylinder(d = m3_d, h = 60);
+        // wire pass-throughs
+        for (y = [-30, 8]) translate([fs_x0 + 1, y, front_shelf_z - 1]) cube([5, 10, shelf_t + 2]);
+    }
+    // mid-deck leg standing on the shelf
+    difference() {
+        translate([deck_leg4[0] - 3, deck_leg4[1] - 3, top - eps]) cube([6, 6, deck_z - top + eps]);
+        translate([deck_leg4[0], deck_leg4[1], deck_z - 9]) cylinder(d = m3_tap_d, h = 10);
+    }
+    // pegs for the 30x70 perfboard holes (about 2 mm in from each corner)
+    for (sx = [-1, 1], sy = [-1, 1])
+        translate([pico_cx + sx * (perf_w / 2 - 2), pico_cy + sy * (perf_l / 2 - 2), top - eps]) {
+            cylinder(d = 4, h = 2.5);
+            cylinder(d = 1.8, h = 2.5 + perf_t + 1.5);
+        }
+}
+
+// battery shelf: rim on three sides (open towards the motors), zip-tie slots
+bs_x0 = bh_cx - bh_w / 2 - 1.7;  bs_x1 = bh_cx + bh_w / 2;  bs_hy = bh_l / 2 + 1.5;
+bs_posts = [[bs_x0 + 3, bs_hy - 3], [bs_x0 + 3, -bs_hy + 3], [bs_x1 - 3, bs_hy - 3], [bs_x1 - 3, -bs_hy + 3]];
+module battery_shelf() {
+    top = batt_shelf_z + shelf_t;
+    difference() {
+        union() {
+            translate([bs_x0, -bs_hy, batt_shelf_z]) cube([bs_x1 - bs_x0, 2 * bs_hy, shelf_t]);
+            difference() {
+                translate([bs_x0, -bs_hy, top - eps]) cube([bs_x1 - bs_x0, 2 * bs_hy, 3]);
+                translate([bs_x0 + 1.2, -bs_hy + 1.2, top - 1]) cube([bs_x1 - bs_x0 + 1, 2 * bs_hy - 2.4, 5]);
+            }
+        }
+        for (x = [bh_cx - 10, bh_cx + 10], sy = [-1, 1]) translate([x - 2, sy * (bs_hy - 9) - 1.5, batt_shelf_z - 1]) cube([4, 3, 10]);
+        for (p = bs_posts) translate([p[0], p[1], 0]) { cylinder(d = m3_d, h = 60); translate([0, 0, batt_shelf_z + 1.2]) cylinder(d = 5.8, h = 10); }
+    }
+}
+module shelf_posts() {
+    for (p = fs_posts) difference() {
+        translate([p[0] - 2.9, p[1] - 3, plate_top - eps]) cube([5.8, 6, front_shelf_z - plate_top + eps]);
+        translate([p[0], p[1], front_shelf_z - 9]) cylinder(d = m3_tap_d, h = 10);
+    }
+    for (p = bs_posts) difference() {
+        translate([p[0] - 3, p[1] - 3, plate_top - eps]) cube([6, 6, batt_shelf_z - plate_top + eps]);
+        translate([p[0], p[1], batt_shelf_z - 8]) cylinder(d = m3_tap_d, h = 10);
+    }
+}
+
+// left side wall near the front corner: panel for the KCD-1 rocker switch
+sw_py1 = foot / 2 - 0.5;  sw_py0 = sw_py1 - 2.5;
+module switch_panel() {
+    difference() {
+        translate([sw_x - sw_cut_x / 2 - 1.6, sw_py0, plate_top - eps]) cube([sw_cut_x + 3.2, 2.5, sw_z + sw_cut_z / 2 + 2 - plate_top]);
+        translate([sw_x - sw_cut_x / 2, sw_py0 - 1, sw_z - sw_cut_z / 2]) cube([sw_cut_x, 5, sw_cut_z]);
+    }
+}
+
+// charger stands on its long edge in this sill, against the right wall
+module charger_sill() {   // base + tall outer rail + low inner rail (clears the board's components)
+    x0 = chg_x0 + 1;  L = chg_l - 1;
+    translate([x0, chg_y0 - 1.5, plate_top - eps]) cube([L, perf_t + 3.5, 1 + eps]);
+    translate([x0, chg_y0 - 1.5, plate_top - eps]) cube([L, 1.3, 4]);
+    translate([x0, chg_y0 + perf_t + 0.2, plate_top - eps]) cube([L, 1.8, 2.5]);
+}
+// helpers for screw points on a wall: local frame u = inwards from the wall, v = along the wall
+function wall_rot(w) = w == "F" ? 180 : w == "B" ? 0 : w == "L" ? 270 : 90;
+module on_wall(w, pos, z) {   // origin on the outer shell's inner face, x pointing inwards
+    rotate(wall_rot(w)) translate([-in_face + shell_gap, pos * (w == "F" || w == "R" ? -1 : 1), z]) children();
+}
+module screw_block(h) {       // 6 deep x 7 wide block, M1.7 pilot along its axis at mid height
+    difference() {
+        translate([0, -3.5, 0]) cube([6, 7, h]);
+        translate([-1, 0, h / 2]) rotate([0, 90, 0]) cylinder(d = m17_pilot, h = 6, $fn = 16);
+    }
+}
+module os_tabs_chassis() { for (t = os_tabs) on_wall(t[0], t[1], plate_top - eps) screw_block(6); }
+module deck_legs_chassis() {
+    for (p = deck_legs) difference() {
+        translate([p[0] - 3, p[1] - 3, plate_top - eps]) cube([6, 6, deck_z - plate_top + eps]);
+        translate([p[0], p[1], deck_z - 9]) cylinder(d = m3_tap_d, h = 10);
+    }
+}
+
+module chassis() {
+    difference() {
+        union() {
+            translate([0, 0, plate_z]) linear_extrude(plate_t) plate2d();
+            saddle();
+            imu_post();
+            board_sill();
+            charger_sill();
+            shelf_posts();
+            switch_panel();
+            os_tabs_chassis();
+            deck_legs_chassis();
+        }
+        wells();
+        caster_cut();
+        mirror([1, 0, 0]) caster_cut();
+        sensor_bracket_holes();
+    }
+    // caster pads hover above the plate cut-outs
+    caster_flexure();
+    mirror([1, 0, 0]) caster_flexure();
+}
+
+// =====================================================================
+//  MOTOR STRAP (print 2, flat side down)
+// =====================================================================
+module strap() {
+    difference() {
+        translate([-saddle_hw, strap_y0, axle_z]) cube([2 * saddle_hw, strap_y1 - strap_y0, strap_top - axle_z]);
+        translate([0, strap_y1 + 1, axle_z]) rotate([90, 0, 0]) linear_extrude(strap_y1 - strap_y0 + 2)
+            square([n20_w + 0.4, n20_h + 0.2], center = true);
+        for (sx = [-1, 1]) translate([sx * m3_x, (strap_y0 + strap_y1) / 2, 0]) cylinder(d = m3_d, h = 60);
+    }
+}
+
+// =====================================================================
+//  VITAMINS (bought parts, nominal shapes for planning only)
+// =====================================================================
+module n20_motor() {
+    // left motor: gearbox face at y = g, shaft towards +y
+    color("silver") translate([0, g, axle_z]) rotate([90, 0, 0]) {
+        linear_extrude(n20_gear_l) square([n20_w, n20_h], center = true);
+        translate([0, 0, n20_gear_l]) linear_extrude(n20_can_l) motor_section();
+        translate([0, 0, n20_gear_l + n20_can_l]) linear_extrude(n20_cap_l) square([n20_w - 2, n20_h - 2], center = true);
+    }
+    color("gold") translate([0, g, axle_z]) rotate([-90, 0, 0]) cylinder(d = shaft_d, h = shaft_l);
+}
+
+module orings() {
+    color([0.1, 0.1, 0.1]) for (zg = [wl_tread0 + lip_w + groove_w / 2, wl_tread0 + lip_w + groove_w * 1.5 + land_w])
+        translate([0, 0, zg]) rotate_extrude($fn = 96) translate([wheel_od / 2 - oring_cs / 2, 0]) circle(d = oring_cs, $fn = 24);
+}
+module orings_placed(side = 1) {
+    mirror([0, side < 0 ? 1 : 0, 0]) translate([0, g + gear_gap, axle_z]) rotate([-90, 0, 0]) orings();
+}
+
+module tcst_placed() {
+    for (sy = [-1, 1]) mirror([0, sy < 0 ? 1 : 0, 0]) color([0.15, 0.15, 0.15]) {
+        at_sensor(phiA, disc_c) tcst_local_body();
+        at_sensor(phiB, disc_c) tcst_local_body();
+    }
+}
+
+module w420_caster() {
+    ftop = pad_top + cst_flange_t;
+    color("white") translate([cst_x, 0, 0]) {
+        translate([-cst_flange_w / 2, -cst_flange_l / 2, pad_top]) cube([cst_flange_w, cst_flange_l, cst_flange_t]);
+        translate([0, 0, ftop - cst_h + cst_ball_d / 2]) cylinder(d = cst_body_d, h = cst_h - cst_ball_d / 2 - cst_flange_t);
+    }
+    color("silver") translate([cst_x, 0, ftop - cst_h + cst_ball_d / 2]) sphere(d = cst_ball_d);
+}
+
+module battery() {
+    z0 = batt_shelf_z + shelf_t;
+    color([0.15, 0.15, 0.15]) translate([bh_cx - bh_w / 2, -bh_l / 2, z0]) difference() {
+        cube([bh_w, bh_l, bh_h]);
+        translate([1.5, 5, 2]) cube([bh_w - 3, bh_l - 10, bh_h]);
+    }
+    color("royalblue") for (sx = [-1, 1]) translate([bh_cx + sx * 9.6, 0, z0 + 2 + 9.25]) rotate([90, 0, 0]) cylinder(d = 18.5, h = 65, center = true);
+}
+
+pico_usb_z = front_shelf_z + shelf_t + 2.5 + perf_t + 3.5 + 1.5;   // micro-USB centre height
+module pico_board() {
+    z0 = front_shelf_z + shelf_t + 2.5;
+    y0 = pico_cy - perf_l / 2;
+    color("tan") translate([pico_cx - perf_w / 2, y0, z0]) cube([perf_w, perf_l, perf_t]);
+    color("green") translate([pico_cx - pico_w / 2, y0 + 1, z0 + perf_t + 2.5]) cube([pico_w, pico_l, 1]);
+    color("silver") translate([pico_cx - 4, y0 - 0.5, z0 + perf_t + 3.5]) cube([8, 5, 3]);   // micro-USB
+}
+
+module power_board() {
+    color("tan") translate([pb_x, -perf_l / 2, plate_top + 1]) cube([perf_t, perf_l, perf_w]);
+    z0 = plate_top + 7;
+    color("red")    translate([pb_x + perf_t, -34.8, z0]) cube([5, drv_l, drv_w]);
+    color("blue")   translate([pb_x + perf_t, -15.6, z0]) cube([6, buck_l, buck_w]);
+}
+chg_usb_y = chg_y0 + perf_t + 1.6;  chg_usb_z = chg_z0 + chg_w / 2;
+module charger_board() {
+    color("purple") translate([chg_x0, chg_y0, chg_z0]) cube([chg_l, perf_t, chg_w]);
+    color("purple") translate([chg_x0 + 6, chg_y0 + perf_t, chg_z0 + 2]) cube([chg_l - 8, 3, chg_w - 4]);
+    color("silver") translate([chg_x0 - 1, chg_usb_y - 1.6, chg_usb_z - 4.5]) cube([7.5, 3.2, 9]);   // USB-C
+}
+
+module imu_board() { color("mediumpurple") translate([-imu_l / 2, -imu_w / 2, plate_top + 5]) cube([imu_l, imu_w, 1.6]); }
+module bms_board() { color("darkgreen") translate([-29, -bms_l / 2, plate_top + 0.5]) cube([bms_w, bms_l, bms_h]); }
+module rocker_switch() {
+    color("black") translate([sw_x - sw_body_x / 2, sw_py0 - sw_body_d, sw_z - sw_body_z / 2]) cube([sw_body_x, sw_body_d, sw_body_z]);
+    color("red") translate([sw_x - sw_cut_x / 2 - 0.9, sw_py1, sw_z - sw_cut_z / 2 - 0.9]) cube([sw_cut_x + 1.8, 2.5, sw_cut_z + 1.8]);
+}
+
+module vitamins() {
+    n20_motor(); mirror([0, 1, 0]) n20_motor();
+    orings_placed(1); orings_placed(-1);
+    tcst_placed();
+    w420_caster(); mirror([1, 0, 0]) w420_caster();
+    battery(); pico_board(); power_board(); charger_board(); imu_board(); bms_board(); rocker_switch();
+}
+
+// =====================================================================
+//  WHEEL TUBS (print 2; right = mirror): close each wheel opening from the inside.
+//  Each hangs from the mid deck by one M3 screw and rests on the plate.
+// =====================================================================
+liner_y0 = band_y1 + 0.35;              // inner face of each wheel tub
+tub_r0 = wheel_od / 2 + tub_gap;
+tub_r1 = tub_r0 + tub_t;
+tub_scr = [10, 52];                     // screw from the deck into the tub's top tab
+module tub2d(r) {   // arch around the tyre, open down to below the plate
+    circle(r = r, $fn = 120);
+    translate([-r, -(axle_z - plate_z) - 2]) square([2 * r, axle_z - plate_z + 2]);
+}
+module wheel_tub() {   // left side, robot coordinates
+    y1 = in_face - shell_gap;
+    difference() {
+        union() {
+            intersection() {
+                xz_extrude(liner_y0, y1) tub2d(tub_r1);
+                translate([-50, 0, plate_top]) cube([100, 100, deck_z - plate_top]);
+            }
+            translate([tub_scr[0] - 4, tub_scr[1] - 4, 40]) cube([8, 8, deck_z - 40]);
+        }
+        xz_extrude(liner_y0 + tub_t, y1 + 1) tub2d(tub_r0);
+        xz_extrude(liner_y0 - 1, liner_y0 + tub_t + 1) circle(r = hub_r + 1.5);
+        translate([tub_scr[0], tub_scr[1], deck_z - 8]) cylinder(d = m3_tap_d, h = 10);
+    }
+}
+
+// =====================================================================
+//  MID DECK (one print, deck side down): roof over phase 1 + everything phase 2 mounts on.
+//  The bottle well is part of it, so the well floor is sealed (no holes inside the well).
+// =====================================================================
+module deck2d() { offset(-(shell_t + shell_gap)) plate2d(); }
+module mid_deck() {   // trimmed to the outer shell's inside, so nothing can poke into it
+    intersection() { mid_deck_raw(); rounded_box(-(shell_t + shell_gap), 0, top_z - shell_t - shell_gap, top_r - shell_t); }
+}
+module mid_deck_raw() {
+    difference() {
+        union() {
+            translate([0, 0, deck_z]) linear_extrude(deck_t) deck2d();
+            // bottle well
+            translate([0, 0, deck_top - eps]) difference() {
+                cylinder(d = well_d + 2 * well_wall, h = top_z - deck_top + eps, $fn = 160);
+                translate([0, 0, -1]) cylinder(d = well_d, h = 200, $fn = 160);
+            }
+            // display brackets: slots hold the board's side edges
+            for (sy = [-1, 1]) mirror([0, sy < 0 ? 1 : 0, 0]) difference() {
+                translate([in_face - shell_gap - disp_t - 5, disp_w / 2 - 2, deck_top - eps]) cube([disp_t + 5, 6, disp_z0 + disp_w - deck_top]);
+                translate([in_face - shell_gap - disp_t - 0.2, disp_w / 2 - 2.5, disp_z0]) cube([disp_t + 1, 3, disp_w + 5]);
+            }
+            // display shelf the board stands on
+            translate([in_face - shell_gap - disp_t - 0.3, -disp_w / 2, deck_top - eps]) cube([disp_t + 0.3, disp_w, disp_z0 - deck_top + eps]);
+            // speaker cup on the back wall (left)
+            translate([-in_face + shell_gap, spk_y, spk_z]) rotate([0, 90, 0]) difference() {
+                cylinder(d = spk_d + 4, h = spk_t + 1.5);
+                translate([0, 0, -1]) cylinder(d = spk_d + 0.4, h = spk_t + 1.5);
+                cylinder(d = 6, h = 20);   // wire exit
+            }
+            translate([-in_face + shell_gap, spk_y - 4, deck_top - eps]) cube([spk_t + 1.5, 8, spk_z - deck_top - spk_d / 2 + eps]);
+            // button tower (12 mm tactile switch on a 14x14 perfboard at the top)
+            translate([btn_xy[0] - 8, btn_xy[1] - 8, deck_top - eps]) difference() {
+                cube([16, 16, top_z - shell_t - 6 - 3.6 - deck_top]);   // switch sits on top
+                translate([2, 2, 4]) cube([12, 12, 200]);
+                translate([-1, 5, 4]) cube([3, 6, 12]);   // wire exit
+            }
+            // amp pegs
+            for (sx = [-1, 1], sy = [-1, 1]) translate([amp_xy[0] + sx * 6.5, amp_xy[1] + sy * 6.5, deck_top - eps]) {
+                cylinder(d = 4, h = 2); cylinder(d = 1.8, h = 5);
+            }
+            // outer-shell screw bosses
+            for (b = os_bosses) on_wall(b[0], b[1], deck_top - eps) screw_block(6);
+        }
+        // leg screws (M3 into the legs below) - all outside the well
+        for (p = concat(deck_legs, [deck_leg4])) translate([p[0], p[1], deck_z - 1]) {
+            cylinder(d = m3_d, h = 10); translate([0, 0, deck_t + 1 - 1.8]) cylinder(d1 = m3_d, d2 = 6.4, h = 1.81);
+        }
+        // wheel-tub screws
+        for (sy = [-1, 1]) translate([tub_scr[0], sy * tub_scr[1], deck_z - 1]) {
+            cylinder(d = m3_d, h = 10); translate([0, 0, deck_t + 1 - 1.8]) cylinder(d1 = m3_d, d2 = 6.4, h = 1.81);
+        }
+        // display cable, under the display
+        translate([in_face - shell_gap - disp_t + 1, -6, deck_z - 1]) cube([6, 12, 10]);
+        // speaker + amp + button wires
+        translate([-50, -38, deck_z - 1]) cube([6, 6, 10]);
+        translate([-52, 22, deck_z - 1]) cube([6, 6, 10]);
+        // recesses above the top encoder sensors' leads
+        for (sy = [-1, 1]) mirror([0, sy < 0 ? 1 : 0, 0]) translate([-4, disc_c - 5, deck_z - 1]) cube([16, 10, 2.5]);
+        // bottle sensor pocket under the well floor: 0.6 mm skin left above the TCRT5000
+        translate([-6, -3.5, deck_z - 1]) cube([12, 7, 1 + deck_t - 0.6]);
+    }
+}
+
+// =====================================================================
+//  OUTER SHELL (one print, top on the bed): plate edge to the top, rounded top edges.
+//  Slides down over everything; 12 x M1.7x6 screws through the walls.
+// =====================================================================
+module rounded_box(o, z0, z1, r) {   // plate outline offset by o, from z0 to z1, top edges rounded with r
+    hull() {
+        translate([0, 0, z0]) linear_extrude(eps) offset(o) plate2d();
+        for (i = [0:6]) let(a = 90 * i / 6)
+            translate([0, 0, z1 - r + r * sin(a) - eps]) linear_extrude(eps) offset(o - r * (1 - cos(a))) plate2d();
+    }
+}
+module outer_shell() {
+    sp = [sw_x - sw_cut_x / 2 - 1.6 - 0.3, sw_x + sw_cut_x / 2 + 1.6 + 0.3];
+    sp_top = sw_z + sw_cut_z / 2 + 2 + 0.3;
+    wz = disp_z0 + disp_w / 2;
+    difference() {
+        rounded_box(0, plate_top, top_z, top_r);
+        rounded_box(-shell_t, plate_top - 1, top_z - shell_t, top_r - shell_t);
+        // well opening
+        translate([0, 0, top_z - 10]) cylinder(d = well_d + 0.4, h = 20, $fn = 160);   // the top lip covers the well rim
+        // display window with a 45-degree bezel chamfer
+        translate([in_face - 1, 0, wz]) rotate([0, 90, 0]) linear_extrude(shell_t + 2, scale = (disp_win + 2 * (shell_t + 2)) / disp_win)
+            square(disp_win, center = true);
+        // wheel arches
+        for (sy = [-1, 1]) mirror([0, sy < 0 ? 1 : 0, 0]) xz_extrude(in_face - 1, foot / 2 + 1) tub2d(tub_r0 + 0.4);
+        // switch panel slot (open at the bottom so the shell can slide down past it)
+        translate([sp[0], in_face - 1, plate_top - 1]) cube([sp[1] - sp[0], shell_t + 2, sp_top - plate_top + 1]);
+        // charger USB-C (back) and Pico micro-USB (right)
+        translate([-foot / 2 - 1, chg_usb_y - 6.5, chg_usb_z - 4.5]) cube([shell_t + 3, 13, 9]);
+        translate([pico_cx - 6.5, -foot / 2 - 1, pico_usb_z - 4]) cube([13, shell_t + 3, 8]);
+        // speaker grille
+        for (q = concat([[0, 0]], [for (i = [0:5]) [4 * cos(i * 60), 4 * sin(i * 60)]], [for (i = [0:11]) [8 * cos(i * 30 + 15), 8 * sin(i * 30 + 15)]]))
+            translate([-foot / 2 - 1, spk_y + q[0], spk_z + q[1]]) rotate([0, 90, 0]) cylinder(d = 2, h = shell_t + 2, $fn = 12);
+        // button
+        translate([btn_xy[0], btn_xy[1], top_z - 10]) cylinder(d = 9, h = 20);
+        // screw holes
+        for (t = os_tabs) on_wall(t[0], t[1], plate_top + 3) translate([-shell_t - 1, 0, 0]) rotate([0, 90, 0]) cylinder(d = m17_clear, h = shell_t + 2, $fn = 16);
+        for (t = os_bosses) on_wall(t[0], t[1], deck_top + 3) translate([-shell_t - 1, 0, 0]) rotate([0, 90, 0]) cylinder(d = m17_clear, h = shell_t + 2, $fn = 16);
+    }
+}
+
+// button cap (print 1): sits in the top hole, presses the tactile switch
+module button_cap() {
+    translate([btn_xy[0], btn_xy[1], top_z - shell_t - 6]) { cylinder(d = 8.4, h = 6 + 1); cylinder(d = 12, h = 1.5); }
+}
+
+// ---------- phase 2 vitamins
+module display_board() {
+    x0 = in_face - shell_gap - disp_t;
+    color([0.08, 0.08, 0.1]) translate([x0 + disp_t - 2, -disp_w / 2, disp_z0]) cube([2, disp_w, disp_w]);           // glass
+    color("darkgreen") translate([x0 + 2, -disp_w / 2 + 3, disp_z0 + 3]) cube([8, disp_w - 6, disp_w - 6]);         // board + ESP32
+    color([0.25, 0.45, 0.8]) translate([x0 + disp_t - 0.05, -disp_win / 2 + 3, disp_z0 + disp_w / 2 - disp_win / 2 + 3]) cube([0.1, disp_win - 6, disp_win - 6]);
+}
+module eyes() {   // two ovals on the screen, for the look
+    color("white") for (sy = [-1, 1]) translate([in_face - shell_gap + 0.05, sy * 15, disp_z0 + disp_w / 2 + 4])
+        rotate([0, 90, 0]) scale([1.5, 1, 1]) cylinder(r = 7, h = 0.1);
+}
+module speaker() { color("dimgray") translate([-in_face + shell_gap + 0.2, spk_y, spk_z]) rotate([0, 90, 0]) cylinder(d = spk_d, h = spk_t); }
+module amp_board() { color("darkred") translate([amp_xy[0] - amp_l / 2, amp_xy[1] - amp_l / 2, deck_top + 2]) cube([amp_l, amp_l, 1.6]); }
+module button_switch() { color("black") translate([btn_xy[0] - 6, btn_xy[1] - 6, top_z - shell_t - 6 - 3.6]) cube([12, 12, 3.6]); }
+module tcrt_module() { color("navy") translate([-tcrt_w / 2, -tcrt_l / 2, deck_z - tcrt_h]) cube([tcrt_w, tcrt_l, tcrt_h - 0.3]); }
+module bottle() { color([0.7, 0.9, 0.75, 0.45]) translate([0, 0, deck_top + 0.2]) cylinder(d = bottle_d, h = bottle_h); }
+module under_plate_parts() {   // cliff sensors (front corners + rear) and dock contacts
+    color("orange") for (p = [[50, 46], [50, -46], [-50, 46], [-50, -46]]) translate([p[0] - 4.5, p[1] - 6.5, plate_z - 4]) cube([9, 13, 4]);
+    color("gold") translate([-foot / 2 + 1, 18, plate_z - 5]) cube([6, 12, 5]);   // magnetic pogo pair
+}
+module phase2_vitamins() { display_board(); eyes(); speaker(); amp_board(); button_switch(); tcrt_module(); under_plate_parts(); }

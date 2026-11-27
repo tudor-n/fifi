@@ -1,0 +1,237 @@
+# fifi — project context (handoff for a new chat)
+
+_Last updated: 27 Nov 2026. Paste or attach this file at the start of a new chat to pick up where we left off._
+
+## 0. START HERE — state on 27 Nov 2026
+
+**Where the build is:** phase 1 is assembled mechanically (chassis, casters, motors in straps, wheels with O-rings, encoder discs, sensor brackets with 4 TCST2103 wired but NOT glued yet). Power board fully soldered. Battery side soldered, holder mounted, **first power-up passed** (details in §7). The Pico (original RP2040, no Wi-Fi, still bare: no headers) is not wired yet. No firmware yet.
+
+**Next steps, in order** (cells OUT of the holder while soldering):
+1. Battery-side tidy: move the 18 AWG + blue Dupont off the left tyre; trim zip-tie tails (one lies across the holder); insulate the bare switch pins; hot-glue the switch (now at the **back left**); tape-insulate + hot-glue the BMS; fix the fuse holder flat along the right wall/rear edge with one end reachable.
+2. Power board loose ends: insulate the bare back-side links; tape under the Pico area (caster screw heads).
+3. **New Pico shelf** (small reprint on the same 4 posts — Tudor agreed to this one): clean cutout for the 470 uF, Pico back on its 4 pegs (holes 11.4 x 47), wider wire pass. **Waiting on Tudor's measurements:** (a) how far the 470 uF's end sticks out in front of the power board's front face, and the height of its top above the plate; (b) anything else under the shelf footprint and its height; (c) are all 4 shelf posts intact; (d) Pico header pins facing up for Dupont plugs (recommended) or wires soldered to the pads. Plus a side photo. Shelf module: `front_shelf()` in fifi_lib.scad, posts `fs_posts`, `front_shelf_z` 24, `ps_x0` 23.
+4. Pico wiring (Dupont plugs at the Pico end recommended so it can come out):
+
+| From | Pico |
+|---|---|
+| Buck VO+ (C12 R9) | VSYS, pin 39 |
+| GND rail (R2) | GND, pin 38 |
+| 3.3 V rail (R3) | 3V3(OUT), pin 36 |
+| DRV IN1 (C8 R9) / IN2 (C8 R8) — motor L | GP6 pin 9 / GP7 pin 10 |
+| DRV IN3 (C8 R5) / IN4 (C8 R4) — motor R | GP8 pin 11 / GP9 pin 12 |
+| DRV EEP (C1 R4) | GP10, pin 14 |
+| DRV ULT (C1 R9), optional | GP11, pin 15 |
+| IMU SDA (C8 R1) / SCL (C9 R1) | GP4 pin 6 / GP5 pin 7 |
+| Battery divider wire (back of C10 R5) | GP26, pin 31 |
+| Sensor yellows: L-A, L-B, R-A, R-B | GP12 pin 16, GP13 pin 17, GP14 pin 19, GP15 pin 20 (internal pull-ups) |
+| Sensor reds (inline 220 ohm) / blacks | any hole on the 3.3 V rail R3 / GND rail R2 |
+IMU's other pins (EDA, ECL, AD0, INT, NCS, FSYNC) unconnected for now. Twist each sensor's 3 wires, route along the plate away from discs/tyres, cut to length at the Pico end.
+5. Checks: VSYS-GND no beep; cells in, switch on: pin 36 ~3.3 V, 3.3 V rail ~3.3 V, nothing warm. (Measure with the black probe on a far GND point: probing the buck pins side by side shorts VO+ to GND.)
+6. First charge, supervised: stop at ~8.4 V total, each cell <= 4.20 V (stop if any cell > 4.25 V).
+7. **Firmware bring-up in MicroPython** (Claude writes the scripts; Thonny; firmware file for plain "Raspberry Pi Pico"), wheels off the table: IMU read (I2C0 GP4/5, expect 0x68) -> each motor both ways at low PWM (cap PWM ~80% on 2S) -> encoder counts by hand, slide sensor B for even quadrature 00-01-11-10, then **hot-glue the sensors** -> battery ADC (divider 100k/47k: Vbat = Vadc x 147/47). Then a floor drive, then the 15° ramp (anti-slip tape essential; go downhill back-first; steer as little as possible on the slope). Final program saved as main.py runs on power-up.
+
+**CAD batch later (files only; NO chassis reprints — Tudor: "i ain't reprinting shit except the wheels", small parts like the Pico shelf are OK):**
+- saddle() cuts strap holes + hex pockets only in the saddle, not the plate (Tudor drilled 3.2 mm + 6 mm counterbore + M3x20 by hand); strap pocket doesn't clamp (strap bottoms out; he sanded 0.5 mm)
+- battery shelf front corners need notches for the encoder discs (he cut them)
+- front shelf: 470 uF clearance (-> the new shelf above)
+- switch: round rocker ~20 mm, now at the BACK LEFT -> panel/shell opening must be round and moved (measure position once glued)
+- charger real size 31.2 x 21.9 (32.6 with USB-C) vs chg_l 28 / chg_w 17: check the phase 2 wheel tub and move the shell USB-C opening up
+- IMU sits chip-up above the power board's top edge -> mid deck underside pocket
+- DRV8833 module real size (photo estimate ~21 x 17, pin columns 7 holes apart) and the IMU on the board
+- wire channels / tie points on the plate (wiring tidy was painful)
+
+**Tools/session notes for Claude:** project folder on Tudor's PC = `/home/tudor/dev/fifi` (via the desktop device bridge; it drops sometimes). Files were accidentally deleted on 25 Nov and recovered from the Trash on 27 Nov — suggest git or a synced folder. Explain the interpretation before applying numbers; list all needed measurements first, then change everything at once; keep answers short; renders marked "latest version", old ones to `_old/`.
+
+## 1. What fifi is
+
+A small differential-drive desk robot (Tudor's project) that carries a **closed bottle** (500 ml class) from desk 1 to desk 2 over a ~5 cm step, using a **15° ramp**. The full spec is in `fifi/DESIGN.md`: envelope, ramp maths, cliff safety, electronics architecture, parts list, navigation, personality and build order.
+
+- Footprint under 12 × 12 cm; drive wheels on the centre axis (turns in place); two ball casters on sprung flexures.
+- **Head (phase 2):** 4" 480×480 ESP32-S3 touch display board (face, Wi-Fi web UI, mission logic, voice).
+- **Body (phase 1):** Raspberry Pi Pico (RP2040) for the motors, encoders (PIO), IMU, button, bottle sensor, battery reading, odometry and the safety loop. Head ↔ body over UART.
+- **Power:** 2S 18650 pack + BMS, DRV8833 straight off the pack (PWM capped ~80%), 5 V 3 A buck, 2S USB-C charger board, main switch + fuse, battery divider into the Pico ADC.
+
+## 2. Budget and phases
+
+- Budget **350 lei**, split into 2 phases. The phase 1 shopping list and plan are in a Claude Docs doc: https://claude.ai/artifact/DoazvtiC9HsBfhtis29MEe
+- **Phase 1** = a driving base: chassis, motors, DIY encoders, Pico, IMU, power and charging, switch. No app yet.
+- **Phase 2** = the display head, speaker + amp (MAX98357A), button, TCRT5000 bottle sensor, 4 cliff sensors, magnetic pogo dock, mid deck and outer shell, then the app/web UI.
+
+### Phase 1 parts status
+- **Phase 1 parts** (from the plan doc; mostly Sigmanortec, plus Ardushop, eMAG and AliExpress):
+  - Raspberry Pi Pico (official), DRV8833 (1.5 A), **MPU-6500 IMU** (I²C)
+  - 2S 18650 holder, 2 × Samsung 25R 18650 (2500 mAh), 2S BMS (5 A), 2S USB-C charger with balancing (set it to 2S)
+  - 3 A adjustable buck (set to 5.0 V with the multimeter **before** connecting the Pico), KCD-1 rocker switch, inline 5×20 fuse holder + 3.15 A fast fuse
+  - 12 mm tactile button, 2 × perfboard 3×7 cm, 470 µF cap (driver input), 100 nF caps (across each motor), 100 kΩ + 47 kΩ battery divider (8.4 V → 2.7 V; stop missions below ~6.8 V)
+  - 2 × W420 ball casters (Ardushop), 2 × N20 motors, 4 × TCST2103
+- **Have:** all phase 1 parts, plus digital calipers. Tools: Bambu Lab **A1** printer (PLA/PETG), soldering iron, multimeter. Wire: 18 AWG and Dupont jumpers.
+- The N20 motors are **plain 6 V ~200 rpm, without Hall encoders**. Encoders are DIY instead: a 24-slot disc on each wheel read by **2 × TCST2103** per wheel, in quadrature, giving 96 counts/rev (~1.4 mm per count).
+- **Still to buy:**
+  - 4 × O-rings, 3 mm cross-section, ~34 mm inner diameter (2 per wheel)
+  - 4 × M3×20
+  - 17 × M3×10 (M3×8 also fits everywhere), + 6 × M3×10 countersunk for phase 2
+  - 2 × M3 set screws, M3×4 to M3×8, headless hex socket (wheels; NOT M3×10, it would hit the sensors)
+  - 8 × M3 nuts
+  - a short micro-USB panel-mount extension (brings the Pico's USB to the right wall)
+  - **Have already:** M1.7×6 micro screws (12 needed, phase 2 outer shell)
+
+## 3. CAD (OpenSCAD) — `fifi/cad/`, latest version "v3 (measured)"
+
+Everything is parametric: `fifi_params.scad` (all dimensions) + `fifi_lib.scad` (modules). There's one `print_*.scad` / `print_*.stl` per part, already in print orientation. `README.md` in that folder has the print list, screw table, layout, assembly order, checks and a tuning table. The renders are in `cad/renders/`. The old v2 (145 mm tall) is in `cad/_old/v2_tall/`.
+
+**Frame:** x = forward (display side), y = left, z = up. The origin is the footprint centre on the floor; the axle is at x = 0, z = 21.
+
+**Layer stack:**
+1. **Chassis**: 118 × 118 plate, z 10–13 (10 mm belly clearance).
+2. **Wheel tubs** ×2 (phase 2).
+3. **Mid deck** (phase 2): roof z 46–49; sealed bottle well Ø84, ~63 deep; speaker cup, button tower, amp pegs, TCRT pocket; a notch for the display. It stands on 4 legs on the chassis.
+4. **One-piece outer shell** to z 114 (top radius 8), held by 12 × M1.7×6 screws: 6 into chassis tabs, 6 into deck bosses.
+
+The display stands in two chassis brackets from z 21; its window is 74 × 74, centred at z 64.
+
+**Key numbers:**
+- Body: 118 × 118 × 114 mm.
+- Wheels: Ø42 over the O-rings; track 107.
+- Casters: centres at x = ±41 (82 apart).
+- Mass: robot ~580 g; ~1.13 kg with a full bottle; centre of mass on the axle, ~97 mm high with the bottle.
+- Tips at ~23° (ramp is 15°).
+
+**Measured on 14 Nov** (now in the params):
+- **N20:**
+  - can 12.03 × 10.02; gearbox 11.98 × 9.98 × 9.13 long; body 24.15
+  - shaft Ø2.98, 2.46 across the flat, 10.36 long, centred
+  - terminals stick out ~2 mm
+- **W420 caster:**
+  - flange top to ball bottom 19.43
+  - flange 50.53 × 24.52 × 2.95
+  - holes Ø2.92 at 39.9 centres (Ø5.65 counterbore underneath)
+  - ball Ø12.68; cage of 4 pillars, 23.72 across
+- **TCST2103:**
+  - block 11.88 long × 6.06 wide × 10.17 tall; base plate 2.95
+  - mounting ears cut off by hand: **14.49 end to end** over the stubs (one uncut sensor kept as a spare)
+  - gap 3.1 and window position are datasheet values (not measured)
+
+**Design decisions in the measured update:**
+- **Sensor pockets are 16 mm slots.** They tolerate uneven ear cuts up to 15.5 mm, and each sensor can slide ~±0.75 mm to tune the quadrature. The lead window is generous; if the leads catch, open it with a knife.
+- **Casters:** the flange sits on **two raised blocks**, one under each screw. Each block hangs off the plate on one 1 × 5 × 22 mm PETG beam (~1.9 N/mm per caster), with an open middle so the cage drops through the plate. **M3 screws go in from the top**, cutting their own thread into the blocks (the holes go through). `cst_preload = 0` (the ball just touches the floor).
+- Casters moved to ±41 so the front screw heads clear the display's bottom edge. Pico-shelf posts and the front/back shell tabs (now ±31, 5 mm wide) were moved clear of the caster cuts. BMS model nudged to x −27.3.
+- **Battery shelf:** open sides (any 2S holder fits, held by zip ties), with pockets underneath for the rear caster's screw heads.
+- Power-board and charger sill grooves have +0.6 mm slack (`fit_extra`).
+- All blind M3 holes accept **M3×10**.
+- **Collision check:** all 100 pairs (`./run_checks.sh`, ~10 min) are clean. The only expected contacts are touching faces, the shaft in the D-bore, and the Pico/amp pegs.
+
+## 4. Printing
+
+**Settings** (Bambu Studio, A1, 0.4 nozzle, PETG):
+- 0.2 mm layers, **4 walls**, 5 top / 4 bottom layers, 30% gyroid infill (40% for the wheels).
+- **Elephant foot compensation 0.15** (so the caster beams' 1.2 mm first-layer gaps don't fuse).
+- Textured PEI plate, or glue stick on smooth PEI.
+- **Black** PETG for the wheels, dark filament for the sensor brackets (light colours let the IR through).
+
+**Phase 1 print list:**
+1. **Test first:** `print_encoder_test`, 1 × `print_wheel` and the left `print_sensor_bracket`.
+2. Then `print_chassis`, the second wheel, `print_sensor_bracket_R`, 2 × `print_strap`, `print_front_shelf` and `print_battery_shelf`.
+
+Phase 2 later: wheel tubs, mid deck, outer shell and button cap.
+
+**Wheel overhang issue (resolved 14 Nov: the two-piece wheel is now the design):** the one-piece wheel's encoder disc hangs out ~11 mm past the Ø12 hub. Printed disc-down, the tread overhangs instead.
+- **Currently printing:** flipped, **tread face down**, with tree supports (not "build plate only") **only under the disc**. The O-ring grooves are painted with support blockers, and supports are off for the sensor bracket (its pocket ceilings bridge fine).
+- **Fallback, offered but not done:** split the wheel into a wheel body (tread face down, no supports) and a separate flat encoder disc that pushes onto a 9 mm hex peg on the hub and is superglued. This was prototyped and then reverted, so it is **not** in the folder. Regenerate it if the supported disc comes out rough or rubs the sensors.
+
+**Current status (14 Nov, evening):** the first test print showed the sensor was modelled 90° wrong. On the real TCST2103 the gap cuts ACROSS the width, in the middle of the 11.88 mm length (two ~4.4 mm blocks end to end); measured gap depth 7.27. **Fixed and committed:**
+- Each sensor's length now runs along the shaft, straddling the disc.
+- `disc_to_tread` went from 7 to 11.5, so both motors moved 4.5 mm inwards (g = 35.4, disc_c = 37).
+- **Two-piece wheel**: `print_wheel` (tread face down, no supports) + `print_encoder_disc` (flat; pushes onto a 9 mm hex peg, superglued).
+- `quad_k` 3 and phiA 75 (B at 26.25°, 49° apart).
+- Pockets 15.5 long along the shaft, and 1.5 mm wider than the sensor around the rim (B slides to tune).
+- The bracket bolts through a flange on the motor side.
+- Also moved: Pico-shelf posts to (25.2, ±9), a zip-tie pair to (0, ±7), the inner battery-shelf posts, and the power board (pb_y0 −27.5). `ps_x0` is now 23.
+- The collision check is clean.
+
+The motor fit and wheel bore were confirmed OK on the first test. **Next: reprint the encoder test, 1 wheel body, 1 disc and the left bracket, and re-check.**
+
+**Test print 2 (14 Nov, night): passed.** The disc runs clean through both sensors. The wheel had a bit of play on the shaft, and the old screw hole (in the inner O-ring groove) turned out to sit ~3.6 mm past the shaft tip after the 4.5 mm move, so it hit nothing. **Fixed:** `bore_tol` 0.15 → 0.08, and the set-screw hole moved onto the shaft (radial, through the bare hub at `grub_z` = 5.5, flush for an M3×5). Only `print_wheel.stl` changed (removing material only, so no collision re-check was needed). **Next: print the chassis, bracket R, 2nd disc, 2 straps, front + battery shelves, and 2 new wheel bodies.**
+
+## 5. What to check on the test print
+1. The motor goes into the saddle snugly, and the shaft goes into the wheel's D-bore without forcing it (`bore_tol`, 0.15 by default).
+2. The sensors slide in their 16 mm pockets (`tcst_tol`, 0.2) and stop at the outer lip; the leads pass through the window.
+3. The disc spins through both sensor slots without rubbing (0.7 mm to the slot floor; `disc_r = gap_floor - 0.7`).
+
+Report how tight or loose each fit is and the matching parameter gets adjusted, rather than changing slicer settings.
+
+## 6. Assembly notes (full order in `cad/README.md`)
+- **Sensors:**
+  - Push them in from the axle side until they stop at the outer lip. **Don't glue them yet.** Leave A in the middle of its slot.
+  - With the Pico running, turn the wheel slowly and slide B until A and B change a quarter-step apart (00 → 01 → 11 → 10, evenly spaced). Then glue both.
+- **Order matters: motors → wheels → brackets.** The disc can only enter the sensor gaps edgewise (in the disc's plane), never sideways along the shaft. Lower each bracket (sensors in) straight down over its disc onto the two holes. Do this **before** the power perfboard (it covers the bracket screw heads). The README's assembly order was fixed for this on 14 Nov.
+- **Casters:** the cage goes down between the blocks, the flange sits flat on them, then 2 × M3×10 from the top, snug only. Drill the flange holes to 3.2 mm, or let the screw cut its own way.
+- **Wheels:** one optional headless M3 set screw (M3×4–M3×8) per wheel, through the hole in the bare hub between the disc and the tread (`grub_z` 5.5 from the hub's inner face), onto the shaft's flat.
+
+## 7. Electronics plan
+
+**Pico pins:**
+- DRV8833: GP6–9; sleep on GP10
+- Encoders: GP12–15
+- IMU (MPU-6500): I²C0 on GP4/5
+- Button: GP16
+- Battery ADC: GP26
+- UART to the head: GP0/1 (reserved)
+- Free: GP17–19
+
+**Wiring:** 18 AWG for battery/motor power, Dupont for signals. Layout:
+- Vertical power perfboard behind the display (DRV8833 + buck + encoder resistors + battery divider), cut to 45 mm; the freed end is the cable pass.
+- Pico on its own shelf behind the display.
+- Charger standing against the right wall (USB-C out the back).
+- Switch on the left wall.
+
+**Power board, as built (16 Nov):** 18 x 10 hole perfboard cut to 45.65 mm. Full hole map in `cad/renders/power_board_layout.png` (3D: `power_board_3d.png`; old diagram in `renders/_old/`).
+- Front: DRV8833 (pins C1/C8, R4-R9), buck (pins C12 R6-R9: EN, IN+, GND, VO+; set to 5.05 V), GND rail R2, 3.3 V rail R3.
+- IMU (MPU-9250/6500 board, 26.2 x 15.6) moved OFF the post: L-bent 10-pin header in R1 C2-C11 from the back, lying flat chip-down behind the board.
+- Back: VBAT/GND 18 AWG on DRV VCC/GND (C8 R7/R6) + 470 uF; motors 18 AWG on C1 R5-R8; divider 100k/47k on C10/C11.
+- Sensor LED 220 ohm resistors go INLINE in each sensor's red wire; sensor yellows go straight to the Pico (GP12-15); Pico internal pull-ups.
+- Extra pin: DRV ULT (fault) -> GP11 (optional). Motor L = OUT1/2 (GP6/7), Motor R = OUT3/4 (GP8/9).
+
+**Status, 16 Nov (night):** chassis fixed in place (strap holes drilled + nuts pressed in, straps sanded), wheels reprinted at bore_tol 0.11, motors/wheels/discs/sensor brackets mounted, sensors wired (3 wires each, E+/D+ pinout, cathode+emitter bridged). Power board fully soldered incl. 18 AWG leads; no-short checks passed.
+To do next session:
+- 470 uF hits the right motor mount: move it to the FRONT gap (legs C10 R9 +, C10 R10 -; back: C10 R9->C10 R8, C10 R10->C11 R8); GP26 wire then on the back of C10 R5. (Fallback: leave it out for first tests.)
+- Insulate the bare back-side links (tape / heat shrink / hot glue).
+- Front height <= ~7 mm: pull the DRV/buck header plastic off if taller, trim stubs.
+- IMU ended up chip UP, sitting above the board's top edge -> phase 2: add a small pocket to the mid deck underside there.
+- Battery side: send photos of BMS, charger, switch, fuse holder -> diagram -> first power-up -> motor/encoder firmware.
+
+**Battery side (17 Nov):** diagram in `cad/renders/battery_wiring.png`. Holder leads -> round 2S BMS B+/B-; NEW thin wire from the holder's middle link -> BMS BM. BMS P+ -> fuse -> node -> switch -> power board C8 R7; BMS P- -> C8 R6. Charger HC-5222 (LX-LSC, IP2326, 2S/3S, balancing): B+ on the node after the fuse, B- on P-, BM on BMS BM (so the BMS backs up overcharge). Check the charger outputs ~8.4 V (2S) before connecting cells.
+
+**Status, 17 Nov (afternoon):** battery side soldered and tested; first power-up PASSED (charger 8.60 V open-circuit = 2S; cells 3.766 / 3.788 V; fuse side 7.55 V; buck IN+ 7.55 V, VO+ 5.18 V unloaded, fine for VSYS <= 5.5 V). As built: midpoint wire soldered to the brass rivet on the holder's linked end (outside); charger B+ soldered onto the switch's fuse-side pin (same node as the fuse output); charger GND moved from BMS B- to P-; power board GND lead soldered on the charger's GND pad, which goes 18 AWG to P- (same pad, OK). Holder: leads at the robot's right end, midpoint end at the left. Lessons: a missing fuse gave a fake 3.7 V; a badly held probe gave a fake 2.48 V; probing the buck pins side by side shorts VO+ to GND (use a far GND point).
+**Next (left off here, wiring tidy was frustrating):** cells OUT while working. 1) Fix BMS (tape-insulate, hot-glue under the shelf or on the holder) and fuse holder (flat along the right wall/rear edge, one end reachable). 2) Tidy 18 AWG loops (fold + tie, twist pairs). 3) Label sensor ends, twist each 3-wire bundle, route to the Pico, cut to length. 4) Pico bundle per the table (VSYS 39, GND 38, 3V3 36, GP6-11 DRV, GP4/5 IMU, GP26 divider, GP12-15 encoders; sensor red -> R3 rail, black -> R2 rail). 5) Power-up with Pico (3V3 pin 36 ~3.3 V), then MicroPython bring-up (Claude writes the scripts).
+Measured, for the CAD batch later: charger 31.2 x 21.9 mm (32.6 with USB-C) - fits the open-ended sill, sticks ~3 mm forward, check vs. the phase 2 wheel tub + shell USB port; switch is a ROUND rocker (needs ~20 mm hole; chassis panel is rectangular -> hot glue / small adapter; change the shell opening). Front Pico shelf was cut (470 uF hit it): Pico now lies flat in front of the power board; move the shelf ~2 mm forward or notch it in CAD.
+
+**17 Nov (evening):** battery holder mounted on its shelf, battery wires zip-tied. **Switch MOVED to the back left** (not front left as in the CAD); the shell's round opening must follow it (measure its position once glued). Still to fix: wires running over the left tyre, zip-tie tails across the holder, bare switch pins (insulate), switch not yet glued.
+**18 Nov:** Pico confirmed = original **Raspberry Pi Pico (RP2040), no Wi-Fi**, bare (no headers yet) -> MicroPython firmware for "Raspberry Pi Pico". Wireless comes with the phase 2 ESP32-S3 head (see DESIGN.md §4/§9). Plan: header pins facing up + Dupont plugs at the Pico end.
+**New Pico shelf (to design, small reprint, same 4 posts):** clean cutout for the 470 uF, Pico back on its 4 pegs, wider wire pass. Waiting on Tudor's measurements: (1) how far the cap's end sticks out in front of the power board's front face + height of its top above the plate; (2) anything else under the shelf area and its height; (3) are all 4 shelf posts intact; (4) Pico pins up for Dupont (recommended) or soldered wires. Plus a side photo.
+**27 Nov:** the fifi folder's files were accidentally deleted on 25 Nov. All 134 were recovered from the Trash (copied back to their original paths, Trash copies left in place); CONTEXT.md is the newer version with the 17-18 Nov notes.
+
+**Charge limiting (idea, not built):** the dock's 5 V goes through a P-MOSFET switch controlled by a Pico pin. Charge within a band of about 7.8–8.1 V so the cells don't sit at full charge. An occasional full charge over the USB-C cable lets the BMS balance the cells. (I offered to add this to DESIGN.md; not done yet.)
+
+## 8. Working preferences (Tudor)
+- Hates measuring: only measure what's critical, and design everything else to be tolerant (slots, zip ties, loose fits).
+- Wants the interpretation explained before numbers are applied. When collecting measurements, **list them all first, then modify everything at the end**.
+- Wants renders marked "latest version", with old versions archived in `_old/`.
+- Prefers concise answers.
+
+## 9. Open items / next steps
+- [x] Test print 1: motor/bore fits OK; revealed the 90° sensor-orientation error (fixed).
+- [x] Test print 2: disc passes both sensors; wheel play fixed (bore_tol 0.08 + set-screw hole moved onto the shaft).
+- [x] Print the full chassis and other phase 1 parts (6 h 04 min plate; wheels reprinted at bore_tol 0.11).
+- [x] Two-piece wheel (body + disc) chosen.
+- [x] Bought O-rings, M3 screws and nuts (micro-USB extension still open). Once the O-rings arrive, check their size (`oring_cs`, groove for 3 mm × ~34 mm inner diameter).
+- [~] Assemble phase 1 and wire it up (mechanics, power board, battery side done; Pico wiring next); write the Pico firmware (motors, PIO quadrature, IMU, battery ADC, safety loop); tune the encoder phase.
+- [ ] Optional ideas offered earlier:
+  - a phase 1 chassis variant with bolt-on display brackets
+  - writing the dock charge-limit plan into DESIGN.md
+- [ ] Phase 2: once the display, speaker, amp and TCRT parts arrive, measure them (`disp_w`, `disp_t` incl. connectors, `spk_*`, `tcrt_*`, amp size and hole spacing) and update the mid deck and outer shell.
+
+## 10. Files
+- `fifi/DESIGN.md`: the original full spec.
+- `fifi/cad/`: the CAD, STLs, README and renders.
+- `fifi/Claude outputs/`: older renders (v1/v2 era).
+- `fifi/CONTEXT.md`: this file.
