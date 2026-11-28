@@ -12,6 +12,8 @@ _Last updated: 28 Nov 2026 (Pico bring-up: MicroPython, IMU, battery ADC, both m
   - **LEFT: GP6 high = FORWARD, GP7 high = backward.**
   - **RIGHT: GP9 high = FORWARD, GP8 high = backward** (right motor is mirrored, as expected).
 - Skipped at Tudor's call: the formal Check B readings, the top photo of the Pico plugged in, Check C. Battery ~6.9 V (~3.6 V/cell): **charge before floor driving**.
+- Floor drive: `firmware/drive_test.py` is on the Pico as **main.py**: runs on EVERY power-up on battery only (USB plugged = bench mode, no drive); 5 s still (gyro cal), fwd 3.5 s / back 3.5 s at 45 % with gyro heading hold, tilt/fault/runaway guards, log in `:drive_log.txt`. Disable: `mpremote fs mv :main.py :drive_test.py`. Open-loop runs drifted left (right wheel faster).
+- Charge test (18:17-18:26): charger LED solid purple while charging; charger node held flat ~8.5 V real (8.13 Pico) from the first second; resting 7.29 -> 7.38 V real after ~8 min. Charger module warm (normal), switch area slightly warm (charger B+ joint on the switch pin carries the charge current - watch it), rest cool. Full charge still to do; check each cell <= 4.20 V, unplug if > 4.25 V. Charger open-circuit was 8.60 V on 17 Nov - verify the final rested voltage isn't > 8.4 V.
 - Next: connect the yellows (GP12-15) + encoder test, glue sensors, mount the Pico, floor drive.
 
 **Where the build is:** phase 1 is assembled mechanically (chassis, casters, motors in straps, wheels with O-rings, encoder discs, sensor brackets with 4 TCST2103 wired but NOT glued yet). Power board fully soldered. Battery side soldered, holder mounted, **first power-up passed** (details in §7). The Pico (original RP2040, no Wi-Fi, still bare: no headers) is not wired yet. No firmware yet.
