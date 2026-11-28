@@ -1,8 +1,18 @@
 # fifi — project context (handoff for a new chat)
 
-_Last updated: 28 Nov 2026 (motors wired + checked)._ Paste or attach this file at the start of a new chat to pick up where we left off._
+_Last updated: 28 Nov 2026 (Pico bring-up: MicroPython, IMU, battery ADC, both motors OK)._ Paste or attach this file at the start of a new chat to pick up where we left off._
 
 ## 0. START HERE — state on 27 Nov 2026
+
+**28 Nov 2026 (evening) - Pico bring-up DONE (Claude Code, `firmware/HANDOFF_bringup.md` steps 1-5):**
+- Tools: `mpremote` 1.29.0 in `~/.venvs/mpremote` (linked in `~/.local/bin`); Tudor already in `dialout`. MicroPython **v1.29.0 RPI_PICO** flashed.
+- **Bug found + fixed: the front GND rail R2 was never tied to power ground** (missing from `power_board_layout.png`'s connection list). Symptom: Pico read the battery as 3.7 / 4.7 V with the switch ON (Pico ran on USB only; R2 floated ~3.5 V above P-). Fix: insulated wire on the BACK from an R2 rail joint to power ground (C12 R8 buck GND / C8 R6). Checked: switch board-side pin -> R2 = 7.2 V. **The diagram still lacks this link - add it when the renders are next updated.**
+- `test_1_basics.py`: battery 6.92 V (meter 7.24 V at the cells -> Pico ADC reads ~4 % low, calibrate later), ULT ok, **IMU MPU-6500 at 0x68, WHO_AM_I 0x70**, accel ~1 g total, gyro ~0-1.5 deg/s.
+- Motors (`firmware/test_2_motor_step.py`, one step per run, 45 % for 1.5 s, wheels off): all four steps clean, no fault, battery sag ~0.03 V.
+  - **LEFT: GP6 high = FORWARD, GP7 high = backward.**
+  - **RIGHT: GP9 high = FORWARD, GP8 high = backward** (right motor is mirrored, as expected).
+- Skipped at Tudor's call: the formal Check B readings, the top photo of the Pico plugged in, Check C. Battery ~6.9 V (~3.6 V/cell): **charge before floor driving**.
+- Next: connect the yellows (GP12-15) + encoder test, glue sensors, mount the Pico, floor drive.
 
 **Where the build is:** phase 1 is assembled mechanically (chassis, casters, motors in straps, wheels with O-rings, encoder discs, sensor brackets with 4 TCST2103 wired but NOT glued yet). Power board fully soldered. Battery side soldered, holder mounted, **first power-up passed** (details in §7). The Pico (original RP2040, no Wi-Fi, still bare: no headers) is not wired yet. No firmware yet.
 
@@ -237,6 +247,7 @@ Measured, for the CAD batch later: charger 31.2 x 21.9 mm (32.6 with USB-C) - fi
 
 ## 10. Files
 - `fifi/firmware/`: MicroPython bring-up scripts (28 Nov): `test_1_basics.py` (LED, battery ADC, ULT, IMU scan + readings; never drives motors), `test_2_motors.py` (each motor both ways at 45 %, wheels off, refuses below 6.6 V).
+  `test_2_motor_step.py`: non-interactive single step for mpremote: `mpremote exec "STEP='L1'" run firmware/test_2_motor_step.py` (L1/L2/R1/R2).
 - `fifi/photos/`: reference photos of the real parts (Pico top + underside, 28 Nov).
 - `fifi/DESIGN.md`: the original full spec.
 - `fifi/cad/`: the CAD, STLs, README and renders.
