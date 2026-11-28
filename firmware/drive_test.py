@@ -175,10 +175,12 @@ def control_loop(mode, duty, secs, st):
     return hmax, cmax, st.heading - h_start
 
 
+bench = False
 try:
     log("=== fifi drive test, gyro heading hold%s ===" % (" (DRY: motors off)" if DRY else ""))
     if vbus.value() and not DRY:
-        log("USB cable connected: bench mode, NOT driving")
+        print("USB cable connected: bench mode, NOT driving (drive_log.txt kept from the last real run)")
+        bench = True
         raise SystemExit
     v = vbat()
     log("battery %.2f V" % v)
@@ -244,4 +246,5 @@ finally:
     eep.value(0)
     led.value(0)
     log("=== motors off, driver asleep ===")
-    save_log()
+    if not bench:
+        save_log()
