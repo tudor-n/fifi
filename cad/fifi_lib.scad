@@ -234,7 +234,7 @@ module front_shelf() {   // v2 (27 Nov): 3 posts, notch round the 470 uF, open w
         translate([ps_x0, ps_y0, front_shelf_z]) cube([ps_x1 - ps_x0, ps_y1 - ps_y0, shelf_t]);
         for (p = fs_used) translate([p[0], p[1], 0]) cylinder(d = m3_d, h = 60);
         translate([ps_x0 - 1, cap_cy - cap_d / 2 - 2, front_shelf_z - 1]) cube([cap_x1 + 2 - ps_x0 + 1, cap_d + 4, shelf_t + 2]);   // 470 uF notch, 2 mm clearance
-        translate([ps_x0 - 1, pico_cy + pico_l / 2 + 1.5, front_shelf_z - 1]) cube([38.5 - ps_x0 + 1, 10.5, shelf_t + 2]);   // wire slot, open at the back
+        translate([ps_x0 - 1, pico_cy + pico_l / 2 + 1.5, front_shelf_z - 1]) cube([36 - ps_x0 + 1, 8, shelf_t + 2]);   // wire slot, open at the back, clear of the front-left screw
     }
     for (sx = [-1, 1], sy = [-1, 1])   // Pico holes: 11.4 x 47.0 mm
         translate([pico_cx + sx * 5.7, pico_cy + sy * 23.5, top - eps]) {

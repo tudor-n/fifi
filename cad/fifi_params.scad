@@ -157,7 +157,7 @@ sw_x  = 33.5;  sw_z = 27;      // left side wall, between the wheel and the disp
 chg_x0 = -56;  chg_y0 = -53.8; // PCB rear end and outer face (clear of the shell's rounded corner)
 chg_z0 = plate_top + 1;   // board edge rests on the sill base
 // ---------- Pico perfboard on the front shelf: Pico at the -y end so its USB meets the right wall
-pico_cx = 33.55;  pico_cy = -10.5;   // Pico centre, on its shelf behind the display; USB end towards -y
+pico_cx = 33.55;  pico_cy = -3.5;  /* 28 Nov: was -10.5; +7 so the -y pegs clear the front-right shelf screw (41.5, -33) */   // Pico centre, on its shelf behind the display; USB end towards -y
 pico_standoff = 7.5;  // Pico underside above the shelf top (was 2.5): clears the 470 uF + the header stubs under the Pico
 // 470 uF on the power board's front (as built, 27 Nov): 6.3 mm can lying flat, pointing forward,
 // right over the inner-right shelf post (25.2, -9), its underside ~1 mm above the post top
