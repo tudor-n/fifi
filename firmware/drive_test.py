@@ -96,9 +96,28 @@ IMU = 0x68
 i2c = I2C(0, sda=Pin(4), scl=Pin(5), freq=400000)
 
 
+_last = None
+_fails = 0
+
+
 def imu_read():
-    """accel [g] (3), gyro [deg/s] (3)"""
-    d = i2c.readfrom_mem(IMU, 0x3B, 14)
+    """accel [g] (3), gyro [deg/s] (3). Motor noise can drop an I2C read: reuse the last good
+    reading; give up only after 25 failures in a row (~0.1-0.3 s with no IMU)."""
+    global _last, _fails
+    try:
+        d = i2c.readfrom_mem(IMU, 0x3B, 14)
+        _fails = 0
+    except OSError:
+        _fails += 1
+        st.i2c_errors = getattr(st, "i2c_errors", 0) + 1
+        if _last is None or _fails >= 25:
+            raise
+        return _last
+    _last = _imu_decode(d)
+    return _last
+
+
+def _imu_decode(d):
     a = [s16(d[i], d[i + 1]) / 16384 for i in (0, 2, 4)]
     g = [s16(d[i], d[i + 1]) / 65.5 for i in (8, 10, 12)]    # +/-500 deg/s range
     return a, g
@@ -236,7 +255,7 @@ try:
             log("  end heading %+.1f deg, max |heading| %.1f, max correction %.3f" % (st.heading, hmax, cmax))
         else:
             log("  turned %+.0f deg (+ = left/CCW), %.1f turns" % (turned, abs(turned) / 360))
-    log("done; battery after %.2f V" % vbat())
+    log("done; battery after %.2f V, I2C read errors %d" % (vbat(), getattr(st, "i2c_errors", 0)))
 except SystemExit:
     pass
 except Exception as e:
