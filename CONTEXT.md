@@ -219,6 +219,7 @@ Measured, for the CAD batch later: charger 31.2 x 21.9 mm (32.6 with USB-C) - fi
 - Wants the interpretation explained before numbers are applied. When collecting measurements, **list them all first, then modify everything at the end**.
 - Wants renders marked "latest version", with old versions archived in `_old/`.
 - Prefers concise answers.
+- **Dark mode is the default (28 Nov)** for wiring diagrams, renders and any other files Claude makes: dark background (#16181c), light text; PCBs/perfboards keep their real colours. OpenSCAD renders: use a dark colour scheme (e.g. `--colorscheme=DeepOcean`). Light versions only on request; the old light wiring diagrams are in `cad/renders/_old/*_light.png`.
 
 ## 9. Open items / next steps
 - [x] Test print 1: motor/bore fits OK; revealed the 90° sensor-orientation error (fixed).
