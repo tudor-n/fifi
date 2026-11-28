@@ -14,7 +14,9 @@ SECONDS = 1.5
 RAMP = 0.25          # soft start/stop, s
 FREQ = 20000
 MIN_VBAT = 6.6       # Pico ADC reads ~4 % low: 6.6 here ~ 6.9 V real
-MAX_TILT_G = 0.42    # stop if the gravity vector moves > ~25 deg from the start pose
+MAX_TILT_G = 0.42    # stop if the (filtered) gravity vector moves > ~25 deg from the start pose...
+TILT_HOLD = 0.25     # ...for longer than this (s): start jolts / vibration don't count
+TILT_TAU = 0.15      # low-pass time constant for the accel, s
 COUNTDOWN = 5
 
 # Direction map (bench test 28 Nov): LEFT fwd = GP6, back = GP7; RIGHT fwd = GP9, back = GP8.
@@ -92,22 +94,43 @@ def set_dir(pairs, duty):
 def drive(pairs, name, g0):
     log("%s %.1f s at %.0f %%" % (name, SECONDS, DUTY * 100))
     t0 = time.ticks_ms()
-    while True:
-        t = time.ticks_diff(time.ticks_ms(), t0) / 1000
-        if t >= SECONDS:
-            break
-        k = min(1.0, t / RAMP, (SECONDS - t) / RAMP)
-        if not DRY:
-            set_dir(pairs, DUTY * max(0.0, k))
-        if fault.value() == 0:
-            raise RuntimeError("DRIVER FAULT (ULT low)")
+    tl = t0
+    gf = list(g0) if g0 is not None else None
+    over_since = None
+    peak_raw = peak_f = 0.0
+    try:
+        while True:
+            now = time.ticks_ms()
+            t = time.ticks_diff(now, t0) / 1000
+            if t >= SECONDS:
+                break
+            k = min(1.0, t / RAMP, (SECONDS - t) / RAMP)
+            if not DRY:
+                set_dir(pairs, DUTY * max(0.0, k))
+            if fault.value() == 0:
+                raise RuntimeError("DRIVER FAULT (ULT low) at %.2f s" % t)
+            if g0 is not None:
+                g = accel()
+                a = min(1.0, time.ticks_diff(now, tl) / 1000 / TILT_TAU)
+                tl = now
+                for i in range(3):
+                    gf[i] += a * (g[i] - gf[i])
+                draw = sum((g[i] - g0[i]) ** 2 for i in range(3)) ** 0.5
+                dg = sum((gf[i] - g0[i]) ** 2 for i in range(3)) ** 0.5
+                peak_raw = max(peak_raw, draw)
+                peak_f = max(peak_f, dg)
+                if dg > MAX_TILT_G:
+                    if over_since is None:
+                        over_since = t
+                    elif t - over_since > TILT_HOLD:
+                        raise RuntimeError("TILT stop at %.2f s (filtered dg %.2f g)" % (t, dg))
+                else:
+                    over_since = None
+            time.sleep_ms(10)
+    finally:
+        stop()
         if g0 is not None:
-            g = accel()
-            dg = ((g[0] - g0[0]) ** 2 + (g[1] - g0[1]) ** 2 + (g[2] - g0[2]) ** 2) ** 0.5
-            if dg > MAX_TILT_G:
-                raise RuntimeError("TILT stop (dg %.2f g)" % dg)
-        time.sleep_ms(10)
-    stop()
+            log("  %s: peak accel change raw %.2f g, filtered %.2f g" % (name, peak_raw, peak_f))
 
 
 try:
