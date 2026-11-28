@@ -227,21 +227,30 @@ module post(x0, y0, x1, y1, z1) {
 // front shelf: Pico perfboard on four pegs
 // Pico shelf (v3): behind the display, above the front caster. The Pico sits on four pegs in its own holes.
 fs_posts = [[25.2, -9], [25.2, 9], [41.5, ps_y0 + 3], [41.5, ps_y1 - 3]];   // clear of the front caster cut
-fs_used = [fs_posts[1], fs_posts[2], fs_posts[3]];   // v2 shelf: post (25.2, -9) is under the 470 uF, unused
-module front_shelf() {   // v2 (27 Nov): 3 posts, notch round the 470 uF, open wire slot, taller Pico pegs
+// Pico mounts v3 (28 Nov): two small brackets, one on each FRONT corner post (1 x M3x10 each), replacing the shelf.
+// Each carries the Pico's two pegs at its end; the strip in front of the power board stays open (wire joints, 470 uF).
+// The front strip also sits ~2 mm over the front caster's screw head = upward travel stop, like the battery shelf at the back.
+pm_x0 = 36.5;            // front strip back edge
+pm_arm_w = 6;            // arm to the back peg
+function pm_post(side) = side < 0 ? fs_posts[2] : fs_posts[3];
+function pm_pegy(side) = pico_cy + side * 23.5;
+module pico_mount(side) {   // side -1 = robot's right (USB end), +1 = left
     top = front_shelf_z + shelf_t;
+    p = pm_post(side);  py = pm_pegy(side);
+    ys = side < 0 ? [ps_y0, -cst_hole_sp / 2 + 3.5] : [cst_hole_sp / 2 - 3.5, ps_y1];
     difference() {
-        translate([ps_x0, ps_y0, front_shelf_z]) cube([ps_x1 - ps_x0, ps_y1 - ps_y0, shelf_t]);
-        for (p = fs_used) translate([p[0], p[1], 0]) cylinder(d = m3_d, h = 60);
-        translate([ps_x0 - 1, cap_cy - cap_d / 2 - 2, front_shelf_z - 1]) cube([cap_x1 + 2 - ps_x0 + 1, cap_d + 4, shelf_t + 2]);   // 470 uF notch, 2 mm clearance
-        translate([ps_x0 - 1, pico_cy + pico_l / 2 + 1.5, front_shelf_z - 1]) cube([36 - ps_x0 + 1, 8, shelf_t + 2]);   // wire slot, open at the back, clear of the front-left screw
-    }
-    for (sx = [-1, 1], sy = [-1, 1])   // Pico holes: 11.4 x 47.0 mm
-        translate([pico_cx + sx * 5.7, pico_cy + sy * 23.5, top - eps]) {
-            cylinder(d = 4.5, h = pico_standoff);
-            cylinder(d = 1.8, h = pico_standoff + 1 + 1.5);
+        union() {
+            translate([pm_x0, ys[0], front_shelf_z]) cube([ps_x1 - pm_x0, ys[1] - ys[0], shelf_t]);        // front strip: post + front peg + caster stop
+            translate([pico_cx - 5.7 - 3, py - pm_arm_w / 2, front_shelf_z]) cube([pm_x0 - (pico_cx - 5.7 - 3) + eps, pm_arm_w, shelf_t]);  // arm to the back peg
         }
+        translate([p[0], p[1], 0]) cylinder(d = m3_d, h = 60);
+    }
+    for (sx = [-1, 1]) translate([pico_cx + sx * 5.7, py, top - eps]) {
+        cylinder(d = 4.5, h = pico_standoff);
+        cylinder(d = 1.8, h = pico_standoff + 1 + 1.5);
+    }
 }
+module front_shelf() { pico_mount(-1); pico_mount(1); }   // kept name: used by the assembly and the collision check
 
 // display brackets (v3, on the chassis): slots hold the display board's side edges
 module display_brackets() {
