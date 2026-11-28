@@ -2,7 +2,8 @@
 # Runs on EVERY power-up (re-arms itself), but ONLY on battery: if the USB cable is plugged in
 # (GP24 = VBUS sense) it does nothing, so the bench + laptop is safe.
 # On power-up: LED blinks fast for 5 s - keep the robot STILL on the floor (gyro calibration;
-# switch OFF to abort). Then forward 3.5 s, pause, backward 3.5 s, holding the start heading.
+# switch OFF to abort). Then the SEQUENCE below: forward / backward at full allowed power (80 %)
+# holding the start heading, then a pivot on the left wheel, then a pivot on the right wheel.
 # Result in drive_log.txt on the Pico:  mpremote fs cat :drive_log.txt
 # Disable:  mpremote fs mv :main.py :drive_test.py
 # Dry test (motors never woken, USB check skipped):  mpremote exec "DRY=True" run firmware/drive_test.py
@@ -10,10 +11,12 @@ from machine import Pin, PWM, ADC, I2C
 import time
 
 MAX_DUTY = 0.80      # 2S pack on 6 V motors: never above 80 %
-DUTY = 0.45          # base speed (~0.2 m/s -> ~70 cm per leg)
 SECONDS = 3.5
-PAUSE = 0.7
-RAMP = 0.25          # soft start/stop, s
+PAUSE = 0.8
+RAMP = 0.4           # soft start/stop, s
+# (mode, duty): fwd/back = straight with heading hold; pivotL = left wheel only fwd (turns right),
+# pivotR = right wheel only fwd (turns left). 0.80 = full allowed power (~1.2-1.4 m per straight leg).
+SEQUENCE = [("fwd", 0.80), ("back", 0.80), ("pivotL", 0.80), ("pivotR", 0.80)]
 FREQ = 20000
 MIN_VBAT = 6.6       # Pico ADC reads ~4 % low: 6.6 here ~ 6.9 V real
 COUNTDOWN = 5        # s; gyro bias is averaged over the last CAL s of it
@@ -97,7 +100,7 @@ def imu_read():
     """accel [g] (3), gyro [deg/s] (3)"""
     d = i2c.readfrom_mem(IMU, 0x3B, 14)
     a = [s16(d[i], d[i + 1]) / 16384 for i in (0, 2, 4)]
-    g = [s16(d[i], d[i + 1]) / 131 for i in (8, 10, 12)]
+    g = [s16(d[i], d[i + 1]) / 65.5 for i in (8, 10, 12)]    # +/-500 deg/s range
     return a, g
 
 
@@ -108,10 +111,11 @@ class State:
 st = State()
 
 
-def control_loop(sign, secs, st):
-    """sign +1 = forward, -1 = backward, 0 = stand still (pause). Updates st.heading."""
+def control_loop(mode, duty, secs, st):
+    """mode: fwd / back / pivotL / pivotR / pause. Updates st.heading (+ = left / CCW, deg)."""
     t0 = time.ticks_ms()
     tl = t0
+    h_start = st.heading
     over_since = None
     hmax = 0.0
     cmax = 0.0
@@ -126,9 +130,11 @@ def control_loop(sign, secs, st):
         # yaw rate = gyro projected on "up" (mounting-independent); + = counter-clockwise = LEFT turn
         rate = sum((g[i] - st.bias[i]) * st.up[i] for i in range(3))
         st.heading += rate * dt
-        hmax = max(hmax, abs(st.heading))
-        if abs(st.heading) > MAX_HEADING:
-            raise RuntimeError("HEADING runaway %.0f deg at %.2f s" % (st.heading, t))
+        straight = mode in ("fwd", "back")
+        if straight:
+            hmax = max(hmax, abs(st.heading))
+            if abs(st.heading) > MAX_HEADING:
+                raise RuntimeError("HEADING runaway %.0f deg at %.2f s" % (st.heading, t))
         # tilt guard
         k_f = min(1.0, dt / TILT_TAU)
         for i in range(3):
@@ -143,25 +149,30 @@ def control_loop(sign, secs, st):
             over_since = None
         if fault.value() == 0:
             raise RuntimeError("DRIVER FAULT (ULT low) at %.2f s" % t)
-        if sign != 0:
-            ramp = max(0.0, min(1.0, t / RAMP, (secs - t) / RAMP))
+        ramp = max(0.0, min(1.0, t / RAMP, (secs - t) / RAMP))
+        vl = vr = 0.0
+        if straight:
+            sign = 1 if mode == "fwd" else -1
             # heading > 0 = turned left -> need clockwise -> left wheel faster than right (signed)
             c = KP * st.heading + KD * rate
             c = max(-MAX_CORR, min(MAX_CORR, c)) * ramp
             cmax = max(cmax, abs(c))
-            vl = sign * DUTY * ramp + c
-            vr = sign * DUTY * ramp - c
-            # never reverse a wheel inside a leg: clamp to the leg's direction
-            if sign > 0:
+            vl = sign * duty * ramp + c
+            vr = sign * duty * ramp - c
+            if sign > 0:                      # never reverse a wheel inside a leg
                 vl, vr = max(0.0, vl), max(0.0, vr)
             else:
                 vl, vr = min(0.0, vl), min(0.0, vr)
-            if not DRY:
-                motor(L_FWD, L_BACK, vl)
-                motor(R_FWD, R_BACK, vr)
+        elif mode == "pivotL":
+            vl = duty * ramp
+        elif mode == "pivotR":
+            vr = duty * ramp
+        if not DRY:
+            motor(L_FWD, L_BACK, vl)
+            motor(R_FWD, R_BACK, vr)
         time.sleep_ms(5)
     stop()
-    return hmax, cmax
+    return hmax, cmax, st.heading - h_start
 
 
 try:
@@ -175,6 +186,7 @@ try:
         raise RuntimeError("battery low / switch OFF - not driving")
     i2c.writeto_mem(IMU, 0x6B, b"\x00")      # wake IMU
     time.sleep_ms(100)
+    i2c.writeto_mem(IMU, 0x1B, b"\x08")      # gyro +/-500 deg/s (pivots can exceed 250)
     # countdown + gyro/accel calibration (robot must be still)
     n = 0
     asum = [0.0, 0.0, 0.0]
@@ -213,13 +225,15 @@ try:
     if not DRY:
         eep.value(1)
         time.sleep_ms(5)
-    log("forward %.1f s at %.0f %%" % (SECONDS, DUTY * 100))
-    hmax, cmax = control_loop(1, SECONDS, st)
-    log("  end heading %+.1f deg, max |heading| %.1f, max correction %.3f" % (st.heading, hmax, cmax))
-    control_loop(0, PAUSE, st)
-    log("backward %.1f s at %.0f %%" % (SECONDS, DUTY * 100))
-    hmax, cmax = control_loop(-1, SECONDS, st)
-    log("  end heading %+.1f deg, max |heading| %.1f, max correction %.3f" % (st.heading, hmax, cmax))
+    for i, (mode, duty) in enumerate(SEQUENCE):
+        if i:
+            control_loop("pause", 0, PAUSE, st)
+        log("%s %.1f s at %.0f %%" % (mode, SECONDS, duty * 100))
+        hmax, cmax, turned = control_loop(mode, duty, SECONDS, st)
+        if mode in ("fwd", "back"):
+            log("  end heading %+.1f deg, max |heading| %.1f, max correction %.3f" % (st.heading, hmax, cmax))
+        else:
+            log("  turned %+.0f deg (+ = left/CCW), %.1f turns" % (turned, abs(turned) / 360))
     log("done; battery after %.2f V" % vbat())
 except SystemExit:
     pass
