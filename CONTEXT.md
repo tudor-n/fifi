@@ -236,6 +236,7 @@ Measured, for the CAD batch later: charger 31.2 x 21.9 mm (32.6 with USB-C) - fi
 - [ ] Phase 2: once the display, speaker, amp and TCRT parts arrive, measure them (`disp_w`, `disp_t` incl. connectors, `spk_*`, `tcrt_*`, amp size and hole spacing) and update the mid deck and outer shell.
 
 ## 10. Files
+- `fifi/firmware/`: MicroPython bring-up scripts (28 Nov): `test_1_basics.py` (LED, battery ADC, ULT, IMU scan + readings; never drives motors), `test_2_motors.py` (each motor both ways at 45 %, wheels off, refuses below 6.6 V).
 - `fifi/photos/`: reference photos of the real parts (Pico top + underside, 28 Nov).
 - `fifi/DESIGN.md`: the original full spec.
 - `fifi/cad/`: the CAD, STLs, README and renders.
