@@ -88,6 +88,7 @@ A small differential-drive desk robot (Tudor's project) that carries a **closed 
   - 2 × M3 set screws, M3×4 to M3×8, headless hex socket (wheels; NOT M3×10, it would hit the sensors)
   - 8 × M3 nuts
   - a short micro-USB panel-mount extension (brings the Pico's USB to the right wall)
+  - TP4056 single-cell charger module (phase 2 OK): top up the low cell to fix the ~100 mV imbalance (28-29 Nov). Not urgent; fix sooner if the gap passes ~200 mV.
   - **Have already:** M1.7×6 micro screws (12 needed, phase 2 outer shell)
 
 ## 3. CAD (OpenSCAD) — `fifi/cad/`, latest version "v3 (measured)"
