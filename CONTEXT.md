@@ -23,7 +23,7 @@ _Last updated: 28 Nov 2026 (motors wired + checked)._ Paste or attach this file 
 | DRV EEP (C1 R4) | GP10, pin 14 |
 | DRV ULT (C1 R9), optional | GP11, pin 15 |
 | IMU SDA (C8 R1) / SCL (C9 R1) | GP4 pin 6 / GP5 pin 7 |
-| Battery divider wire (back of C10 R5) | GP26, pin 31 |
+| Battery divider wire: the divider-middle bridge C10 R5 = C11 R5 is on the FRONT (as built; see `cad/renders/divider_wire12.png`) | GP26, pin 31 |
 | Sensor yellows: L-A, L-B, R-A, R-B | GP12 pin 16, GP13 pin 17, GP14 pin 19, GP15 pin 20 (internal pull-ups) |
 | Sensor reds (inline 220 ohm) / blacks | any hole on the 3.3 V rail R3 / GND rail R2 |
 IMU's other pins (EDA, ECL, AD0, INT, NCS, FSYNC) unconnected for now. Twist each sensor's 3 wires, route along the plate away from discs/tyres, cut to length at the Pico end.
@@ -208,6 +208,7 @@ To do next session:
 Measured, for the CAD batch later: charger 31.2 x 21.9 mm (32.6 with USB-C) - fits the open-ended sill, sticks ~3 mm forward, check vs. the phase 2 wheel tub + shell USB port; switch is a ROUND rocker (needs ~20 mm hole; chassis panel is rectangular -> hot glue / small adapter; change the shell opening). Front Pico shelf was cut (470 uF hit it): Pico now lies flat in front of the power board; move the shelf ~2 mm forward or notch it in CAD.
 
 **17 Nov (evening):** battery holder mounted on its shelf, battery wires zip-tied. **Switch MOVED to the back left** (not front left as in the CAD); the shell's round opening must follow it (measure its position once glued). Still to fix: wires running over the left tyre, zip-tie tails across the holder, bare switch pins (insulate), switch not yet glued.
+**28 Nov - incident:** with the power board leaning forward and wire bundles pressed onto the front pin tops, the LEFT motor ran at power-up (VCC C8 R7 bridging IN2/IN1 under pressure); stopped when the board was put upright. Tudor will stop the lean; pin-top insulation (hot glue over C8/C1/C12 columns) deferred by Tudor - re-check before fitting the shelf. Divider bridge confirmed on the FRONT (wire 12 goes there).
 **28 Nov - Pico photos** in `photos/pico_top.jpg` + `photos/pico_underside.jpg`: genuine Raspberry Pi Pico (RP2040, 2020 board, no Wi-Fi), standard pinout = `pico_wiring.png`. Top silkscreen shows "1", "2" and "39" next to the pads at the USB end (landmarks once the headers are on). Underside: GP labels, test pads TP1-TP6 (clear: Pico sits 7.5 mm above the shelf), 3-pin DEBUG (SWCLK/GND/SWDIO) at the far end - leave unpopulated. Headers: pins up, soldered on the underside, stubs <= 2 mm.
 **18 Nov:** Pico confirmed = original **Raspberry Pi Pico (RP2040), no Wi-Fi**, bare (no headers yet) -> MicroPython firmware for "Raspberry Pi Pico". Wireless comes with the phase 2 ESP32-S3 head (see DESIGN.md §4/§9). Plan: header pins facing up + Dupont plugs at the Pico end.
 **New Pico shelf (to design, small reprint, same 4 posts):** clean cutout for the 470 uF, Pico back on its 4 pegs, wider wire pass. Waiting on Tudor's measurements: (1) how far the cap's end sticks out in front of the power board's front face + height of its top above the plate; (2) anything else under the shelf area and its height; (3) are all 4 shelf posts intact; (4) Pico pins up for Dupont (recommended) or soldered wires. Plus a side photo.
