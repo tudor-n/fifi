@@ -5,7 +5,7 @@
 # switch OFF to abort). Then the SEQUENCE below: forward / backward at full allowed power (80 %)
 # holding the start heading, then a pivot on the left wheel, then a pivot on the right wheel.
 # Result in drive_log.txt on the Pico:  mpremote fs cat :drive_log.txt
-# Disable:  mpremote fs mv :main.py :drive_test.py
+# Disable:  mpremote exec "import os; os.rename('main.py','drive_test.py')"
 # Dry test (motors never woken, USB check skipped):  mpremote exec "DRY=True" run firmware/drive_test.py
 from machine import Pin, PWM, ADC, I2C
 import time
