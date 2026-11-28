@@ -208,6 +208,7 @@ To do next session:
 Measured, for the CAD batch later: charger 31.2 x 21.9 mm (32.6 with USB-C) - fits the open-ended sill, sticks ~3 mm forward, check vs. the phase 2 wheel tub + shell USB port; switch is a ROUND rocker (needs ~20 mm hole; chassis panel is rectangular -> hot glue / small adapter; change the shell opening). Front Pico shelf was cut (470 uF hit it): Pico now lies flat in front of the power board; move the shelf ~2 mm forward or notch it in CAD.
 
 **17 Nov (evening):** battery holder mounted on its shelf, battery wires zip-tied. **Switch MOVED to the back left** (not front left as in the CAD); the shell's round opening must follow it (measure its position once glued). Still to fix: wires running over the left tyre, zip-tie tails across the holder, bare switch pins (insulate), switch not yet glued.
+**28 Nov - Pico photos** in `photos/pico_top.jpg` + `photos/pico_underside.jpg`: genuine Raspberry Pi Pico (RP2040, 2020 board, no Wi-Fi), standard pinout = `pico_wiring.png`. Top silkscreen shows "1", "2" and "39" next to the pads at the USB end (landmarks once the headers are on). Underside: GP labels, test pads TP1-TP6 (clear: Pico sits 7.5 mm above the shelf), 3-pin DEBUG (SWCLK/GND/SWDIO) at the far end - leave unpopulated. Headers: pins up, soldered on the underside, stubs <= 2 mm.
 **18 Nov:** Pico confirmed = original **Raspberry Pi Pico (RP2040), no Wi-Fi**, bare (no headers yet) -> MicroPython firmware for "Raspberry Pi Pico". Wireless comes with the phase 2 ESP32-S3 head (see DESIGN.md §4/§9). Plan: header pins facing up + Dupont plugs at the Pico end.
 **New Pico shelf (to design, small reprint, same 4 posts):** clean cutout for the 470 uF, Pico back on its 4 pegs, wider wire pass. Waiting on Tudor's measurements: (1) how far the cap's end sticks out in front of the power board's front face + height of its top above the plate; (2) anything else under the shelf area and its height; (3) are all 4 shelf posts intact; (4) Pico pins up for Dupont (recommended) or soldered wires. Plus a side photo.
 **27 Nov:** the fifi folder's files were accidentally deleted on 25 Nov. All 134 were recovered from the Trash (copied back to their original paths, Trash copies left in place); CONTEXT.md is the newer version with the 17-18 Nov notes.
@@ -234,6 +235,7 @@ Measured, for the CAD batch later: charger 31.2 x 21.9 mm (32.6 with USB-C) - fi
 - [ ] Phase 2: once the display, speaker, amp and TCRT parts arrive, measure them (`disp_w`, `disp_t` incl. connectors, `spk_*`, `tcrt_*`, amp size and hole spacing) and update the mid deck and outer shell.
 
 ## 10. Files
+- `fifi/photos/`: reference photos of the real parts (Pico top + underside, 28 Nov).
 - `fifi/DESIGN.md`: the original full spec.
 - `fifi/cad/`: the CAD, STLs, README and renders.
 - `fifi/Claude outputs/`: older renders (v1/v2 era).
