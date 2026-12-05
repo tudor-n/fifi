@@ -195,6 +195,17 @@ def control_loop(mode, duty, secs, st):
 
 
 bench = False
+# Boot trace (6 Dec): one line per power-up, so "LED never blinked" can be told apart from
+# "Pico never booted" (no line) / bench mode / battery low. Plus 0.3 s LED = "alive".
+led.value(1)
+try:
+    with open("boot_log.txt", "a") as f:
+        f.write("boot vbus=%d vbat=%.2f\n" % (vbus.value(), vbat()))
+except Exception:
+    pass
+time.sleep_ms(300)
+led.value(0)
+time.sleep_ms(300)
 try:
     log("=== fifi drive test, gyro heading hold%s ===" % (" (DRY: motors off)" if DRY else ""))
     if vbus.value() and not DRY:
@@ -204,6 +215,8 @@ try:
     v = vbat()
     log("battery %.2f V" % v)
     if v < MIN_VBAT and not DRY:
+        for _ in range(3):                   # 3 slow blinks = battery low
+            led.value(1); time.sleep_ms(600); led.value(0); time.sleep_ms(400)
         raise RuntimeError("battery low / switch OFF - not driving")
     i2c.writeto_mem(IMU, 0x6B, b"\x00")      # wake IMU
     time.sleep_ms(100)
