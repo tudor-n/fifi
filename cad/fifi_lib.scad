@@ -245,9 +245,10 @@ module pico_mount(side) {   // side -1 = robot's right (USB end), +1 = left
         }
         translate([p[0], p[1], 0]) cylinder(d = m3_d, h = 60);
     }
-    for (sx = [-1, 1]) translate([pico_cx + sx * 5.7, py, top - eps]) {
-        cylinder(d = 4.5, h = pico_standoff);
-        cylinder(d = 1.8, h = pico_standoff + 1 + 1.5);
+    // pegs (v3.1, 5 Dec): 4 mm (clear of pin 1's solder), M1.7x6 self-tapping screw through each Pico hole
+    for (sx = [-1, 1]) translate([pico_cx + sx * 5.7, py, top - eps]) difference() {
+        cylinder(d = 4, h = pico_standoff);
+        translate([0, 0, pico_standoff - 6]) cylinder(d = m17_pilot, h = 6 + 1);
     }
 }
 module front_shelf() { pico_mount(-1); pico_mount(1); }   // kept name: used by the assembly and the collision check

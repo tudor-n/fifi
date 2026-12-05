@@ -63,7 +63,7 @@ All PETG unless noted. No supports needed in the orientation given, except one s
 | `print_sensor_bracket` (left) + `print_sensor_bracket_R` | 1 + 1 | Outer face down. Dark filament is best |
 | `print_strap` | 2 | Motor straps |
 | `print_chassis` | 1 | Plate down. About 118 × 118 mm, 97 mm tall at the display brackets |
-| `print_pico_mount_R` + `print_pico_mount_L` | 1 + 1 | Pico mounts v3 (28 Nov), replacing the front shelf: one small bracket per FRONT corner post (1 x M3x10 each), 2 Pico pegs each (7.5 mm); the front strip sits ~2 mm over the front caster screw head as a travel stop. Flat side down, no supports |
+| `print_pico_mount_R` + `print_pico_mount_L` | 1 + 1 | Pico mounts v3.1 (5 Dec): one small bracket per FRONT corner post (1 x M3x10 each); 4 pegs (4 mm, 7.5 mm tall) with 1.4 mm pilot holes: **4 x M1.7x6 through the Pico mounting holes** hold it down; front strip ~2 mm over the front caster screw heads = travel stop. Flat side down, no supports |
 | `print_battery_shelf` | 1 | Holds the 2S holder |
 | `print_wheel_tub` + `print_wheel_tub_R` | 1 + 1 | Liner face down |
 | `print_mid_deck` | 1 | Deck side down, about 66 mm tall. Natural (translucent) PETG lets the bottle sensor see through the 0.6 mm skin under the well; otherwise use a microswitch there |
@@ -86,6 +86,7 @@ Everything is sized for **M3×10** as the short screw (M3×8 also works everywhe
 | Wheel tubs → mid deck | 2 × M3×10, countersunk, from the top of the deck | none (self-tapping) |
 | Mid deck → legs | 4 × M3×10, countersunk, from the top of the deck (all four legs on the chassis, outside the well) | none (self-tapping) |
 | Display board → brackets | slides into the bracket slots; a dab of hot glue or a printed clip at the top | — |
+| Pico → mount pegs | 4 × **M1.7×6** through the Pico's mounting holes (buy 4 more M1.7 for the shell: it needs 12) | none (1.4 mm pilot holes) |
 | Outer shell → chassis tabs and deck bosses | 12 × **M1.7×6** Phillips, horizontal through the walls | none (1.4 mm pilot holes) |
 
 ## Layout (where everything goes)
