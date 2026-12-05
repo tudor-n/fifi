@@ -11,12 +11,12 @@ from machine import Pin, PWM, ADC, I2C
 import time
 
 MAX_DUTY = 0.80      # 2S pack on 6 V motors: never above 80 %
-SECONDS = 3.5
+SECONDS = 2.0
 PAUSE = 0.8
 RAMP = 0.4           # soft start/stop, s
 # (mode, duty): fwd/back = straight with heading hold; pivotL = left wheel only fwd (turns right),
 # pivotR = right wheel only fwd (turns left). 0.80 = full allowed power (~1.2-1.4 m per straight leg).
-SEQUENCE = [("fwd", 0.80), ("back", 0.80), ("pivotL", 0.80), ("pivotR", 0.80)]
+SEQUENCE = [("fwd", 0.60), ("back", 0.60)]   # short evening drive (6 Dec); 80 % sequence hit things
 FREQ = 20000
 MIN_VBAT = 6.6       # Pico ADC reads ~4 % low: 6.6 here ~ 6.9 V real
 COUNTDOWN = 5        # s; gyro bias is averaged over the last CAL s of it
