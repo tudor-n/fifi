@@ -61,7 +61,7 @@ tcst_slot_l    = 15.5;  // pocket length along the shaft: takes uneven ear stubs
 tcst_slide     = 0.75;  // extra pocket width each way around the rim: slide sensor B to tune quadrature
 tcst_gap       = 3.1;   // datasheet
 tcst_gap_depth = 7.27;  // arm tops to the floor of the gap   [measured]
-tcst_axis      = 4.0;   // open face to optical axis (datasheet-ish; the slot band tolerates 2.1-5.3)
+tcst_axis      = 2.65;  // open face (arm tops) to optical axis [Vishay drawing 2.6; paper test 5 Dec 2.6-2.7]
 tcst_r_open    = 10.3;  // radius where the sensor's open face sits (design choice)
 tcst_tol       = 0.2;
 quad_k         = 3;     // sensors sit (k + 1/4) slot pitches apart -> quadrature A/B
@@ -79,7 +79,7 @@ r_s       = tcst_r_open + tcst_axis;     // optical axis radius
 gap_floor = tcst_r_open + tcst_gap_depth;
 disc_r    = gap_floor - 0.7;
 slot_r1   = disc_r - 1.2;
-slot_r0   = slot_r1 - 3.2;
+slot_r0   = tcst_r_open + 0.5;   // v2 disc (5 Dec): slots start 0.5 mm below the arm tops (was slot_r1 - 3.2 = 2.17 mm: window blocked)
 phiB      = phiA - (quad_k + 0.25) * 360/slots;
 band_r0   = disc_r + 1.2;
 band_r1   = tcst_r_open + tcst_h + tcst_tol + 2.0;     // 2 mm lip outside the lead face
