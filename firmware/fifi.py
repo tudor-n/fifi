@@ -38,6 +38,8 @@ NUDGE_STEP = 0.05                         # ... raised by this every NUDGE_EVERY
 NUDGE_EVERY = 0.15                        #     (floor pivots need more than the bench)
 NUDGE_MAX = 0.60
 SMALL_TURN_GAIN = 1.4                     # small turn corrections: ask this much more (gearbox slack)
+ZUPT_K = 0.3                              # standing still: blend this much of the measured rate into the gyro bias
+ZUPT_SKIP_MS = 120                        # ... after skipping this long (the body settles after braking)
 TURN_TOL = 1.5                            # deg: turn corrected until within this of the target
 TURN_SLIP = 1.035                         # floor 7 Dec: 180 asked -> 173.8 by gyro on the first try
 
@@ -306,7 +308,7 @@ class Fifi:
         self.led.value(1)
 
     # ---- the control loop ----
-    def _follow(self, prof, kind, head_target=None):
+    def _follow(self, prof, kind, head_target=None, settle=SETTLE_COUNTS):
         """prof.at(t) -> (s, v): kind 'drive' (both wheels s) or 'turn' (left -s, right +s).
         Returns (moved_L_mm, moved_R_mm, max position error in counts)."""
         L0, R0 = self.encL.pos, self.encR.pos
@@ -355,9 +357,9 @@ class Fifi:
                 elif t - nudge_t > NUDGE_EVERY and nudge < NUDGE_MAX:
                     nudge += NUDGE_STEP       # nothing moved: push harder
                     nudge_t = t
-                if abs(eL) > SETTLE_COUNTS and abs(cL) < nudge:
+                if abs(eL) > settle and abs(cL) < nudge:
                     cL = nudge if eL > 0 else -nudge
-                if abs(eR) > SETTLE_COUNTS and abs(cR) < nudge:
+                if abs(eR) > settle and abs(cR) < nudge:
                     cR = nudge if eR > 0 else -nudge
             uL = self._motor(L_FWD, L_BACK, self.encL, cL)
             uR = self._motor(R_FWD, R_BACK, self.encR, cR)
@@ -397,13 +399,31 @@ class Fifi:
             if t >= prof.T:
                 if settle_t is None:
                     settle_t = t
-                if (abs(eL) <= SETTLE_COUNTS and abs(eR) <= SETTLE_COUNTS) or t - settle_t > SETTLE_S:
+                if (abs(eL) <= settle and abs(eR) <= settle) or t - settle_t > SETTLE_S:
                     break
             time.sleep_ms(max(0, DT_MS - time.ticks_diff(time.ticks_ms(), now)))
         self.brake()
         time.sleep_ms(150)                    # coast edges still count in the last direction
         self.imu.update()
         return ((self.encL.pos - L0) * MM_PER_COUNT, (self.encR.pos - R0) * MM_PER_COUNT, emax)
+
+    def pause(self, ms=400):
+        """Stand still for ms. The true rotation is zero now, so what the gyro reads is its current
+        bias: blend it in (zero-rate update) - this removes the slow drift as the IMU warms up."""
+        t0 = time.ticks_ms()
+        n = 0
+        gs = [0.0, 0.0, 0.0]
+        while time.ticks_diff(time.ticks_ms(), t0) < ms:
+            self.imu.update()                 # keep integrating (catches a real push)
+            if time.ticks_diff(time.ticks_ms(), t0) >= ZUPT_SKIP_MS:
+                g = self.imu.last[1]
+                for i in range(3):
+                    gs[i] += g[i]
+                n += 1
+            time.sleep_ms(10)
+        if n >= 8:
+            for i in range(3):
+                self.imu.bias[i] += ZUPT_K * (gs[i] / n - self.imu.bias[i])
 
     # ---- moves ----
     def drive(self, mm, speed=150, acc=300):
@@ -424,7 +444,8 @@ class Fifi:
             arc = (TRACK / 2) * math.radians(want) * (1.0 if self.bench else TURN_SLIP)
             h1 = self.imu.heading
             mL, mR, emax = self._follow(Trap(arc, math.radians(rate) * TRACK / 2,
-                                             math.radians(acc) * TRACK / 2), "turn")
+                                             math.radians(acc) * TRACK / 2), "turn",
+                                        settle=SETTLE_COUNTS if k == 0 else 1)
             got = self.imu.heading - h1
             err = self.target - self.imu.heading
             self.log("turn %+.0f deg (try %d): asked %+.1f, gyro %+.1f, wheels L %+.0f R %+.0f mm, left %+.1f"

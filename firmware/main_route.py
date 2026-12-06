@@ -40,11 +40,12 @@ else:
             for i in range(4):
                 mL, mR = f.drive(SIDE, SPEED, ACC)
                 dist += (mL + mR) / 2
-                time.sleep_ms(250)
+                f.pause(400)
                 f.turn(sign * 90, TURN_RATE, TURN_ACC)
-                time.sleep_ms(250)
+                f.pause(400)
             f.log("== %s square done: heading change %+.1f deg (ideal %+d)"
                   % (sq, f.imu.heading - h_sq, sign * 360))
+        f.log("gyro bias now %+.2f %+.2f %+.2f deg/s (refined at every stop)" % tuple(f.imu.bias))
         f.log("DONE: %.2f m driven in %.1f s, net heading %+.1f deg (ideal 0), battery %.2f V Pico, I2C errors %d, flicker L %d R %d"
               % (dist / 1000, time.ticks_diff(time.ticks_ms(), t_start) / 1000, f.imu.heading, f.vbat(),
                  f.imu.errors, f.encL.glitch, f.encR.glitch))
