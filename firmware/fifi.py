@@ -219,8 +219,10 @@ class Fifi:
         self.lines = []
         self.out = log
         self.led = Pin(25, Pin.OUT, value=0)
-        self.eep = Pin(20, Pin.OUT, value=0)   # DRV EEP (sleep, low = asleep) on GP20 since 7 Dec - GP10 is shorted to GND
-        self.fault = Pin(21, Pin.IN, Pin.PULL_UP)   # ULT on GP21 since 7 Dec (GP11 shorted to GND)
+        # DRV EEP (sleep) and ULT (fault) are NOT connected to the Pico (7 Dec): this module pulls EEP
+        # up to ~6.7 V (battery side) - it killed GP10, and GP11/GP21 died next to it / on ULT.
+        # The board's pull-up keeps the driver always awake; stopping = all motor inputs low / brake.
+        # Fault detection is done in software instead (stall + position-error checks below).
         self.pwm = {}
         for gp in (6, 7, 8, 9):
             p = PWM(Pin(gp))
@@ -260,7 +262,6 @@ class Fifi:
 
     def off(self):
         self.stop()
-        self.eep.value(0)
         self.led.value(0)
 
     def _motor(self, fwd, back, enc, u):
@@ -285,8 +286,6 @@ class Fifi:
         self.log("battery %.2f V (Pico) ~%.2f V real" % (v, v * 1.048))
         if v < MIN_VBAT_REST:
             raise SafetyStop("battery low (%.2f V Pico) - not driving" % v)
-        if self.fault.value() == 0:
-            raise SafetyStop("driver fault before start")
         self.imu = Imu()
         spread = self.imu.calibrate(cal_s, self.led)
         self.log("gyro calibrated: bias %+.2f %+.2f %+.2f deg/s, spread %.1f"
@@ -294,8 +293,6 @@ class Fifi:
         if spread > MAX_CAL_SPREAD and not self.bench:
             raise SafetyStop("robot moved during calibration (spread %.1f deg/s)" % spread)
         self.led.value(1)
-        self.eep.value(1)
-        time.sleep_ms(5)
 
     # ---- the control loop ----
     def _follow(self, prof, kind, head_target=None):
@@ -339,8 +336,6 @@ class Fifi:
             uR = self._motor(R_FWD, R_BACK, self.encR, _ff(vR) + KP * eR + KI * iR)
 
             # ---- safety ----
-            if self.fault.value() == 0:
-                raise SafetyStop("DRIVER FAULT (ULT low) at %.2f s" % t)
             if not self.bench:
                 if tilt > MAX_TILT_G:
                     if tilt_since is None:
