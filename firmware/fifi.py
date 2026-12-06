@@ -42,6 +42,13 @@ ZUPT_K = 0.3                              # standing still: blend this much of t
 ZUPT_SKIP_MS = 120                        # ... after skipping this long (the body settles after braking)
 TURN_TOL = 1.5                            # deg: turn corrected until within this of the target
 TURN_SLIP = 1.06                          # floor: first tries landed ~88 of 90 at 200 deg/s (endurance 4, 7 Dec)
+# ---- sprint (full-power straight, "drag race") ----
+SPRINT_RAMP_S = 0.3                       # soft start to full duty (no wheelspin)
+SPRINT_DEC = 1500                         # mm/s^2 assumed when braking - the log reports the real one
+SPRINT_KP = 0.010                         # duty per deg of heading error (same as the 80 % drive test)
+SPRINT_KD = 0.0015                        # duty per deg/s of yaw rate
+SPRINT_MAX_TRIM = 0.15
+SPRINT_MAX_S = 8.0                        # give up (stop) if it takes longer than this
 
 # ---- safety ----
 MIN_VBAT_REST = 6.6                       # Pico reading (reads ~5 % low): refuse to start below
@@ -456,6 +463,87 @@ class Fifi:
             for i in range(3):
                 self.imu.bias[i] += ZUPT_K * (gs[i] / n - self.imu.bias[i])
         self.flush_log()                      # robot is standing still: a good moment for flash writes
+
+    def _brake_settle(self, ms_brake=150, ms_settle=150):
+        """Brake, then let the body settle, integrating the gyro every 10 ms throughout."""
+        for p in self.pwm.values():
+            p.duty_u16(65535)
+        t_b = time.ticks_ms()
+        while time.ticks_diff(time.ticks_ms(), t_b) < ms_brake + ms_settle:
+            if time.ticks_diff(time.ticks_ms(), t_b) >= ms_brake:
+                self.stop()
+            self.imu.update()
+            time.sleep_ms(10)
+        self.stop()
+
+    def sprint(self, mm, duty=MAX_DUTY):
+        """Full-power straight run: both wheels at `duty` (soft start), steering only by easing off the
+        faster side (gyro heading hold on self.target). Brakes when speed^2/(2*SPRINT_DEC) says it will
+        stop at mm, then a slow drive() closes the gap. Returns (top speed mm/s, time s, brake mm)."""
+        L0, R0 = self.encL.pos, self.encR.pos
+        t0 = time.ticks_ms()
+        hist = []
+        vtop = 0.0
+        tilt_since = None
+        still_since = None
+        last = (L0, R0)
+        while True:
+            now = time.ticks_ms()
+            t = time.ticks_diff(now, t0) / 1000
+            rate, tilt = self.imu.update()
+            dL = self.encL.pos - L0
+            dR = self.encR.pos - R0
+            s_mm = (dL + dR) / 2 * MM_PER_COUNT
+            hist.append((t, s_mm))
+            while len(hist) > 2 and hist[1][0] < t - 0.08:
+                hist.pop(0)
+            v = (s_mm - hist[0][1]) / (t - hist[0][0]) if t > hist[0][0] else 0.0
+            vtop = max(vtop, v)
+            if s_mm + v * v / (2 * SPRINT_DEC) >= mm:
+                break
+            base = duty * min(1.0, t / SPRINT_RAMP_S)
+            c = SPRINT_KP * (self.imu.heading - self.target) + SPRINT_KD * rate
+            c = max(-SPRINT_MAX_TRIM, min(SPRINT_MAX_TRIM, c))   # > 0: turned left -> right side slower
+            uL = base + min(0.0, c)
+            uR = base - max(0.0, c)
+            self._motor(L_FWD, L_BACK, self.encL, uL)
+            self._motor(R_FWD, R_BACK, self.encR, uR)
+            # safety
+            if tilt > MAX_TILT_G:
+                if tilt_since is None:
+                    tilt_since = t
+                elif t - tilt_since > TILT_HOLD:
+                    raise SafetyStop("TILT / lifted at %.2f s (%.2f g)" % (t, tilt))
+            else:
+                tilt_since = None
+            cur = (self.encL.pos, self.encR.pos)
+            if base > STALL_DUTY and cur == last:
+                if still_since is None:
+                    still_since = t
+                elif t - still_since > STALL_S:
+                    raise SafetyStop("STALL in sprint at %.2f s" % t)
+            else:
+                still_since = None
+            last = cur
+            if t > SPRINT_MAX_S:
+                raise SafetyStop("sprint took over %.0f s - stopped" % SPRINT_MAX_S)
+            time.sleep_ms(max(0, 10 - time.ticks_diff(time.ticks_ms(), now)))
+        t_run = time.ticks_diff(time.ticks_ms(), t0) / 1000
+        s_brake0 = s_mm
+        v_brake = v
+        self._brake_settle()
+        s_end = (self.encL.pos - L0 + self.encR.pos - R0) / 2 * MM_PER_COUNT
+        bd = s_end - s_brake0
+        dec = v_brake * v_brake / (2 * bd) if bd > 1 else 0
+        self.log("sprint %d mm at %d %%: top %.0f mm/s, braked at %.0f mm after %.2f s from %.0f mm/s, "
+                 "brake distance %.0f mm (= %.0f mm/s^2), stopped at %.0f mm, heading err %+.1f deg"
+                 % (mm, duty * 100, vtop, s_brake0, t_run, v_brake, bd, dec, s_end,
+                    self.imu.heading - self.target))
+        rest = mm - s_end
+        if abs(rest) > 10:
+            self.pause(300)
+            self.drive(rest, 150, 300)
+        return vtop, t_run, bd
 
     # ---- moves ----
     def drive(self, mm, speed=150, acc=300):
