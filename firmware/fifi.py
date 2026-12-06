@@ -33,7 +33,11 @@ HEAD_K = 0.5                              # straight drive: share of the gyro he
 DT_MS = 10
 SETTLE_S = 0.6                            # max time to hold the end position before braking
 SETTLE_COUNTS = 2
-NUDGE = 0.33                              # duty used to close the last few counts at the end
+NUDGE = 0.33                              # duty used to close the last few counts at the end ...
+NUDGE_STEP = 0.05                         # ... raised by this every NUDGE_EVERY s the wheel doesn't move
+NUDGE_EVERY = 0.15                        #     (floor pivots need more than the bench)
+NUDGE_MAX = 0.60
+TURN_SLIP = 1.035                         # floor 7 Dec: 180 asked -> 173.8 by gyro on the first try
 
 # ---- safety ----
 MIN_VBAT_REST = 6.6                       # Pico reading (reads ~5 % low): refuse to start below
@@ -308,6 +312,9 @@ class Fifi:
         tilt_since = None
         low_since = None
         settle_t = None
+        nudge = NUDGE
+        nudge_t = None
+        nudge_pos = None
         emax = 0
         n = 0
         while True:
@@ -336,10 +343,16 @@ class Fifi:
             cL = _ff(vL) + KP * eL + KI * iL
             cR = _ff(vR) + KP * eR + KI * iR
             if t >= prof.T:                   # end: small errors give duties too low to move
-                if abs(eL) > SETTLE_COUNTS and abs(cL) < NUDGE:
-                    cL = NUDGE if eL > 0 else -NUDGE
-                if abs(eR) > SETTLE_COUNTS and abs(cR) < NUDGE:
-                    cR = NUDGE if eR > 0 else -NUDGE
+                pos = (self.encL.pos, self.encR.pos)
+                if nudge_t is None or pos != nudge_pos:
+                    nudge_t, nudge_pos = t, pos
+                elif t - nudge_t > NUDGE_EVERY and nudge < NUDGE_MAX:
+                    nudge += NUDGE_STEP       # nothing moved: push harder
+                    nudge_t = t
+                if abs(eL) > SETTLE_COUNTS and abs(cL) < nudge:
+                    cL = nudge if eL > 0 else -nudge
+                if abs(eR) > SETTLE_COUNTS and abs(cR) < nudge:
+                    cR = nudge if eR > 0 else -nudge
             uL = self._motor(L_FWD, L_BACK, self.encL, cL)
             uR = self._motor(R_FWD, R_BACK, self.encR, cR)
 
@@ -400,7 +413,7 @@ class Fifi:
         h0 = self.imu.heading
         want = deg
         for k in range(1 + tries):
-            arc = (TRACK / 2) * math.radians(want)
+            arc = (TRACK / 2) * math.radians(want) * (1.0 if self.bench else TURN_SLIP)
             h1 = self.imu.heading
             mL, mR, emax = self._follow(Trap(arc, math.radians(rate) * TRACK / 2,
                                              math.radians(acc) * TRACK / 2), "turn")
@@ -410,7 +423,11 @@ class Fifi:
                      % (deg, k + 1, want, got, mL, mR, err))
             if self.bench or abs(err) < 3.0:
                 break
-            if abs(got) < 0.3 * abs(want):    # body barely turned: lifted / stuck - don't chase it
+            wheels = (abs(mL) + abs(mR)) / 2
+            if wheels < 0.3 * abs(arc):        # wheels hardly moved (tiny correction): accept it
+                self.log("  correction too small to move the wheels - accepted")
+                break
+            if abs(got) < 0.3 * abs(want):    # wheels moved but the body didn't: lifted / stuck
                 raise SafetyStop("turn: wheels moved but the gyro saw %.1f deg - lifted or stuck?" % got)
             want = err * (want / got)         # scale by the slip seen on this try
             time.sleep_ms(200)
