@@ -31,8 +31,9 @@ KI = 0.04                                 # per count*s
 I_MAX = 0.25                              # clamp of KI * integral
 HEAD_K = 0.5                              # straight drive: share of the gyro heading error fed back
 DT_MS = 10
-SETTLE_S = 0.4                            # max time to hold the end position before braking
+SETTLE_S = 0.6                            # max time to hold the end position before braking
 SETTLE_COUNTS = 2
+NUDGE = 0.33                              # duty used to close the last few counts at the end
 
 # ---- safety ----
 MIN_VBAT_REST = 6.6                       # Pico reading (reads ~5 % low): refuse to start below
@@ -332,8 +333,15 @@ class Fifi:
             iL = max(-I_MAX / KI, min(I_MAX / KI, iL + eL * dt))
             iR = max(-I_MAX / KI, min(I_MAX / KI, iR + eR * dt))
 
-            uL = self._motor(L_FWD, L_BACK, self.encL, _ff(vL) + KP * eL + KI * iL)
-            uR = self._motor(R_FWD, R_BACK, self.encR, _ff(vR) + KP * eR + KI * iR)
+            cL = _ff(vL) + KP * eL + KI * iL
+            cR = _ff(vR) + KP * eR + KI * iR
+            if t >= prof.T:                   # end: small errors give duties too low to move
+                if abs(eL) > SETTLE_COUNTS and abs(cL) < NUDGE:
+                    cL = NUDGE if eL > 0 else -NUDGE
+                if abs(eR) > SETTLE_COUNTS and abs(cR) < NUDGE:
+                    cR = NUDGE if eR > 0 else -NUDGE
+            uL = self._motor(L_FWD, L_BACK, self.encL, cL)
+            uR = self._motor(R_FWD, R_BACK, self.encR, cR)
 
             # ---- safety ----
             if not self.bench:
