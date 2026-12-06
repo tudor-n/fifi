@@ -44,7 +44,7 @@ TURN_TOL = 1.5                            # deg: turn corrected until within thi
 TURN_SLIP = 1.06                          # floor: first tries landed ~88 of 90 at 200 deg/s (endurance 4, 7 Dec)
 # ---- sprint (full-power straight, "drag race") ----
 SPRINT_RAMP_S = 0.3                       # soft start to full duty (no wheelspin)
-SPRINT_DEC = 1500                         # mm/s^2 assumed when braking - the log reports the real one
+SPRINT_DEC = 6000                         # mm/s^2 assumed when braking (floor 7 Dec: real ~11 800, brake ~12 mm from 520 mm/s)
 SPRINT_KP = 0.010                         # duty per deg of heading error (same as the 80 % drive test)
 SPRINT_KD = 0.0015                        # duty per deg/s of yaw rate
 SPRINT_MAX_TRIM = 0.15
