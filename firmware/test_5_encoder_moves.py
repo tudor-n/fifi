@@ -29,7 +29,7 @@ MIN_VBAT = 6.6         # Pico reading
 STEP_TIMEOUT_MS = 4000
 
 eep = Pin(10, Pin.OUT, value=0)
-fault = Pin(17, Pin.IN, Pin.PULL_UP)   # ULT on GP17 since 7 Dec (GP11 shorted to GND)
+fault = Pin(21, Pin.IN, Pin.PULL_UP)   # ULT on GP21 since 7 Dec (GP11 shorted to GND)
 pwm = {}
 for gp in (6, 7, 8, 9):
     p = PWM(Pin(gp))

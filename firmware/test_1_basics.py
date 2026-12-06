@@ -8,7 +8,7 @@ led = Pin(25, Pin.OUT)
 eep = Pin(10, Pin.OUT, value=0)              # DRV8833 sleep: low = asleep
 for gp in (6, 7, 8, 9):                      # IN1..IN4 low
     Pin(gp, Pin.OUT, value=0)
-fault = Pin(17, Pin.IN, Pin.PULL_UP)   # GP17 since 7 Dec (GP11 shorted); DRV8833 ULT (fault), low = fault
+fault = Pin(21, Pin.IN, Pin.PULL_UP)   # GP21 since 7 Dec (GP11 shorted); DRV8833 ULT (fault), low = fault
 
 
 def vbat():

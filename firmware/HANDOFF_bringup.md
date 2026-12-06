@@ -22,7 +22,7 @@ _Written 28 Nov 2026. Read `CONTEXT.md` (repo root) first: it is the full projec
 
 ## Safety rules (non-negotiable)
 - Never energise the motors unless Tudor has just confirmed **wheels off the table** and the **battery switch is ON**. On USB alone the driver gets ~4 V back-fed through the buck (the driver LED glows dimly - normal) - never run motors that way.
-- Only these Pico pins may be outputs: GP6, GP7, GP8, GP9 (motor IN1-4, PWM), GP10 (driver sleep/EEP), GP25 (LED). GP17 is an input (driver fault, pull-up; GP11 until 7 Dec - that pin is shorted to GND, never use it). GP4/GP5 = I2C0. GP26 = ADC. Never drive GP12-15 (sensor inputs) or anything else.
+- Only these Pico pins may be outputs: GP6, GP7, GP8, GP9 (motor IN1-4, PWM), GP10 (driver sleep/EEP), GP25 (LED). GP21 is an input (driver fault, pull-up; GP11 until 7 Dec - that pin is shorted to GND, never use it). GP4/GP5 = I2C0. GP26 = ADC. Never drive GP12-15 (sensor inputs) or anything else.
 - PWM duty never above 0.80 (2S pack on 6 V motors). Short runs only.
 - If anything unexpected happens (motor moves when it shouldn't, fault, heat, smell): run a stop (all four motor pins 0, GP10 low), tell Tudor to switch off, and diagnose before continuing. Known past issue: with the power board pushed forward, wire bundles pressed onto the driver's front pin tops bridged VCC to IN2 and the left motor ran - check the board is upright and the female Dupont ends aren't touching anything.
 
@@ -35,7 +35,7 @@ _Written 28 Nov 2026. Read `CONTEXT.md` (repo root) first: it is the full projec
 | 4 / 5 green | DRV IN1 (C8 R9) / IN2 (C8 R8) - LEFT motor | 9 / 10 | GP6 / GP7 |
 | 6 / 7 blue | DRV IN3 (C8 R5) / IN4 (C8 R4) - RIGHT motor | 11 / 12 | GP8 / GP9 |
 | 8 white | DRV EEP (C1 R4) | 14 | GP10 |
-| 9 grey | DRV ULT (C1 R9), fault, optional | **22** | **GP17** (was 15 / GP11 - shorted, 7 Dec) |
+| 9 grey | DRV ULT (C1 R9), fault, optional | **27** | **GP21** (was 15 / GP11 - shorted, 7 Dec) |
 | 10 purple | IMU SDA (C5 R1) | 6 | GP4 |
 | 11 yellow | IMU SCL (C4 R1) | 7 | GP5 |
 | 12 brown | divider middle (C10 R5 = C11 R5, front) | 31 | GP26 / ADC0 |
