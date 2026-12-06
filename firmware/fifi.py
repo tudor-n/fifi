@@ -420,9 +420,17 @@ class Fifi:
                 if (abs(eL) <= settle and abs(eR) <= settle) or t - settle_t > SETTLE_S:
                     break
             time.sleep_ms(max(0, DT_MS - time.ticks_diff(time.ticks_ms(), now)))
-        self.brake()
-        time.sleep_ms(150)                    # coast edges still count in the last direction
-        self.imu.update()
+        # brake 150 ms, then let it settle 150 ms - keep integrating the gyro every 10 ms the whole
+        # time (before 7 Dec this was one update after 300 ms: rotation while braking was missed)
+        for p in self.pwm.values():
+            p.duty_u16(65535)                 # both inputs high = DRV8833 brake
+        t_b = time.ticks_ms()
+        while time.ticks_diff(time.ticks_ms(), t_b) < 300:
+            if time.ticks_diff(time.ticks_ms(), t_b) >= 150:
+                self.stop()
+            self.imu.update()
+            time.sleep_ms(10)
+        self.stop()
         return ((self.encL.pos - L0) * MM_PER_COUNT, (self.encR.pos - R0) * MM_PER_COUNT, emax)
 
     def pause(self, ms=400):
