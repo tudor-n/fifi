@@ -27,7 +27,7 @@ COAST_S = 0.4         # edges after the stop still belong to the last direction
 FREQ = 20000
 MIN_VBAT = 6.6        # Pico reading (reads ~5 % low)
 
-eep = Pin(10, Pin.OUT, value=0)
+eep = Pin(20, Pin.OUT, value=0)   # DRV EEP (sleep, low = asleep) on GP20 since 7 Dec - GP10 is shorted to GND
 fault = Pin(21, Pin.IN, Pin.PULL_UP)   # ULT on GP21 since 7 Dec (GP11 shorted to GND)
 
 

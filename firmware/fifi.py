@@ -74,7 +74,10 @@ class Enc:
         if v == self.lv[ch]:
             return
         now = time.ticks_us()
-        if time.ticks_diff(now, self.lt[ch]) < DEBOUNCE_US:
+        d = time.ticks_diff(now, self.lt[ch])
+        # only 0 <= d < 1 ms is a bounce; d < 0 = last edge too long ago (ticks_us wraps every
+        # ~18 min, ticks_diff only spans +/-9 min) - that was a bug: it rejected every edge
+        if 0 <= d < DEBOUNCE_US:
             self.glitch += 1
             return
         self.lv[ch] = v
@@ -216,7 +219,7 @@ class Fifi:
         self.lines = []
         self.out = log
         self.led = Pin(25, Pin.OUT, value=0)
-        self.eep = Pin(10, Pin.OUT, value=0)
+        self.eep = Pin(20, Pin.OUT, value=0)   # DRV EEP (sleep, low = asleep) on GP20 since 7 Dec - GP10 is shorted to GND
         self.fault = Pin(21, Pin.IN, Pin.PULL_UP)   # ULT on GP21 since 7 Dec (GP11 shorted to GND)
         self.pwm = {}
         for gp in (6, 7, 8, 9):

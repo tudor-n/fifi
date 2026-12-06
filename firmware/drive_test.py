@@ -41,7 +41,7 @@ except NameError:
     DRY = False
 
 led = Pin(25, Pin.OUT, value=0)
-eep = Pin(10, Pin.OUT, value=0)              # DRV8833 sleep: low = asleep
+eep = Pin(20, Pin.OUT, value=0)   # DRV EEP (sleep, low = asleep) on GP20 since 7 Dec - GP10 is shorted to GND
 fault = Pin(21, Pin.IN, Pin.PULL_UP)   # GP21 since 7 Dec (GP11 shorted); ULT: low = fault
 vbus = Pin(24, Pin.IN)                       # Pico VBUS sense: high = USB cable plugged in
 pwm = {}

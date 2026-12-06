@@ -9,7 +9,7 @@ TEST_DUTY = 0.45     # gentle test speed
 SECONDS = 1.5
 FREQ = 20000         # 20 kHz: no whine
 
-eep = Pin(10, Pin.OUT, value=0)              # DRV8833 sleep: low = asleep
+eep = Pin(20, Pin.OUT, value=0)   # DRV EEP (sleep, low = asleep) on GP20 since 7 Dec - GP10 is shorted to GND
 fault = Pin(21, Pin.IN, Pin.PULL_UP)   # GP21 since 7 Dec (GP11 shorted); ULT: low = fault
 pwm = {}
 for gp in (6, 7, 8, 9):                      # IN1, IN2 = LEFT motor; IN3, IN4 = RIGHT motor
