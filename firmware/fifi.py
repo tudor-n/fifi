@@ -41,7 +41,7 @@ SMALL_TURN_GAIN = 1.4                     # small turn corrections: ask this muc
 ZUPT_K = 0.3                              # standing still: blend this much of the measured rate into the gyro bias
 ZUPT_SKIP_MS = 120                        # ... after skipping this long (the body settles after braking)
 TURN_TOL = 1.5                            # deg: turn corrected until within this of the target
-TURN_SLIP = 1.035                         # floor 7 Dec: 180 asked -> 173.8 by gyro on the first try
+TURN_SLIP = 1.06                          # floor: first tries landed ~88 of 90 at 200 deg/s (endurance 4, 7 Dec)
 
 # ---- safety ----
 MIN_VBAT_REST = 6.6                       # Pico reading (reads ~5 % low): refuse to start below
