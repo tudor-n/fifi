@@ -37,6 +37,7 @@ NUDGE = 0.33                              # duty used to close the last few coun
 NUDGE_STEP = 0.05                         # ... raised by this every NUDGE_EVERY s the wheel doesn't move
 NUDGE_EVERY = 0.15                        #     (floor pivots need more than the bench)
 NUDGE_MAX = 0.60
+SMALL_TURN_GAIN = 1.4                     # small turn corrections: ask this much more (gearbox slack)
 TURN_TOL = 1.5                            # deg: turn corrected until within this of the target
 TURN_SLIP = 1.035                         # floor 7 Dec: 180 asked -> 173.8 by gyro on the first try
 
@@ -434,8 +435,14 @@ class Fifi:
             if wheels < 0.3 * abs(arc):        # wheels hardly moved (tiny correction): accept it
                 self.log("  correction too small to move the wheels - accepted")
                 break
-            if abs(got) < 0.3 * abs(want):    # wheels moved but the body didn't: lifted / stuck
+            if abs(want) >= 20 and abs(got) < 0.3 * abs(want):
+                # a real turn's wheels moved but the body didn't: lifted / stuck. (Not for small
+                # corrections: reversing first eats gearbox slack, so they turn the body very little.)
                 raise SafetyStop("turn: wheels moved but the gyro saw %.1f deg - lifted or stuck?" % got)
-            want = err * (want / got)         # scale by the slip seen on this try
+            if abs(want) >= 20 and abs(got) > 1:
+                ratio = want / got            # slip / coast seen on a real turn
+            else:
+                ratio = SMALL_TURN_GAIN       # small correction: allow for the gearbox slack
+            want = err * max(0.8, min(1.6, ratio))
             time.sleep_ms(200)
         return self.imu.heading - h0
