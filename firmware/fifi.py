@@ -226,6 +226,7 @@ class Fifi:
         """bench=True: wheels in the air (no gyro corrections - the body doesn't move)."""
         self.bench = bench
         self.lines = []
+        self._fresh_log = True
         self.out = log
         self.led = Pin(25, Pin.OUT, value=0)
         # DRV EEP (sleep) and ULT (fault) are NOT connected to the Pico (7 Dec): this module pulls EEP
@@ -246,16 +247,31 @@ class Fifi:
                                               # turns move it, so drift never accumulates
 
     # ---- basics ----
+    LOG = "fifi_log.txt"
+
     def log(self, s):
         print(s)
         self.lines.append(s)
+        if self._fresh_log:                   # first line of this run: start a new file
+            self._fresh_log = False
+            self.flush_log(mode="w")
 
-    def save_log(self, name="fifi_log.txt"):
+    def flush_log(self, mode="a"):
+        """Append buffered lines to the log file, line by line (no big join: the 7 Dec endurance
+        run lost its whole log to a MemoryError at the end). Called at every pause and at the end."""
+        if not self.lines:
+            return
         try:
-            with open(name, "w") as f:
-                f.write("\n".join(self.lines) + "\n")
-        except Exception:
-            pass
+            with open(self.LOG, mode) as f:
+                for line in self.lines:
+                    f.write(line)
+                    f.write("\n")
+            self.lines = []
+        except Exception as e:
+            print("log write failed: %r" % e)
+
+    def save_log(self, name=None):
+        self.flush_log()
 
     def vbat(self):
         """Pico reading (real is ~1.048x)."""
@@ -424,6 +440,7 @@ class Fifi:
         if n >= 8:
             for i in range(3):
                 self.imu.bias[i] += ZUPT_K * (gs[i] / n - self.imu.bias[i])
+        self.flush_log()                      # robot is standing still: a good moment for flash writes
 
     # ---- moves ----
     def drive(self, mm, speed=150, acc=300):
