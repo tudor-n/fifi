@@ -540,7 +540,7 @@ class Fifi:
                  % (mm, duty * 100, vtop, s_brake0, t_run, v_brake, bd, dec, s_end,
                     self.imu.heading - self.target))
         rest = mm - s_end
-        if abs(rest) > 10:
+        if abs(rest) > 4:                     # 3 counts (was 10 mm: stopped 9 mm short twice, 7 Dec)
             self.pause(300)
             self.drive(rest, 150, 300)
         return vtop, t_run, bd
