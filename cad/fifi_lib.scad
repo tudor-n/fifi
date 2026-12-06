@@ -110,12 +110,16 @@ module tcst_local_body() {
     translate([tcst_r_open + tcst_h - tcst_base_t, -tcst_stub_l / 2, -tcst_w / 2]) cube([tcst_base_t, tcst_stub_l, tcst_w]);
 }
 module tcst_local_pocket() {
-    t = tcst_tol;  hw = tcst_w / 2 + t + tcst_slide;
+    t = tcst_tol;  hw = tcst_w / 2 + tcst_grip_tol + tcst_slide;
     // pocket: 15.5 long along the shaft (uneven ear stubs), wide enough around the rim to slide for quadrature
     translate([tcst_r_open - 0.6, -tcst_slot_l / 2, -hw]) cube([tcst_h + 0.6 + t, tcst_slot_l, 2 * hw]);
     // lead window through the outer lip; the base stops on the ledges round it
     translate([tcst_r_open + tcst_h, -(tcst_l / 2 - 0.6), -(tcst_w / 2 - 0.9)])
         cube([band_r1 - tcst_r_open - tcst_h + 2, tcst_l - 1.2, tcst_w - 1.8]);
+    // cable slot (6 Dec): the lead window opened out through the band's MOTOR-side end face (-y),
+    // so a sensor with its wires soldered on slides in from the side - no unsoldering
+    translate([tcst_r_open + tcst_h, -(tcst_band_l / 2 + 4), -(tcst_w / 2 - 0.9)])
+        cube([band_r1 - tcst_r_open - tcst_h + 2, tcst_band_l / 2 + 4 - (tcst_l / 2 - 0.6) + 0.5, tcst_w - 1.8]);
 }
 // place a sensor-local child at angle phi around the axle, at y = yc
 module at_sensor(phi, yc) {

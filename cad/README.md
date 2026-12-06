@@ -60,7 +60,7 @@ All PETG unless noted. No supports needed in the orientation given, except one s
 | `print_encoder_test` | 1 | **Print this first** (with one wheel body, one disc and the left bracket) to check the motor fit, sensor pockets and disc clearance before the full chassis |
 | `print_wheel` | 2 | **Black**, tread (outer) face down, no supports |
 | `print_encoder_disc` | 2 | **Black**, flat. Light colours let the sensors' infrared through. Push onto the wheel's hex peg (any angle) with a drop of superglue |
-| `print_sensor_bracket` (left) + `print_sensor_bracket_R` | 1 + 1 | Outer face down. Dark filament is best |
+| `print_sensor_bracket` (left) + `print_sensor_bracket_R` (or both: `print_sensor_brackets_plate`) | 1 + 1 | v2 (6 Dec): cable slot out through the motor-side end (wired sensors slide in sideways), snug 14.9 x 6.26 mm pockets. Outer face down, no supports. Dark filament |
 | `print_strap` | 2 | Motor straps |
 | `print_chassis` | 1 | Plate down. About 118 × 118 mm, 97 mm tall at the display brackets |
 | `print_pico_mount_R` + `print_pico_mount_L` | 1 + 1 | Pico mounts v3.1 (5 Dec): one small bracket per FRONT corner post (1 x M3x10 each); 4 pegs (4 mm, 7.5 mm tall) with 1.4 mm pilot holes: **4 x M1.7x6 through the Pico mounting holes** hold it down; front strip ~2 mm over the front caster screw heads = travel stop. Flat side down, no supports |
