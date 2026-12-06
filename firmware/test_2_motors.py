@@ -10,7 +10,7 @@ SECONDS = 1.5
 FREQ = 20000         # 20 kHz: no whine
 
 eep = Pin(10, Pin.OUT, value=0)              # DRV8833 sleep: low = asleep
-fault = Pin(11, Pin.IN, Pin.PULL_UP)         # ULT: low = fault
+fault = Pin(17, Pin.IN, Pin.PULL_UP)   # GP17 since 7 Dec (GP11 shorted); ULT: low = fault
 pwm = {}
 for gp in (6, 7, 8, 9):                      # IN1, IN2 = LEFT motor; IN3, IN4 = RIGHT motor
     p = PWM(Pin(gp))

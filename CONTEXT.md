@@ -49,7 +49,7 @@ _Last updated: 28 Nov 2026 (Pico bring-up: MicroPython, IMU, battery ADC, both m
 | DRV IN1 (C8 R9) / IN2 (C8 R8) — motor L | GP6 pin 9 / GP7 pin 10 |
 | DRV IN3 (C8 R5) / IN4 (C8 R4) — motor R | GP8 pin 11 / GP9 pin 12 |
 | DRV EEP (C1 R4) | GP10, pin 14 |
-| DRV ULT (C1 R9), optional | GP11, pin 15 |
+| DRV ULT (C1 R9), optional | **GP17, pin 22** (was GP11 pin 15 - that pin shorted to GND, 7 Dec) |
 | IMU SDA (C8 R1) / SCL (C9 R1) | GP4 pin 6 / GP5 pin 7 |
 | Battery divider wire: the divider-middle bridge C10 R5 = C11 R5 is on the FRONT (as built; see `cad/renders/divider_wire12.png`) | GP26, pin 31 |
 | Sensor yellows: L-A, L-B, R-A, R-B | GP12 pin 16, GP13 pin 17, GP14 pin 19, GP15 pin 20 (internal pull-ups) |
@@ -207,7 +207,8 @@ Report how tight or loose each fit is and the matching parameter gets adjusted, 
 - Button: GP16
 - Battery ADC: GP26
 - UART to the head: GP0/1 (reserved)
-- Free: GP17–19
+- Driver fault (ULT): GP17 (since 7 Dec; GP11 is shorted to GND - never use it)
+- Free: GP18–19
 
 **Wiring:** 18 AWG for battery/motor power, Dupont for signals. Layout:
 - Vertical power perfboard behind the display (DRV8833 + buck + encoder resistors + battery divider), cut to 45 mm; the freed end is the cable pass.

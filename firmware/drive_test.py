@@ -42,7 +42,7 @@ except NameError:
 
 led = Pin(25, Pin.OUT, value=0)
 eep = Pin(10, Pin.OUT, value=0)              # DRV8833 sleep: low = asleep
-fault = Pin(11, Pin.IN, Pin.PULL_UP)         # ULT: low = fault
+fault = Pin(17, Pin.IN, Pin.PULL_UP)   # GP17 since 7 Dec (GP11 shorted); ULT: low = fault
 vbus = Pin(24, Pin.IN)                       # Pico VBUS sense: high = USB cable plugged in
 pwm = {}
 for gp in (6, 7, 8, 9):

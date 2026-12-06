@@ -217,7 +217,7 @@ class Fifi:
         self.out = log
         self.led = Pin(25, Pin.OUT, value=0)
         self.eep = Pin(10, Pin.OUT, value=0)
-        self.fault = Pin(11, Pin.IN, Pin.PULL_UP)
+        self.fault = Pin(17, Pin.IN, Pin.PULL_UP)   # ULT on GP17 since 7 Dec (GP11 shorted to GND)
         self.pwm = {}
         for gp in (6, 7, 8, 9):
             p = PWM(Pin(gp))
