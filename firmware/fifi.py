@@ -154,6 +154,11 @@ class Imu:
         self.i2c.writeto_mem(IMU_ADDR, 0x6B, b"\x00")      # wake
         time.sleep_ms(100)
         self.i2c.writeto_mem(IMU_ADDR, 0x1B, b"\x08")      # gyro +/-500 deg/s
+        # Digital low-pass: we sample at ~100 Hz, the chip's default gyro bandwidth is 250 Hz, so motor
+        # vibration aliased into the readings (heading drift at speed, 7 Dec). DLPF_CFG 3 = 41 Hz
+        # gyro; accel A_DLPF_CFG 3 = 41 Hz.
+        self.i2c.writeto_mem(IMU_ADDR, 0x1A, b"\x03")      # CONFIG
+        self.i2c.writeto_mem(IMU_ADDR, 0x1D, b"\x03")      # ACCEL_CONFIG2
         self.last = None
         self.fails = 0
         self.errors = 0
