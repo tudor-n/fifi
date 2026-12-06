@@ -37,6 +37,7 @@ NUDGE = 0.33                              # duty used to close the last few coun
 NUDGE_STEP = 0.05                         # ... raised by this every NUDGE_EVERY s the wheel doesn't move
 NUDGE_EVERY = 0.15                        #     (floor pivots need more than the bench)
 NUDGE_MAX = 0.60
+TURN_TOL = 1.5                            # deg: turn corrected until within this of the target
 TURN_SLIP = 1.035                         # floor 7 Dec: 180 asked -> 173.8 by gyro on the first try
 
 # ---- safety ----
@@ -238,6 +239,8 @@ class Fifi:
         self.encR = Enc(14, 15)
         self.adc = ADC(26)
         self.imu = None
+        self.target = 0.0                     # absolute heading target (deg): straights hold it,
+                                              # turns move it, so drift never accumulates
 
     # ---- basics ----
     def log(self, s):
@@ -297,6 +300,8 @@ class Fifi:
                  % (tuple(self.imu.bias) + (spread,)))
         if spread > MAX_CAL_SPREAD and not self.bench:
             raise SafetyStop("robot moved during calibration (spread %.1f deg/s)" % spread)
+        self.imu.heading = 0.0
+        self.target = 0.0
         self.led.value(1)
 
     # ---- the control loop ----
@@ -401,27 +406,29 @@ class Fifi:
 
     # ---- moves ----
     def drive(self, mm, speed=150, acc=300):
-        """Straight line, + = forward. Holds the heading it started with."""
+        """Straight line, + = forward. Holds the absolute heading target (not just where it is now)."""
         h0 = self.imu.heading
-        mL, mR, emax = self._follow(Trap(mm, speed, acc), "drive", h0)
+        mL, mR, emax = self._follow(Trap(mm, speed, acc), "drive", self.target)
         self.log("drive %+d mm: wheels L %+.0f R %+.0f mm, heading change %+.1f deg, max err %d counts"
                  % (mm, mL, mR, self.imu.heading - h0, emax))
         return mL, mR
 
-    def turn(self, deg, rate=90, acc=180, tries=2):
-        """Turn in place, + = left / CCW. Encoder-profiled, then corrected with the gyro."""
+    def turn(self, deg, rate=90, acc=180, tries=3):
+        """Turn in place by deg (+ = left / CCW) relative to the heading TARGET, so drift left over
+        from the last straight is removed too. Encoder-profiled, then corrected with the gyro."""
         h0 = self.imu.heading
-        want = deg
+        self.target += deg
+        want = self.target - h0
         for k in range(1 + tries):
             arc = (TRACK / 2) * math.radians(want) * (1.0 if self.bench else TURN_SLIP)
             h1 = self.imu.heading
             mL, mR, emax = self._follow(Trap(arc, math.radians(rate) * TRACK / 2,
                                              math.radians(acc) * TRACK / 2), "turn")
             got = self.imu.heading - h1
-            err = deg - (self.imu.heading - h0)
+            err = self.target - self.imu.heading
             self.log("turn %+.0f deg (try %d): asked %+.1f, gyro %+.1f, wheels L %+.0f R %+.0f mm, left %+.1f"
                      % (deg, k + 1, want, got, mL, mR, err))
-            if self.bench or abs(err) < 3.0:
+            if self.bench or abs(err) < TURN_TOL:
                 break
             wheels = (abs(mL) + abs(mR)) / 2
             if wheels < 0.3 * abs(arc):        # wheels hardly moved (tiny correction): accept it
