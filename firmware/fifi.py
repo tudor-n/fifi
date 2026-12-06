@@ -55,6 +55,8 @@ MAX_POS_ERR = 60                          # counts (~8 cm) behind/ahead of the r
 MAX_CAL_SPREAD = 4.0                      # deg/s gyro spread while calibrating = robot moved
 DEBOUNCE_US = 1000
 IMU_ADDR = 0x68
+GYRO_SCALE = 1.0                          # true rate / gyro rate; MPU-6500 sensitivity is +/-3 % from the
+                                          # factory - measure with main_spin.py (4 turns each way)
 
 
 class SafetyStop(Exception):
@@ -212,7 +214,7 @@ class Imu:
         dt = time.ticks_diff(now, self.t) / 1000
         self.t = now
         a, g = self.read()
-        rate = sum((g[i] - self.bias[i]) * self.up[i] for i in range(3))
+        rate = GYRO_SCALE * sum((g[i] - self.bias[i]) * self.up[i] for i in range(3))
         self.heading += rate * dt
         k = min(1.0, dt / TILT_TAU)
         for i in range(3):
