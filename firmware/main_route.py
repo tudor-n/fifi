@@ -9,10 +9,10 @@ from machine import Pin
 import time
 
 SIDE = 300           # mm (room: 50 cm each side of the start; body adds ~8 cm)
-SPEED = 200          # mm/s on the straights  (run 1: 200, run 2: 280)
+SPEED = 280          # mm/s on the straights  (run 1: 200, run 2: 280)
 ACC = 400            # mm/s^2
-TURN_RATE = 120      # deg/s
-TURN_ACC = 300       # deg/s^2
+TURN_RATE = 150      # deg/s
+TURN_ACC = 400       # deg/s^2
 
 vbus = Pin(24, Pin.IN)
 led = Pin(25, Pin.OUT, value=1)
