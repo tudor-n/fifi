@@ -1,0 +1,411 @@
+# fifi body firmware, phase 1: motors + encoders + IMU + battery + safety -> drive(mm) / turn(deg).
+# Upload:  mpremote fs cp firmware/fifi.py :fifi.py
+# Used by main.py (floor demo) and firmware/test_6_moves.py (bench, wheels in the air).
+#
+# How a move works: a trapezoid speed profile gives each wheel a reference POSITION over time;
+# each wheel follows it with feed-forward + PI on the position error in encoder counts (position
+# control averages out the uneven edge spacing of our 25 %-blocked discs). Straight drives add the
+# gyro heading error back into the two wheel references; turns are profiled on the encoders and
+# then corrected with the gyro. A safety check runs every 10 ms tick.
+from machine import Pin, PWM, ADC, I2C
+import time
+import math
+
+# ---- geometry (CONTEXT.md: wheels 42 mm over the O-rings, track 107 mm) ----
+WHEEL_D = 42.0
+TRACK = 107.0
+CPR = 96                                  # counts per wheel turn: 24 slots x 4 edges
+MM_PER_COUNT = math.pi * WHEEL_D / CPR    # ~1.37 mm
+
+# ---- motors (direction map: bench test 28 Nov) ----
+MAX_DUTY = 0.80                           # 2S pack on 6 V motors: never above 80 %
+FREQ = 20000
+L_FWD, L_BACK, R_FWD, R_BACK = 6, 7, 9, 8
+DUTY_MIN = 0.18                           # below this the motors don't turn: output 0, keep direction
+
+# ---- control, per wheel (duty units) ----
+FF_STATIC = 0.20                          # to get moving (bench 6 Dec: both start at ~0.28-0.33)
+FF_V = 0.0016                             # per mm/s (in the air ~0.45 -> ~210-250 mm/s)
+KP = 0.025                                # per count of position error (~1.4 mm)
+KI = 0.04                                 # per count*s
+I_MAX = 0.25                              # clamp of KI * integral
+HEAD_K = 0.5                              # straight drive: share of the gyro heading error fed back
+DT_MS = 10
+SETTLE_S = 0.4                            # max time to hold the end position before braking
+SETTLE_COUNTS = 2
+
+# ---- safety ----
+MIN_VBAT_REST = 6.6                       # Pico reading (reads ~5 % low): refuse to start below
+MIN_VBAT_LOAD = 6.2                       # Pico reading while driving, sustained 1 s -> stop
+MAX_TILT_G = 0.42
+TILT_HOLD = 0.25
+TILT_TAU = 0.15
+STALL_DUTY = 0.50                         # this much duty and no counts for STALL_S -> stop
+STALL_S = 0.6
+MAX_POS_ERR = 60                          # counts (~8 cm) behind/ahead of the reference -> stop
+MAX_CAL_SPREAD = 4.0                      # deg/s gyro spread while calibrating = robot moved
+DEBOUNCE_US = 1000
+IMU_ADDR = 0x68
+
+
+class SafetyStop(Exception):
+    pass
+
+
+class Enc:
+    """Every A/B edge counts (96/turn); direction comes from the motor command (our discs can't
+    give quadrature). 1 ms per-channel debounce + max 2 edges in a row per channel, so a sensor
+    flickering at a spoke edge while the wheel stands still can't drift the count."""
+
+    def __init__(self, a, b):
+        self.pos = 0
+        self.dir = 1
+        self.glitch = 0
+        self.pins = (Pin(a, Pin.IN, Pin.PULL_UP), Pin(b, Pin.IN, Pin.PULL_UP))
+        self.lv = [p.value() for p in self.pins]
+        self.lt = [0, 0]
+        self.last_ch = -1
+        self.run = 0
+        self.pins[0].irq(lambda p: self._e(0), Pin.IRQ_RISING | Pin.IRQ_FALLING)
+        self.pins[1].irq(lambda p: self._e(1), Pin.IRQ_RISING | Pin.IRQ_FALLING)
+
+    def _e(self, ch):
+        v = self.pins[ch].value()
+        if v == self.lv[ch]:
+            return
+        now = time.ticks_us()
+        if time.ticks_diff(now, self.lt[ch]) < DEBOUNCE_US:
+            self.glitch += 1
+            return
+        self.lv[ch] = v
+        self.lt[ch] = now
+        if ch == self.last_ch:
+            if self.run >= 2:
+                self.glitch += 1
+                return
+            self.run += 1
+        else:
+            self.last_ch = ch
+            self.run = 1
+        self.pos += self.dir
+
+
+class Trap:
+    """Trapezoid (or triangle) profile over a signed distance; at(t) -> (position, speed)."""
+
+    def __init__(self, dist, vmax, acc):
+        self.sign = 1 if dist >= 0 else -1
+        d = abs(dist)
+        ta = vmax / acc
+        if acc * ta * ta >= d:                # never reaches vmax
+            ta = math.sqrt(d / acc)
+            vmax = acc * ta
+            tc = 0.0
+        else:
+            tc = (d - acc * ta * ta) / vmax
+        self.ta, self.tc, self.v, self.a, self.d = ta, tc, vmax, acc, d
+        self.T = 2 * ta + tc
+
+    def at(self, t):
+        ta, tc, v, a = self.ta, self.tc, self.v, self.a
+        if t <= 0:
+            s, vv = 0.0, 0.0
+        elif t < ta:
+            s, vv = 0.5 * a * t * t, a * t
+        elif t < ta + tc:
+            s, vv = 0.5 * a * ta * ta + v * (t - ta), v
+        elif t < self.T:
+            r = self.T - t
+            s, vv = self.d - 0.5 * a * r * r, a * r
+        else:
+            s, vv = self.d, 0.0
+        return self.sign * s, self.sign * vv
+
+
+def _s16(h, l):
+    v = (h << 8) | l
+    return v - 65536 if v > 32767 else v
+
+
+def _ff(v):
+    """feed-forward duty for a wheel speed in mm/s"""
+    if v == 0:
+        return 0.0
+    return (FF_STATIC if v > 0 else -FF_STATIC) + FF_V * v
+
+
+class Imu:
+    def __init__(self):
+        self.i2c = I2C(0, sda=Pin(4), scl=Pin(5), freq=400000)
+        self.i2c.writeto_mem(IMU_ADDR, 0x6B, b"\x00")      # wake
+        time.sleep_ms(100)
+        self.i2c.writeto_mem(IMU_ADDR, 0x1B, b"\x08")      # gyro +/-500 deg/s
+        self.last = None
+        self.fails = 0
+        self.errors = 0
+        self.heading = 0.0                                 # deg, + = left / CCW
+        self.bias = [0.0, 0.0, 0.0]
+        self.up = [0.0, 0.0, 1.0]
+        self.a0 = [0.0, 0.0, 1.0]
+        self.af = [0.0, 0.0, 1.0]
+        self.t = time.ticks_ms()
+
+    def read(self):
+        """accel [g], gyro [deg/s]. Motor noise can drop an I2C read: reuse the last good one,
+        give up after 25 failures in a row."""
+        try:
+            d = self.i2c.readfrom_mem(IMU_ADDR, 0x3B, 14)
+            self.fails = 0
+        except OSError:
+            self.fails += 1
+            self.errors += 1
+            if self.last is None or self.fails >= 25:
+                raise SafetyStop("IMU not answering (I2C)")
+            return self.last
+        a = [_s16(d[i], d[i + 1]) / 16384 for i in (0, 2, 4)]
+        g = [_s16(d[i], d[i + 1]) / 65.5 for i in (8, 10, 12)]
+        self.last = (a, g)
+        return self.last
+
+    def calibrate(self, secs, led=None):
+        """Robot must be still. Averages gyro bias + gravity direction; returns gyro spread."""
+        n = 0
+        asum = [0.0] * 3
+        gsum = [0.0] * 3
+        gmin = [1e9] * 3
+        gmax = [-1e9] * 3
+        t0 = time.ticks_ms()
+        while time.ticks_diff(time.ticks_ms(), t0) < secs * 1000:
+            a, g = self.read()
+            for i in range(3):
+                asum[i] += a[i]
+                gsum[i] += g[i]
+                gmin[i] = min(gmin[i], g[i])
+                gmax[i] = max(gmax[i], g[i])
+            n += 1
+            if led is not None and n % 10 == 0:
+                led.toggle()
+            time.sleep_ms(10)
+        self.bias = [x / n for x in gsum]
+        self.a0 = [x / n for x in asum]
+        self.af = list(self.a0)
+        norm = sum(x * x for x in self.a0) ** 0.5
+        self.up = [x / norm for x in self.a0]
+        self.t = time.ticks_ms()
+        return max(gmax[i] - gmin[i] for i in range(3))
+
+    def update(self):
+        """Integrate heading; returns (yaw rate deg/s, tilt = filtered gravity change in g)."""
+        now = time.ticks_ms()
+        dt = time.ticks_diff(now, self.t) / 1000
+        self.t = now
+        a, g = self.read()
+        rate = sum((g[i] - self.bias[i]) * self.up[i] for i in range(3))
+        self.heading += rate * dt
+        k = min(1.0, dt / TILT_TAU)
+        for i in range(3):
+            self.af[i] += k * (a[i] - self.af[i])
+        tilt = sum((self.af[i] - self.a0[i]) ** 2 for i in range(3)) ** 0.5
+        return rate, tilt
+
+
+class Fifi:
+    def __init__(self, bench=False, log=None):
+        """bench=True: wheels in the air (no gyro corrections - the body doesn't move)."""
+        self.bench = bench
+        self.lines = []
+        self.out = log
+        self.led = Pin(25, Pin.OUT, value=0)
+        self.eep = Pin(10, Pin.OUT, value=0)
+        self.fault = Pin(11, Pin.IN, Pin.PULL_UP)
+        self.pwm = {}
+        for gp in (6, 7, 8, 9):
+            p = PWM(Pin(gp))
+            p.freq(FREQ)
+            p.duty_u16(0)
+            self.pwm[gp] = p
+        self.encL = Enc(12, 13)
+        self.encR = Enc(14, 15)
+        self.adc = ADC(26)
+        self.imu = None
+
+    # ---- basics ----
+    def log(self, s):
+        print(s)
+        self.lines.append(s)
+
+    def save_log(self, name="fifi_log.txt"):
+        try:
+            with open(name, "w") as f:
+                f.write("\n".join(self.lines) + "\n")
+        except Exception:
+            pass
+
+    def vbat(self):
+        """Pico reading (real is ~1.048x)."""
+        return sum(self.adc.read_u16() for _ in range(16)) / 16 * 3.3 / 65535 * 147 / 47
+
+    def stop(self):
+        for p in self.pwm.values():
+            p.duty_u16(0)
+
+    def brake(self, ms=150):
+        for p in self.pwm.values():
+            p.duty_u16(65535)                 # both inputs high = DRV8833 brake
+        time.sleep_ms(ms)
+        self.stop()
+
+    def off(self):
+        self.stop()
+        self.eep.value(0)
+        self.led.value(0)
+
+    def _motor(self, fwd, back, enc, u):
+        """u = signed duty. Small |u| -> 0 without touching the counting direction."""
+        if abs(u) < DUTY_MIN:
+            self.pwm[fwd].duty_u16(0)
+            self.pwm[back].duty_u16(0)
+            return 0.0
+        u = max(-MAX_DUTY, min(MAX_DUTY, u))
+        enc.dir = 1 if u > 0 else -1
+        if u > 0:
+            self.pwm[back].duty_u16(0)
+            self.pwm[fwd].duty_u16(int(u * 65535))
+        else:
+            self.pwm[fwd].duty_u16(0)
+            self.pwm[back].duty_u16(int(-u * 65535))
+        return u
+
+    # ---- start-up ----
+    def start(self, cal_s=2.0):
+        v = self.vbat()
+        self.log("battery %.2f V (Pico) ~%.2f V real" % (v, v * 1.048))
+        if v < MIN_VBAT_REST:
+            raise SafetyStop("battery low (%.2f V Pico) - not driving" % v)
+        if self.fault.value() == 0:
+            raise SafetyStop("driver fault before start")
+        self.imu = Imu()
+        spread = self.imu.calibrate(cal_s, self.led)
+        self.log("gyro calibrated: bias %+.2f %+.2f %+.2f deg/s, spread %.1f"
+                 % (tuple(self.imu.bias) + (spread,)))
+        if spread > MAX_CAL_SPREAD and not self.bench:
+            raise SafetyStop("robot moved during calibration (spread %.1f deg/s)" % spread)
+        self.led.value(1)
+        self.eep.value(1)
+        time.sleep_ms(5)
+
+    # ---- the control loop ----
+    def _follow(self, prof, kind, head_target=None):
+        """prof.at(t) -> (s, v): kind 'drive' (both wheels s) or 'turn' (left -s, right +s).
+        Returns (moved_L_mm, moved_R_mm, max position error in counts)."""
+        L0, R0 = self.encL.pos, self.encR.pos
+        iL = iR = 0.0
+        t0 = time.ticks_ms()
+        tl = t0
+        last_counts = (L0, R0)
+        still_since = None
+        tilt_since = None
+        low_since = None
+        settle_t = None
+        emax = 0
+        n = 0
+        while True:
+            now = time.ticks_ms()
+            t = time.ticks_diff(now, t0) / 1000
+            dt = time.ticks_diff(now, tl) / 1000
+            tl = now
+            rate, tilt = self.imu.update()
+            s, v = prof.at(t)
+            if kind == "drive":
+                xL = xR = s
+                vL = vR = v
+                if head_target is not None and not self.bench:
+                    # heading > target = turned left -> push left wheel ahead, right back
+                    off = HEAD_K * (TRACK / 2) * math.radians(self.imu.heading - head_target)
+                    xL += off
+                    xR -= off
+            else:
+                xL, xR, vL, vR = -s, s, -v, v
+            eL = xL / MM_PER_COUNT - (self.encL.pos - L0)
+            eR = xR / MM_PER_COUNT - (self.encR.pos - R0)
+            emax = max(emax, abs(eL), abs(eR))
+            iL = max(-I_MAX / KI, min(I_MAX / KI, iL + eL * dt))
+            iR = max(-I_MAX / KI, min(I_MAX / KI, iR + eR * dt))
+
+            uL = self._motor(L_FWD, L_BACK, self.encL, _ff(vL) + KP * eL + KI * iL)
+            uR = self._motor(R_FWD, R_BACK, self.encR, _ff(vR) + KP * eR + KI * iR)
+
+            # ---- safety ----
+            if self.fault.value() == 0:
+                raise SafetyStop("DRIVER FAULT (ULT low) at %.2f s" % t)
+            if not self.bench:
+                if tilt > MAX_TILT_G:
+                    if tilt_since is None:
+                        tilt_since = t
+                    elif t - tilt_since > TILT_HOLD:
+                        raise SafetyStop("TILT / lifted at %.2f s (%.2f g)" % (t, tilt))
+                else:
+                    tilt_since = None
+            if max(abs(eL), abs(eR)) > MAX_POS_ERR:
+                raise SafetyStop("wheel can't follow (error L %d R %d counts) - blocked?" % (eL, eR))
+            counts = (self.encL.pos, self.encR.pos)
+            if max(abs(uL), abs(uR)) > STALL_DUTY and counts == last_counts:
+                if still_since is None:
+                    still_since = t
+                elif t - still_since > STALL_S:
+                    raise SafetyStop("STALL: %d %% duty, no counts for %.1f s" % (max(abs(uL), abs(uR)) * 100, STALL_S))
+            else:
+                still_since = None
+            last_counts = counts
+            n += 1
+            if n % 20 == 0:
+                vb = self.vbat()
+                if vb < MIN_VBAT_LOAD:
+                    if low_since is None:
+                        low_since = t
+                    elif t - low_since > 1.0:
+                        raise SafetyStop("battery sagging (%.2f V Pico under load)" % vb)
+                else:
+                    low_since = None
+
+            # ---- end: hold the final position briefly, then brake ----
+            if t >= prof.T:
+                if settle_t is None:
+                    settle_t = t
+                if (abs(eL) <= SETTLE_COUNTS and abs(eR) <= SETTLE_COUNTS) or t - settle_t > SETTLE_S:
+                    break
+            time.sleep_ms(max(0, DT_MS - time.ticks_diff(time.ticks_ms(), now)))
+        self.brake()
+        time.sleep_ms(150)                    # coast edges still count in the last direction
+        self.imu.update()
+        return ((self.encL.pos - L0) * MM_PER_COUNT, (self.encR.pos - R0) * MM_PER_COUNT, emax)
+
+    # ---- moves ----
+    def drive(self, mm, speed=150, acc=300):
+        """Straight line, + = forward. Holds the heading it started with."""
+        h0 = self.imu.heading
+        mL, mR, emax = self._follow(Trap(mm, speed, acc), "drive", h0)
+        self.log("drive %+d mm: wheels L %+.0f R %+.0f mm, heading change %+.1f deg, max err %d counts"
+                 % (mm, mL, mR, self.imu.heading - h0, emax))
+        return mL, mR
+
+    def turn(self, deg, rate=90, acc=180, tries=2):
+        """Turn in place, + = left / CCW. Encoder-profiled, then corrected with the gyro."""
+        h0 = self.imu.heading
+        want = deg
+        for k in range(1 + tries):
+            arc = (TRACK / 2) * math.radians(want)
+            h1 = self.imu.heading
+            mL, mR, emax = self._follow(Trap(arc, math.radians(rate) * TRACK / 2,
+                                             math.radians(acc) * TRACK / 2), "turn")
+            got = self.imu.heading - h1
+            err = deg - (self.imu.heading - h0)
+            self.log("turn %+.0f deg (try %d): asked %+.1f, gyro %+.1f, wheels L %+.0f R %+.0f mm, left %+.1f"
+                     % (deg, k + 1, want, got, mL, mR, err))
+            if self.bench or abs(err) < 3.0:
+                break
+            if abs(got) < 0.3 * abs(want):    # body barely turned: lifted / stuck - don't chase it
+                raise SafetyStop("turn: wheels moved but the gyro saw %.1f deg - lifted or stuck?" % got)
+            want = err * (want / got)         # scale by the slip seen on this try
+            time.sleep_ms(200)
+        return self.imu.heading - h0
