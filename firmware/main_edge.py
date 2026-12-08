@@ -17,6 +17,8 @@ INSET = 120          # mm, path centre line from the left / right / back edges: 
 FRONT_INSET = 64     # mm, front leg: a keyboard leaves ~1 cm beside her at 51 cm -> 5 mm each side
 SPEED = 280          # mm/s on the straights (run 1: 280, run 2: 320)
 ACC = 400            # mm/s^2
+FRONT_SPEED = 420    # mm/s on the long front legs: momentum to hop the mat edge (stuck at 280, 8 Dec)
+FRONT_ACC = 900      # mm/s^2: at full speed ~100 mm in, before the mat edge (~130 mm in, both ways)
 TURN_RATE = 150      # deg/s
 TURN_ACC = 400       # deg/s^2
 
@@ -50,12 +52,13 @@ else:
     try:
         time.sleep_ms(1000)                 # hands off
         f.start(cal_s=2.0)
-        f.log("EDGE run: inset %d mm (front %d), legs %d / %d / %d mm, %d mm/s, turns %d deg/s"
-              % (INSET, FRONT_INSET, SIDE, FRONT, SIDE, SPEED, TURN_RATE))
+        f.log("EDGE run: inset %d mm (front %d), legs %d / %d / %d mm, %d mm/s (front %d), turns %d deg/s"
+              % (INSET, FRONT_INSET, SIDE, FRONT, SIDE, SPEED, FRONT_SPEED, TURN_RATE))
         dist = 0
         for step, (what, x) in enumerate(ROUTE, 1):
             if what == "drive":
-                mL, mR = f.drive(x, SPEED, ACC)
+                fast = x == FRONT
+                mL, mR = f.drive(x, FRONT_SPEED if fast else SPEED, FRONT_ACC if fast else ACC)
                 dist += (mL + mR) / 2
             else:
                 f.turn(x, TURN_RATE, TURN_ACC)
