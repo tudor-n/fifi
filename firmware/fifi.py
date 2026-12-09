@@ -62,6 +62,13 @@ TILT_TAU = 0.15
 ROLL_AXIS = 1                             # IMU axis that is her left/right (y)
 MAX_ROLL_G = 0.07                         # ~4 deg of roll
 ROLL_HOLD = 0.06                          # s; + the 0.15 s filter -> stop ~0.2 s after a wheel drops
+# STUCK AT A STEP (9 Dec keyboard run: front caster up on the mat, wheels below the step, wheels spun for
+# 0.8 m while she sat there nose-up ~3.4 deg; nothing noticed). Nose-up/down shows on the IMU's x axis.
+# Only checked while the profile moves at constant speed (accelerating/braking also shows on x); a normal
+# crossing pitches her only for the ~4 cm between caster and wheels (~0.1 s at speed, ~0.4 s crawling).
+PITCH_AXIS = 0
+MAX_STUCK_PITCH_G = 0.035                 # ~2 deg
+STUCK_PITCH_S = 0.6
 STALL_DUTY = 0.50                         # this much duty and no counts for STALL_S -> stop
 STALL_S = 0.6
 MAX_POS_ERR = 60                          # counts (~8 cm) behind/ahead of the reference -> stop
@@ -181,6 +188,7 @@ class Imu:
         self.a0 = [0.0, 0.0, 1.0]
         self.af = [0.0, 0.0, 1.0]
         self.roll = 0.0                                    # filtered sideways gravity change, g
+        self.pitch = 0.0                                   # filtered nose-up/down gravity change, g
         self.t = time.ticks_ms()
 
     def read(self):
@@ -240,6 +248,7 @@ class Imu:
             self.af[i] += k * (a[i] - self.af[i])
         tilt = sum((self.af[i] - self.a0[i]) ** 2 for i in range(3)) ** 0.5
         self.roll = self.af[ROLL_AXIS] - self.a0[ROLL_AXIS]
+        self.pitch = self.af[PITCH_AXIS] - self.a0[PITCH_AXIS]
         return rate, tilt
 
 
@@ -357,6 +366,8 @@ class Fifi:
         still_since = None
         tilt_since = None
         roll_since = None
+        pitch_since = None
+        vprev = 0.0
         low_since = None
         settle_t = None
         nudge = NUDGE
@@ -420,6 +431,16 @@ class Fifi:
                                          % (math.degrees(math.asin(min(1.0, abs(self.imu.roll)))), t))
                 else:
                     roll_since = None
+                cruising = v != 0 and abs(v - vprev) < 1e-6
+                if cruising and abs(self.imu.pitch) > MAX_STUCK_PITCH_G:
+                    if pitch_since is None:
+                        pitch_since = t
+                    elif t - pitch_since > STUCK_PITCH_S:
+                        raise SafetyStop("STUCK at a step? pitched %.1f deg for %.1f s while the wheels turn"
+                                         % (math.degrees(math.asin(min(1.0, abs(self.imu.pitch)))), STUCK_PITCH_S))
+                else:
+                    pitch_since = None
+            vprev = v
             if max(abs(eL), abs(eR)) > MAX_POS_ERR:
                 raise SafetyStop("wheel can't follow (error L %d R %d counts) - blocked?" % (eL, eR))
             counts = (self.encL.pos, self.encR.pos)

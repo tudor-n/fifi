@@ -5,11 +5,10 @@
 # RUN: forward only along the front strip, no turns (the USB cable can't follow a turn):
 #   place her facing the desk's RIGHT end, path centre 72.5 mm from the front edge (her front-edge side
 #   13.5 mm from the edge), her centre 120 mm from the desk's left end (her back 61 mm from it).
-#   A  dash at 420 mm/s onto the mat (mat edge at 250 mm), stop with both wheels ~20 mm onto the mat
-#   B  straighten with the gyro
-#   C  200 mm/s to 500 mm (just before the keyboard wall at 514)
+#   A  420 mm/s straight through the mat edge (~250-290 mm) in one move, slowing only before 500 mm
+#      (9 Dec run 1 stopped right after the caster climbed: the wheels stayed below the step)
 #   D  crawl 100 mm/s leaning 1.5 deg into the wall (her LEFT) to 934 mm (wall end): wheel rim scrubs it
-#   E  straighten, 150 mm/s to 1080 mm (front caster stays on the mat, which ends at 1140)
+#   E  lean off, 150 mm/s to 1080 mm (front caster stays on the mat, which ends at 1140)
 # Every IMU read (~100 Hz) + both wheel counts go to trace_run.csv (step 0 data: forward axis, climb
 # signature). HANG: calibrates still 2 s, then records 20 s while you tip her over an edge BY HAND.
 import fifi
@@ -122,28 +121,20 @@ try:
         f.log("KEYBOARD RUN: start at %d mm, dash %d mm/s onto the mat, wall slide %d-%d mm leaning %.1f deg, end %d mm"
               % (X0, DASH_V, WALL0, WALL1, LEAN, END))
         x = X0
-        tr.mark("A dash")
-        mL, mR, emax = f._follow(Dash(MAT + 20 - x, DASH_V, DASH_A), "drive", f.target)
+        # 9 Dec run 1: stopping right after the climb left the wheels BELOW the step (caster up, wheels
+        # spun). Momentum is what gets the wheels up, so: no stop - drive through the mat edge at full
+        # speed in one move and only slow down before the wall (the wall slide resets her line anyway).
+        tr.mark("A through the mat edge")
+        mL, mR = f.drive(WALL0 - 14 - x, DASH_V, DASH_A)
         x += (mL + mR) / 2
-        f.log("A dash: wheels L %+.0f R %+.0f mm, max err %d counts, heading %+.1f -> centre at %.0f mm"
-              % (mL, mR, emax, f.imu.heading - f.target, x))
         f.pause(400)
-        tr.mark("B straighten")
-        f.turn(0, 60, 200)
-        f.pause(300)
-        tr.mark("C to the wall")
-        mL, mR = f.drive(WALL0 - 14 - x, 200, 400)
-        x += (mL + mR) / 2
-        f.pause(300)
         tr.mark("D wall slide")
         f.target += LEAN
         mL, mR = f.drive(WALL1 - x, 100, 300)
         x += (mL + mR) / 2
         f.target -= LEAN
         f.pause(300)
-        tr.mark("E straighten + on")
-        f.turn(0, 60, 200)
-        f.pause(300)
+        tr.mark("E on (heading hold straightens her)")
         mL, mR = f.drive(END - x, 150, 300)
         x += (mL + mR) / 2
         tr.mark("done")
