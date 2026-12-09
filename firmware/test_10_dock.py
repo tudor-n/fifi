@@ -28,6 +28,10 @@ MODE = "dock"               # "run": full route + homing; "dock": climb onto the
 X0 = 73
 GUIDE_FENCE = 35             # mm, the corner guide's fence offset from the front edge (v2 print = 35)
 START_C = GUIDE_FENCE + 59   # her centre line at the start (wheel outer face 58.5 + 0.5)
+HOME_C = START_C + 5         # the line she comes home on. 10 Dec, 5 dock runs: on the guide's own line her
+                             # flank is 0.5 mm off the fence; her sideways estimate is +/-3 mm, so at 91-93 the
+                             # square rear-right corner met the fence's END head-on (pivots of 29-32 deg). 5 mm
+                             # out she passes it; she docks ~4 mm off the fence (the back stop squares her).
 LANE = 65.0
 DASH_V, DASH_A = 420, 700
 DIAG_OUT = 10                # proven on the out-run
@@ -75,7 +79,10 @@ FENCE_END = 132             # x where the guide's fence arm ends: 132 (v2 / g38 
 # The burst must stop with the front caster off the mat (centre < MAT_L - 41 = 209) and her rear clear of the
 # fence's end (centre > FENCE_END + 59). 10 Dec, 5 runs on the 132 guide: the window is only 191..209 and her
 # real x scatters ~1 cm (climb slip) -> the front caster stayed on the mat 3 times. Aim for the middle.
-BURST_STOP_X = (MAT_L - 41 + FENCE_END + 59) // 2      # 200 (132 guide) / 188 (109 guide)
+# was: BURST_STOP_X = (MAT_L - 41 + FENCE_END + 59) // 2  (200 on the 132 guide) - but on HOME_C (5 mm off the
+# fence line) her rear passes beside the fence's end, so it no longer limits the burst. Runs 2 + 4 (10 Dec) stopped
+# at 204-206 counted with the front caster still on the mat -> go further: front caster ~17 mm past the mat's end.
+BURST_STOP_X = 192
 BURST_OVERSHOOT = 10        # she slides on under braking: 9-16 mm counted on 10 Dec
 BURST_AIM_X = BURST_STOP_X + BURST_OVERSHOOT
 # was: BURST_AIM_X = 209    # profile end; braking right at the end (no settling) she overshoots only ~6 mm
@@ -252,7 +259,7 @@ def dock(x):
     tr.mark("HOME burst off the mat")
     mL, mR = f.drive(-(x - BURST_AIM_X), BURST_V, BURST_A, settle=100000)   # brake at the end, no creeping back
     x += (mL + mR) / 2
-    f.log("off the mat: counted x %.0f (profile end %d, ~203 expected)" % (x, BURST_AIM_X))
+    f.log("off the mat: counted x %.0f (profile end %d, ~%d expected)" % (x, BURST_AIM_X, BURST_STOP_X))
     f.pause(600)
     err = f.target - f.imu.heading
     if abs(err) > 1.5:
@@ -260,7 +267,7 @@ def dock(x):
         f.log("re-square on the desk: heading off by %+.1f" % -err)
         f.turn(0, 40, 150, tries=2)
         f.pause(300)
-    f.log("before docking: x %.0f, centre ~%.1f mm (guide line %d)" % (x, centre(), START_C))
+    f.log("before docking: x %.0f, centre ~%.1f mm (home line %d)" % (x, centre(), HOME_C))
     tr.mark("HOME reverse into the guide")
     # 10 Dec: pushing 6 mm past the stop face, a 1-2 deg skew put one rear corner on the stop first and the
     # other wheel pivoted her 40 deg around it. Now: back in to 20 mm short of the stop, then crawl until
@@ -305,7 +312,7 @@ try:
     f.start(cal_s=2.0)
     tr = Trace(f, buffer_size())
     if MODE == "dock":
-        f.log("DOCK-ONLY: climb, onto the %d mm line at x %d, then home into the guide" % (START_C, HOME_TURN_X))
+        f.log("DOCK-ONLY: climb, onto the %d mm line at x %d, then home into the guide" % (HOME_C, HOME_TURN_X))
     else:
         f.log("KEYBOARD ROUND + HOME: out to x %d, turn 180, back, home into the guide" % TURN_X)
     x = X0
@@ -322,8 +329,8 @@ try:
         tr.mark("DOCK-ONLY onto the guide line")
         f.turn(90, 60, 180, tries=2)       # facing the back of the desk
         f.pause(400)
-        step = START_C - centre()
-        f.log("onto the guide line: centre ~%.1f -> %.1f mm: drive %+.0f mm" % (centre(), START_C, step))
+        step = HOME_C - centre()
+        f.log("onto the home line: centre ~%.1f -> %.1f mm: drive %+.0f mm" % (centre(), HOME_C, step))
         if abs(step) > 3:
             f.drive(step, 100, 300)
             f.pause(400)
@@ -419,8 +426,8 @@ try:
         tr.mark("HOME sidestep to the guide line")
         f.turn(-90, 60, 180, tries=2)          # facing the back of the desk
         f.pause(400)
-        step = START_C - centre()              # + = away from the front edge = forward now
-        f.log("home sidestep: centre ~%.1f -> %.1f mm: drive %+.0f mm" % (centre(), START_C, step))
+        step = HOME_C - centre()               # + = away from the front edge = forward now
+        f.log("home sidestep: centre ~%.1f -> %.1f mm: drive %+.0f mm" % (centre(), HOME_C, step))
         if abs(step) > 3:
             f.drive(step, 100, 300)
             f.pause(400)
