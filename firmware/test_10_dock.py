@@ -1,10 +1,10 @@
 # fifi test 10 (9 Dec): the FULL keyboard route + HOMING back into the start corner (dock mock-up).
 # Same as test 9 up to the end of the wall on the way back, then:
-#   - on the mat, past the keyboard's left slant (~494): at x 425 turn 90 right, sidestep onto the 94 mm
-#     line (the guide's line, clear of the mat's rounded corner), turn 90 left
-#   - west at speed off the mat's straight part to x 200 (bare desk)
-#   - U-turn (180) on the bare desk -> facing the right end, as at the start
+#   - on the mat, past the keyboard's left slant (~494): at x 390 turn 90 right, sidestep onto the 94 mm
+#     line (the guide's line, clear of the mat's rounded corner), turn 90 right again -> facing the right end
+#   - reverse at speed off the mat's straight part to x 180 (bare desk)
 #   - reverse slowly into the corner guide until the back stop holds her (x 73)
+#   (the first version U-turned on the bare desk at x 200 - no room, a wheel caught the mat's edge)
 # Was: fifi test 9 (9 Dec): the FULL keyboard route - out (left -> right), turn 180, back (right -> left), no
 # guide placement in between. Joins test_7 (out) and test_8 (back), both proven on their own.
 #   battery:  mpremote fs cp firmware/test_10_dock.py :test_10_dock.py
@@ -47,8 +47,13 @@ BACKUP_X = 1335              # back up here after the U-turn: ~154 mm run-up to 
 # back (x decreasing)
 CLIMB_END_BACK = 1075       # nose at ~1016: 6 cm clear of the keyboard's right end (95.4 cm, owner 9 Dec)
 END_BACK = 306
-HOME_TURN_X = 425           # sidestep point: the 90 deg pivots stay > 15 mm clear of the keyboard's left slant (~494)
-HOME_UTURN_X = 200          # U-turn on the bare desk between the guide (arms to x 132) and the mat (~255)
+HOME_TURN_X = 390           # turn point ON the mat: wheels (reach 58.5) stay > 45 mm from the keyboard's left slant
+                            # (~494) and > 75 mm from the mat's left end (~255) - room for the counted-x error
+HOME_DOWN_X = 180           # reverse off the mat to here (wheels ~75 mm past its end), then slow into the guide
+# 9 Dec run 2: the U-turn on the bare desk (x 200) put a wheel on the mat's edge -> STUCK stop. The gap
+# between the guide (132) and the mat (~255) is ~123 mm, a pivot needs ~117: no room. Now both 90s are
+# done on the mat at HOME_TURN_X (face the back, sidestep to the guide line, face the right end) and she
+# REVERSES off the mat and into the guide.
 DOCK_PUSH = 6               # mm past the back stop: pressed flat against it
 
 
@@ -109,7 +114,7 @@ class Trace:
         a, g = self.read0()
         i = self.i
         self.k = getattr(self, "k", 0) + 1
-        if i < self.n and self.k % 2 == 0:   # every 2nd read (~50 Hz): the full route is ~40 s
+        if i < self.n and self.k % 3 == 0:   # every 3rd read (~33 Hz): the route + homing is ~60 s
             self.t[i] = time.ticks_diff(time.ticks_ms(), self.t0)
             self.c[2 * i] = self.f.encL.pos
             self.c[2 * i + 1] = self.f.encR.pos
@@ -251,7 +256,11 @@ try:
     f.pause(400)
     # ---------------- BACK ----------------
     tr.mark("BACK climb")
+    # both climbs drift her to her RIGHT (out 4-10 mm, back 10-13 mm: 87.5 -> 97-100, so the step-over ran
+    # out of room and landed at 70 = touching the wall). Aim left here too (= towards the front edge now).
+    f.target += CLIMB_AIM
     mL, mR = f.drive(x - CLIMB_END_BACK, DASH_V, DASH_A)
+    f.target -= CLIMB_AIM
     x -= (mL + mR) / 2
     f.pause(400)
     tr.mark("BACK step-over")
@@ -275,14 +284,11 @@ try:
     if abs(step) > 3:
         f.drive(step, 100, 300)
         f.pause(400)
-    f.turn(90, 60, 180, tries=2)           # facing the left end again
+    f.turn(-90, 60, 180, tries=2)          # same way again -> facing the right end, as at the start
     f.pause(400)
-    tr.mark("HOME off the mat")
-    mL, mR = f.drive(x - HOME_UTURN_X, OFF_V, DASH_A)
-    x -= (mL + mR) / 2
-    f.pause(400)
-    tr.mark("HOME U-turn")
-    f.turn(180, 90, 180)                   # bare desk -> facing the right end, as at the start
+    tr.mark("HOME reverse off the mat")
+    mL, mR = f.drive(-(x - HOME_DOWN_X), OFF_V, DASH_A)   # backwards: rear caster, then wheels drop off
+    x += (mL + mR) / 2
     f.pause(500)
     f.log("before docking: x %.0f, centre ~%.1f mm (guide line %d)" % (x, centre(), START_C))
     tr.mark("HOME reverse into the guide")
