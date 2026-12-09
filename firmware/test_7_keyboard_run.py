@@ -40,7 +40,7 @@ RIGHT_BIAS = 0       # mm: runs 5-7 all landed further right (toward the drop) t
 # right wheel going over the drop ~ 55 (runs 6, 7, 12). Aim the MIDDLE; the lean after the corner takes her
 # the last ~7 mm onto the wall.
 APPROACH_C = 66.0 + RIGHT_BIAS   # 63 = right wheel on the edge (run 15), 69 = left wheel into the wall (run 16)
-CLIMB_END = 360      # stop on the mat here (her front at 459, before the keyboard at 514); the
+CLIMB_END = 345      # stop on the mat here (her front at 459, before the keyboard at 514); the
                      # shorter diagonal then ends at ~500, just before the wall
 DIAG = 10            # deg (15 overshot to 22.8 on the soft mat)
 CORNER_CLEAR = 30    # mm past the wall start before leaning in
