@@ -30,6 +30,7 @@ SLIDE_V = 100
 CLIMB_END_OUT = 340
 WALL_L, WALL_R = 514, 934    # keyboard wall
 TURN_X = 1302
+OFF_V = 320                  # mm/s leaving the mat (150 got stuck at its end); full speed ~6 cm after the wall
 # back (x decreasing)
 CLIMB_END_BACK = 1055
 END_BACK = 306
@@ -178,7 +179,9 @@ try:
     x += (mL + mR) / 2
     f.pause(300)
     tr.mark("OUT off the mat to the turn point")
-    mL, mR = f.drive(TURN_X - x, 150, 300)
+    # 9 Dec round runs 2 + 4: at 150 mm/s she got stuck getting OFF the mat's right end (nose-up 3-4 deg
+    # for 0.6 s -> stuck stop; the mat's end edge probably curls up a little). Momentum, as for the climb.
+    mL, mR = f.drive(TURN_X - x, OFF_V, DASH_A)
     x += (mL + mR) / 2
     f.pause(400)
     f.log("OUT done at x %.0f, centre ~%.1f mm" % (x, centre()))
