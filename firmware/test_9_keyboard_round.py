@@ -35,6 +35,7 @@ EXIT_DIAG_X = 995            # start the exit-line diagonal here (past the keybo
 EXIT_DIAG = 15
 EXIT_C = 88                  # leave the mat / come back on this line: 29 mm side margin (straight part)
 RETURN_C = 88
+BACKUP_X = 1335              # back up here after the U-turn: ~154 mm run-up to the mat (was 121)
 # back (x decreasing)
 CLIMB_END_BACK = 1065       # 10 mm earlier: the 88 -> 65 step-over needs the room
 END_BACK = 306
@@ -224,6 +225,12 @@ try:
     f.turn(90, 90, 180)                    # facing the left end
     f.pause(500)
     f.log("after the U-turn: centre ~%.1f mm" % centre())
+    # 9 Dec: the run-up from the turn point (121 mm to the mat) wasn't enough to clear the climb - back up
+    # towards the right end first. At x 1335 her rear caster is ~20 mm from the end (wheels ~60 mm).
+    tr.mark("BACK up for a run-up")
+    mL, mR = f.drive(-(BACKUP_X - x), 80, 200)
+    x -= (mL + mR) / 2
+    f.pause(400)
     # ---------------- BACK ----------------
     tr.mark("BACK climb")
     mL, mR = f.drive(x - CLIMB_END_BACK, DASH_V, DASH_A)
