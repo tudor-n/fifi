@@ -3,10 +3,12 @@
 #   hang:  mpremote exec "MODE='hang'" run firmware/test_7_keyboard_run.py   (motors never run)
 #   fetch: mpremote fs cp :trace_run.csv /tmp/...   (or trace_hang.csv)
 # RUN: forward only along the front strip, no turns (the USB cable can't follow a turn):
-#   place her facing the desk's RIGHT end, path centre 72.5 mm from the front edge (her front-edge side
-#   13.5 mm from the edge), her centre 120 mm from the desk's left end (her back 61 mm from it).
-#   A  420 mm/s straight through the mat edge (~250-290 mm) in one move, slowing only before 500 mm
-#      (9 Dec run 1 stopped right after the caster climbed: the wheels stayed below the step)
+#   place her facing the desk's RIGHT end, her front-edge side 35 mm from the front edge (clear of the
+#   mat's rounded corner), her back 61 mm from the desk's left end (centre at 120 mm).
+#   A  420 mm/s straight up the mat edge (~250-290 mm), no stop at the step (momentum gets the wheels up),
+#      stop on the mat at 360 mm
+#   B  turn 10 deg right, diagonal ~141 mm to the approach line (wheel rim 1 mm off the wall, centre
+#      69.5 mm from the front edge), turn back + the lean
 #   D  crawl 100 mm/s leaning 1.5 deg into the wall (her LEFT) to 934 mm (wall end): wheel rim scrubs it
 #   E  lean off, 150 mm/s to 1080 mm (front caster stays on the mat, which ends at 1140)
 # Every IMU read (~100 Hz) + both wheel counts go to trace_run.csv (step 0 data: forward axis, climb
@@ -14,6 +16,7 @@
 import fifi
 import time
 import gc
+import math
 from array import array
 
 try:
@@ -27,6 +30,16 @@ WALL0, WALL1 = 514, 934
 END = 1080
 DASH_V, DASH_A = 420, 1000
 LEAN = 1.5           # deg into the wall (+ = her left)
+# 9 Dec: the mat's front-left corner is ROUNDED - on a line near the front edge her left wheel climbed
+# first (uneven jump, twist, lean). So she climbs further back and then moves over on a diagonal.
+PLACE_SIDE = 35      # mm: her front-edge side from the desk's front edge at the start (owner: >= 30)
+CLIMB_C = PLACE_SIDE + 59                  # her centre line while climbing (94)
+WALL_FACE = 129      # mm from the front edge
+APPROACH_C = WALL_FACE - 58.5 - 1          # wheel rim 1 mm off the wall (69.5); touching = 70.5
+CLIMB_END = 360      # stop on the mat here (her front at 419, well before the keyboard at 514)
+DIAG = 10            # deg
+DIAG_MM = (CLIMB_C - APPROACH_C) / math.sin(math.radians(DIAG))   # ~141 mm, ends at ~499
+DIAG_COS = math.cos(math.radians(DIAG))
 
 
 class Dash:
@@ -118,18 +131,26 @@ try:
     else:
         f.start(cal_s=2.0)
         tr = Trace(f, buffer_size())
-        f.log("KEYBOARD RUN: start at %d mm, dash %d mm/s onto the mat, wall slide %d-%d mm leaning %.1f deg, end %d mm"
-              % (X0, DASH_V, WALL0, WALL1, LEAN, END))
+        f.log("KEYBOARD RUN: start at %d mm (side %d mm from the edge), climb at %d mm/s to %d, diagonal %.0f mm at %d deg "
+              "to centre %.1f mm, wall slide to %d leaning %.1f deg, end %d mm"
+              % (X0, PLACE_SIDE, DASH_V, CLIMB_END, DIAG_MM, DIAG, APPROACH_C, WALL1, LEAN, END))
         x = X0
         # 9 Dec run 1: stopping right after the climb left the wheels BELOW the step (caster up, wheels
         # spun). Momentum is what gets the wheels up, so: no stop - drive through the mat edge at full
         # speed in one move and only slow down before the wall (the wall slide resets her line anyway).
-        tr.mark("A through the mat edge")
-        mL, mR = f.drive(WALL0 - 14 - x, DASH_V, DASH_A)
+        tr.mark("A climb on the straight part of the mat edge")
+        mL, mR = f.drive(CLIMB_END - x, DASH_V, DASH_A)
         x += (mL + mR) / 2
         f.pause(400)
+        tr.mark("B diagonal to the approach line")
+        f.turn(-DIAG, 60, 200)                 # her right = towards the front edge
+        f.pause(300)
+        mL, mR = f.drive(DIAG_MM, 150, 300)
+        x += (mL + mR) / 2 * DIAG_COS
+        f.pause(300)
+        f.turn(DIAG + LEAN, 60, 200)           # back to the edge direction + the lean into the wall
+        f.pause(300)
         tr.mark("D wall slide")
-        f.target += LEAN
         mL, mR = f.drive(WALL1 - x, 100, 300)
         x += (mL + mR) / 2
         f.target -= LEAN
