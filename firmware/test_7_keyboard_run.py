@@ -28,7 +28,7 @@ X0 = 73              # mm from the desk's left end: her centre at the start (gui
 MAT = 250            # mat edge
 WALL0, WALL1 = 514, 934
 END = 1080
-DASH_V, DASH_A = 420, 1000
+DASH_V, DASH_A = 420, 700   # 700: less wheel slip while accelerating (run 14 yawed 4 deg before the mat)
 LEAN = 2.5           # deg into the wall (+ = her left); 1.5 only reached the wall near its end (run 5)
 # 9 Dec: the mat's front-left corner is ROUNDED - on a line near the front edge her left wheel climbed
 # first (uneven jump, twist, lean). So she climbs further back and then moves over on a diagonal.
@@ -85,6 +85,10 @@ class Trace:
         self.t0 = time.ticks_ms()
         self.read0 = f.imu.read
         f.imu.read = self.read
+        # sideways tracking: + = towards the keyboard, from heading (0 = along the desk edge, set by the
+        # start guide) x distance driven. Turns in place add ~0 (the wheels cancel).
+        self.y = 0.0
+        self.lc = (f.encL.pos, f.encR.pos)
 
     def read(self):
         a, g = self.read0()
@@ -97,6 +101,10 @@ class Trace:
                 self.s[6 * i + k] = max(-32768, min(32767, int(a[k] * 4096)))
                 self.s[6 * i + 3 + k] = max(-32768, min(32767, int(g[k] * 50)))
             self.i = i + 1
+        cL, cR = self.f.encL.pos, self.f.encR.pos
+        ds = ((cL - self.lc[0]) + (cR - self.lc[1])) * 0.5 * fifi.MM_PER_COUNT
+        self.lc = (cL, cR)
+        self.y += ds * math.sin(math.radians(self.f.imu.heading))
         return a, g
 
     def mark(self, label):
@@ -120,6 +128,8 @@ def buffer_size():
     return max(500, min(3000, (gc.mem_free() - 40000) // 36))
 
 
+fifi.HEAD_K = 1.5    # 9 Dec run 14: 0.5 let a 4-7 deg heading error persist for 20 cm (= 1.9 mm of wheel
+                     # correction at 4 deg) - the sideways offset grows meanwhile. Test a firmer hold.
 f = fifi.Fifi()
 tr = None
 try:
@@ -150,11 +160,25 @@ try:
         x += (mL + mR) / 2
         f.pause(400)
         tr.mark("B diagonal to the approach line")
-        f.turn(-DIAG, 60, 200)                 # her right = towards the front edge
-        f.pause(300)
-        mL, mR = f.drive(DIAG_MM, 150, 300)
-        x += (mL + mR) / 2 * DIAG_COS
-        f.pause(300)
+        # 9 Dec run 14: the climb leg itself drifted 18 mm towards the drop (heading -4..-7 deg, start
+        # guide in place) and the fixed diagonal added 31 more -> hung. Use the tracked offset instead.
+        here = CLIMB_C + tr.y
+        need = here - APPROACH_C
+        d = need / math.sin(math.radians(DIAG))
+        room = (WALL0 - 5 - x) / DIAG_COS
+        f.log("sideways: tracked %+.1f mm -> centre ~%.1f mm from the edge, needs %.1f mm -> diagonal %.0f mm (room %.0f)"
+              % (tr.y, here, need, d, room))
+        d = max(0.0, min(d, room))
+        if d > 8:
+            f.turn(-DIAG, 60, 200)             # her right = towards the front edge
+            f.pause(300)
+            mL, mR = f.drive(d, 150, 300)
+            x += (mL + mR) / 2 * DIAG_COS
+            f.pause(300)
+        else:
+            f.turn(-DIAG, 60, 200)             # keep the same turn pair so the next turn returns to 0
+            f.pause(300)
+        f.log("sideways after the diagonal: centre ~%.1f mm from the edge (aim %.1f)" % (CLIMB_C + tr.y, APPROACH_C))
         # 9 Dec runs 8-10: leaning in BEFORE the wall drove her into the keyboard's slanted left corner
         # (shape \ / at its ends, before the wall starts). So: dead straight past the corner, lean after.
         f.turn(DIAG, 60, 200)                  # back to the edge direction, no lean yet
