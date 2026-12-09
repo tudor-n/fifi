@@ -19,8 +19,8 @@ CORNER = "FL";
 
 G        = 35;     // fence face from the long edge  (her flank 35 mm in - the keyboard run's start)
 E        = 14;     // stop face from the end edge    (her centre 14 + 59 = 73 mm from the end - as tuned)
-fence_l  = 90;     // fence length past the stop face
-stop_l   = 60;     // stop length past the fence face
+fence_l  = 118;    // fence length past the stop face (her whole side)
+stop_l   = 118;    // stop arm = a second fence (the guide is also used turned 90 deg)
 h        = 12;     // rib height (her base plate edge: 10-13 mm)
 top_t    = 1.6;
 rib_t    = 2.0;
@@ -28,6 +28,12 @@ lip_t    = 1.6;
 lip_d    = 6;      // lips reach this far below the desk top
 clr      = 0.4;    // lip inner face to the desk edge
 corner_gap = 10;   // lips stop short of the desk's corner (rounded/chipped corners)
+// 9 Dec: her WHEEL (tyre) rubbed the fence while driving out -> a small yaw at the start that grew into
+// tipping later. Each arm gets a notch where her wheel passes (her axle is 59 mm from her back), so only
+// her base plate edge touches, before and after the wheel. The arm ends are chamfered (no catching).
+wheel_at = 59;     // wheel centre from the inner corner along each arm
+notch    = 56;     // notch length (wheel 42 + margin)
+chamfer  = 4;
 
 o = clr + lip_t;   // lip outer face from the desk edge
 
@@ -35,9 +41,17 @@ module guide() {
     // top plate: the strip along the long edge and the strip along the end edge
     translate([-o, -o, h - top_t]) cube([o + E + fence_l, o + G, top_t]);
     translate([-o, -o, h - top_t]) cube([o + E, o + G + stop_l, top_t]);
-    // fence rib (face at y = G) and stop rib (face at x = E)
-    translate([E - rib_t, G - rib_t, 0]) cube([fence_l + rib_t, rib_t, h]);
-    translate([E - rib_t, G - rib_t, 0]) cube([rib_t, stop_l + rib_t, h]);
+    // fence rib (face at y = G) and stop rib (face at x = E), each with a wheel notch
+    difference() {
+        translate([E - rib_t, G - rib_t, 0]) cube([fence_l + rib_t, rib_t, h]);
+        translate([E + wheel_at - notch / 2, G - rib_t - 1, -1]) cube([notch, rib_t + 2, h + 2]);   // full height: the top plate (outside the fence face) still bridges it
+        translate([E + fence_l, G, -1]) rotate([0, 0, 45]) cube([chamfer * 2, chamfer * 2, h + 2], center = true);
+    }
+    difference() {
+        translate([E - rib_t, G - rib_t, 0]) cube([rib_t, stop_l + rib_t, h]);
+        translate([E - rib_t - 1, G + wheel_at - notch / 2, -1]) cube([rib_t + 2, notch, h + 2]);
+        translate([E, G + stop_l, -1]) rotate([0, 0, 45]) cube([chamfer * 2, chamfer * 2, h + 2], center = true);
+    }
     // outer support ribs along the far ends of the plate
     translate([E + fence_l - rib_t, 0, 0]) cube([rib_t, G, h]);
     translate([0, G + stop_l - rib_t, 0]) cube([E, rib_t, h]);
