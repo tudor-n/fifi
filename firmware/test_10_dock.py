@@ -26,7 +26,8 @@ from array import array
 
 MODE = "run"
 X0 = 73
-START_C = 94                 # her centre line at the start (35 mm guide + 59)
+GUIDE_FENCE = 35             # mm, the corner guide's fence offset from the front edge (v2 print = 35)
+START_C = GUIDE_FENCE + 59   # her centre line at the start (wheel outer face 58.5 + 0.5)
 LANE = 65.0
 DASH_V, DASH_A = 420, 700
 DIAG_OUT = 10                # proven on the out-run
@@ -38,7 +39,10 @@ CORNER_CLEAR = 30
 SLIDE_V = 100
 # out
 CLIMB_END_OUT = 340
-CLIMB_AIM = 1.5              # deg to her left on the out climb (+ = left): ~5 mm further from the drop
+CLIMB_AIM = 1.5              # deg to her left on the BACK climb (+ = left = towards the front edge there):
+                             # she drifts right 10-13 mm climbing; with it 90 / 93.6 instead of 97-100.
+                             # NOT on the out climb: in the guide her right wheel is 0.5 mm from the fence -
+                             # aiming left swung her into it, the wheel spun, she pivoted 92 deg (9 Dec).
 WALL_L, WALL_R = 514, 934    # keyboard wall
 TURN_X = 1302
 OFF_V = 320                  # mm/s leaving the mat (150 got stuck at its end)
@@ -172,13 +176,27 @@ def step_over(going_right, x, wall_x, ang, lane=LANE):
     if d > 8:
         toward_edge = -1 if going_right else 1        # out: front edge = her right (-); back: her left (+)
         side = toward_edge if need > 0 else -toward_edge
+        h0 = f.target                      # the straight heading to come back to
         f.turn(side * ang, 40, 150, tries=0)
         f.pause(300)
-        mL, mR = f.drive(d, 150, 300)
-        dx = (mL + mR) / 2 * cos_a
-        x = x + dx if going_right else x - dx
-        f.pause(300)
-        f.turn(-side * ang, 40, 150, tries=0)
+        # 9 Dec homing: the turn overshot 16 for 12 and the planned 130 mm diagonal (sized for 12) put her at
+        # 61 mm - wheel over the edge. Hold the angle she actually got and size the diagonal for it.
+        got = f.imu.heading - h0
+        if abs(got) >= 0.5 * ang and got * side > 0:
+            f.target = h0 + got
+            a = math.radians(abs(got))
+            left = abs(centre() - lane)
+            room = (abs(wall_x - x) - 5) / math.cos(a)
+            d = min(left / math.sin(a), room)
+            f.log("  turned %+.1f (asked %+d): diagonal re-sized to %.0f mm" % (got, side * ang, d))
+        else:
+            a = math.radians(ang)
+        if d > 3:
+            mL, mR = f.drive(d, 150, 300)
+            dx = (mL + mR) / 2 * math.cos(a)
+            x = x + dx if going_right else x - dx
+            f.pause(300)
+        f.turn(h0 - f.target, 40, 150, tries=0)    # back to the straight heading
         f.pause(300)
         # 9 Dec homing run 2: the turn back overshot 21 for 12 (soft mat) -> 8 deg into the keyboard's corner
         # before the heading hold could pull her out. Big misses only: one slow fix (small ones scrub her).
@@ -202,11 +220,9 @@ try:
     tr.mark("OUT climb")
     # owner 9 Dec: pushed tight into the corner guide she always fails the same way - stuck on the mat
     # edge, too close to the drop. Logs agree: the climb drifts her 4-10 mm towards the edge (centre 94 ->
-    # 84-90 at the step-over; the two failures were the 84s). Aim the climb CLIMB_AIM deg to her left
-    # (away from the edge, ~+5 mm by x 340), then hand the old heading back to the step-over turn.
-    f.target += CLIMB_AIM
+    # 84-90 at the step-over; the two failures were the 84s). An aimed climb pushed her into the guide's
+    # fence (see CLIMB_AIM) -> the fix is a wider guide fence (START_C follows GUIDE_FENCE).
     mL, mR = f.drive(CLIMB_END_OUT - x, DASH_V, DASH_A)
-    f.target -= CLIMB_AIM
     x += (mL + mR) / 2
     f.pause(400)
     tr.mark("OUT step-over")
