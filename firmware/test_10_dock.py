@@ -2,7 +2,8 @@
 # Same as test 9 up to the end of the wall on the way back, then:
 #   - on the mat, past the keyboard's left slant (~494): at x 390 turn 90 right, sidestep onto the 94 mm
 #     line (the guide's line, clear of the mat's rounded corner), turn 90 right again -> facing the right end
-#   - reverse at speed off the mat's straight part to x 180 (bare desk)
+#   - creep back until the IMU feels the rear caster drop (x reset from the mat's end), burst the wheels
+#     off, brake, re-square the heading on the bare desk
 #   - reverse slowly into the corner guide until the back stop holds her (x 73)
 #   (the first version U-turned on the bare desk at x 200 - no room, a wheel caught the mat's edge)
 # Was: fifi test 9 (9 Dec): the FULL keyboard route - out (left -> right), turn 180, back (right -> left), no
@@ -56,7 +57,20 @@ CLIMB_END_BACK = 1075       # nose at ~1016: 6 cm clear of the keyboard's right 
 END_BACK = 306
 HOME_TURN_X = 390           # turn point ON the mat: wheels (reach 58.5) stay > 45 mm from the keyboard's left slant
                             # (~494) and > 75 mm from the mat's left end (~255) - room for the counted-x error
-HOME_DOWN_X = 180           # reverse off the mat to here (wheels ~75 mm past its end), then slow into the guide
+# Off the mat backwards, owner's 2-stage plan (9 Dec: the one-go 320 mm/s reverse to x 180 put her rear at 121 -
+# into the guide's arm ends (132) -> -1 g bang, 18 deg twist, docked 50 deg off):
+#   1. creep back until the IMU feels the rear caster drop off the mat (she is rear-heavy -> nose-up);
+#      that is also a landmark: x is reset from the mat's end
+#   2. short burst to get the wheels down, brake, re-square the heading on the bare desk
+#   3. slow reverse into the guide (the light front caster rolls off on the way)
+MAT_L = 252                 # mat's left end (x) on the 94 mm line
+REAR_C = 41                 # rear caster behind her centre
+FEEL_V = 40                 # mm/s creeping for the drop
+DROP_G = 0.03               # nose-up change (filtered) that counts as "rear caster down" (2-5 mm drop = 0.05-0.12 g)
+DROP_N = 4                  # ... for this many control steps in a row
+DROP_LAG = 8                # mm she creeps on before the filter + brake have her stopped
+BURST_END_X = MAT_L - 25    # wheels ~25 mm past the mat's end; her rear (centre - 59) stays > 35 mm off the guide
+BURST_V, BURST_A = 300, 1000
 # 9 Dec run 2: the U-turn on the bare desk (x 200) put a wheel on the mat's edge -> STUCK stop. The gap
 # between the guide (132) and the mat (~255) is ~123 mm, a pivot needs ~117: no room. Now both 90s are
 # done on the mat at HOME_TURN_X (face the back, sidestep to the guide line, face the right end) and she
@@ -121,7 +135,7 @@ class Trace:
         a, g = self.read0()
         i = self.i
         self.k = getattr(self, "k", 0) + 1
-        if i < self.n and self.k % 3 == 0:   # every 3rd read (~33 Hz): the route + homing is ~60 s
+        if i < self.n and self.k % 4 == 0:   # every 4th read (~25 Hz): the route + homing is ~70 s
             self.t[i] = time.ticks_diff(time.ticks_ms(), self.t0)
             self.c[2 * i] = self.f.encL.pos
             self.c[2 * i + 1] = self.f.encR.pos
@@ -312,10 +326,36 @@ try:
         f.pause(400)
     f.turn(-90, 60, 180, tries=2)          # same way again -> facing the right end, as at the start
     f.pause(400)
-    tr.mark("HOME reverse off the mat")
-    mL, mR = f.drive(-(x - HOME_DOWN_X), OFF_V, DASH_A)   # backwards: rear caster, then wheels drop off
+    tr.mark("HOME feel for the mat's end")
+    f.pause(300)
+    p0 = f.imu.pitch
+    st = [0, 0.0]                          # steps in a row over DROP_G, peak change
+    def rear_down():
+        dp = f.imu.pitch - p0
+        if dp > st[1]:
+            st[1] = dp
+        st[0] = st[0] + 1 if dp > DROP_G else 0
+        return st[0] >= DROP_N
+    # give up once the counted wheels would be 20 mm past the mat's end (counted x can be cm off)
+    mL, mR = f.drive(-max(30, x - (MAT_L - 20)), FEEL_V, 150, until=rear_down)
     x += (mL + mR) / 2
-    f.pause(500)
+    if st[0] >= DROP_N:
+        xr = MAT_L + REAR_C - DROP_LAG
+        f.log("rear caster down (pitch %+.3f g): counted x %.0f -> reset to %.0f" % (st[1], x, xr))
+        x = xr
+        f.pause(300)
+        tr.mark("HOME burst off the mat")
+        mL, mR = f.drive(-(x - BURST_END_X), BURST_V, BURST_A)
+        x += (mL + mR) / 2
+    else:
+        f.log("no rear-caster drop felt (peak %+.3f g) - wheels should be at the edge, carrying on" % st[1])
+    f.pause(600)
+    err = f.target - f.imu.heading
+    if abs(err) > 1.5:
+        tr.mark("HOME re-square")
+        f.log("re-square on the desk: heading off by %+.1f" % -err)
+        f.turn(0, 40, 150, tries=2)
+        f.pause(300)
     f.log("before docking: x %.0f, centre ~%.1f mm (guide line %d)" % (x, centre(), START_C))
     tr.mark("HOME reverse into the guide")
     # 6 mm past the stop face: the end nudge then presses her flat against the back stop (squares her)

@@ -403,7 +403,7 @@ class Fifi:
             self._halt()
             raise
 
-    def _follow_loop(self, prof, kind, head_target=None, settle=SETTLE_COUNTS):
+    def _follow_loop(self, prof, kind, head_target=None, settle=SETTLE_COUNTS, until=None):
         """prof.at(t) -> (s, v): kind 'drive' (both wheels s) or 'turn' (left -s, right +s).
         Returns (moved_L_mm, moved_R_mm, max position error in counts)."""
         L0, R0 = self.encL.pos, self.encR.pos
@@ -511,6 +511,9 @@ class Fifi:
                 else:
                     low_since = None
 
+            # ---- early end: the caller's sensor condition (e.g. "rear caster dropped off the mat") ----
+            if until is not None and until():
+                break
             # ---- end: hold the final position briefly, then brake ----
             if t >= prof.T:
                 if settle_t is None:
@@ -632,10 +635,11 @@ class Fifi:
         return vtop, t_run, bd
 
     # ---- moves ----
-    def drive(self, mm, speed=150, acc=300):
-        """Straight line, + = forward. Holds the absolute heading target (not just where it is now)."""
+    def drive(self, mm, speed=150, acc=300, until=None):
+        """Straight line, + = forward. Holds the absolute heading target (not just where it is now).
+        until: optional no-argument function, checked every control step; True -> brake and stop early."""
         h0 = self.imu.heading
-        mL, mR, emax = self._follow(Trap(mm, speed, acc), "drive", self.target)
+        mL, mR, emax = self._follow(Trap(mm, speed, acc), "drive", self.target, until=until)
         self.log("drive %+d mm: wheels L %+.0f R %+.0f mm, heading change %+.1f deg, max err %d counts"
                  % (mm, mL, mR, self.imu.heading - h0, emax))
         return mL, mR
