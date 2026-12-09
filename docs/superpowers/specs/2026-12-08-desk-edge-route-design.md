@@ -1,6 +1,6 @@
 # Desk-edge route: reliable every trip (design)
 
-Date: 8 Dec 2026. Status: agreed in conversation; awaiting the owner's approval of this document.
+Date: 8 Dec 2026, updated 9 Dec (firmware-first scope, keyboard wall slide). Status: awaiting the owner's approval.
 
 ## Intent and why
 
@@ -18,6 +18,9 @@ to prove it works **every time**, not once. Today (8 Dec) three runs showed what
 - Desk 1: 600 mm deep (left and right edges), 1396 mm wide (front edge). No walls: open drops on every side.
 - Desk mat: 2-5 mm thick, on the front strip from ~250 mm to ~1140 mm from the desk's left end; her front-leg path is
   fully on it. Its long edge is not under her wheels.
+- **Keyboard wall** (9 Dec): a low wall along the keyboard's front, lower than her base plate (her wheel's outer rim
+  touches it, the plate passes over), from **514 to 934 mm** from the desk's left end, its face **129 mm** from the
+  desk's front edge. The keyboard's corners are cut back, outside the wall. Scratches on it don't matter.
 - Keyboard: solid, does not slide; starts ~510 mm from the left end, beside the front-leg path; with her driving
   right at the front edge there is ~1 cm free between her and the keyboard. Its length along the edge and its
   front-edge profile are not measured yet.
@@ -63,17 +66,20 @@ to prove it works **every time**, not once. Today (8 Dec) three runs showed what
 
 | Approach | Trade-off | Decision |
 |---|---|---|
-| **Crawl, no new sensors**, made exact by a square start (bay) and a stop-and-straighten after the mat climb | Cheapest; works only if her real sideways spread is within ~+/-5 mm | **Chosen**, gated by the measurement test |
-| Side-looking distance sensor (VL6180X) holding a set gap to the keyboard | ~1 mm reference exactly where it is tight; new part + bracket | Fallback if the spread is too wide |
-| Ride with one wheel in the keyboard's front slope, leaning in (self-centring groove) | Frees ~1 cm and gives a physical guide; tilts her toward the drop, needs the keyboard profile | Fallback; keyboard doesn't slide (good), profile unmeasured |
-| Printed curb along the front edge | Bulletproof; eats part of the 1-2 cm, permanent on the desk | Rejected for now |
-
-Pure dead reckoning with a hand-placed start was estimated at about +/-1.5 cm at the keyboard (start squareness
-1 deg = ~15 mm over ~85 cm; start position a few mm; gyro heading ~+/-5 mm; climb kick unknown): not enough.
+| **Wall slide**: lean ~1.5 deg into the keyboard's low wall at crawl speed, wheel rim scrubbing along it | Sideways position on that stretch set by the wall, exact; free (no parts); scuffs the wall (OK) | **Chosen** (9 Dec) |
+| Crawl on a dead-reckoned line, no reference | Monte Carlo: within +/-5 mm only 25-65 % of trips | Rejected |
+| Side or edge distance sensors (owner has 4 x VL53L0X) | Real reference, also catches the drop; parts + bracket + wiring | Later (phase 2 / when the parts are in) |
+| Ride up the keyboard's 30-40 deg slope | Slope pushes her toward the drop; rocking | Rejected |
+| Printed curb along the front edge | Bulletproof; eats room, permanent | Rejected |
 
 ## Decided
 
-### 1. Home bay (printed, back-left corner)
+**Scope now: firmware only + a book-and-ruler start corner.** Edge sensors and the ESP32 stand-in head wait for parts.
+**Step 0, before anything else:** a logged test in the middle of the desk (raw IMU + wheel counts at ~100 Hz) that drives
+across the mat edge and back, plus a staged hang held by hand (motors off). It gives the IMU's forward axis, the
+climb's pitch signature (for "both wheels up"), and the real roll of a hang (for the hang-stop threshold).
+
+### 1. Home bay (back-left corner; book + ruler corner now, printed bay = phase-2 dock later)
 - U-shaped bay open toward the front, inner width ~1 mm over her 118 mm, a back wall ~15 mm tall (her base plate's
   back edge at 10-13 mm is what touches; casters are well inside).
 - It hooks over the desk's back and left edges with lips, so it is square to the desk by construction.
@@ -101,8 +107,17 @@ Pure dead reckoning with a hand-placed start was estimated at about +/-1.5 cm at
 - Integrate the heading error times distance driven into a sideways-offset estimate on straight legs; steer it back
   out (or correct it at the post-climb stop). Catches twists the gyro sees; can't see a pure sideways slide.
 
-### 5. Keyboard stretch
-- Crawl at ~100 mm/s past the keyboard, back to normal speed after it.
+### 5. Keyboard stretch = wall slide
+- Before the wall her path runs **2 mm off the wall line** (path centre 72.5 mm from the front edge: wheel outer
+  face 58.5 mm from her centre).
+- From 514 mm she crawls (~100 mm/s) with her heading target **1.5 deg into the wall** (out leg: left, +;
+  back leg: right, -). She reaches the wall within ~8 cm and scrubs along it with the wheel rim. The lean points
+  away from the drop.
+- On the wall her centre is 70.5 mm from the front edge: **~11.5 mm between her side and the drop**.
+- The wall touches her at the axle, so it can't turn her and the gyro won't feel the contact; the geometry
+  guarantees it instead.
+- At 934 mm the wall ends: heading target back to the true direction, and her sideways position is now known
+  exactly (a position fix) for the rest of the leg.
 
 ### 6. Fast hang/edge stop (firmware, until cliff sensors exist)
 - The owner saw her hang over the edge with the motors running; she stopped eventually, but much too late.
@@ -112,25 +127,19 @@ Pure dead reckoning with a hand-placed start was estimated at about +/-1.5 cm at
   of the hang plus a **logged raw IMU + wheel trace** (new logging mode; staged hang held by hand if the owner agrees).
 - Also find which existing check finally stopped her and why it took so long.
 
-### 7. Measurement before the tight line
-- Run the front leg 5 times **on the real tight line, including the mat climb and stop-and-straighten**, starting
-  from the bay, with the **keyboard moved away** for the test (the 120 mm line would drive into it, and a different
-  line would cross the mat differently). Tape marks where the keyboard's front edge was; the owner marks where her
-  side passes it each time. *(Builder's call.)*
-- Spread within +/-5 mm: move to the tight line. Wider: pick the side sensor or the keyboard groove, sized from the
-  measured spread.
+### 7. Proof
+- Full route 5 times from the start corner, owner's catch hand ready. All 5 clean = route proven; otherwise the logs
+  show where it went wrong before adding anything.
 
 ## Left to the builder
 
 - Bay CAD details (wall heights, lip shape, fit to the desk edges, print orientation, material).
 - Exact bump-detection signal and thresholds (from logged accel data on a few crossings).
 - Squaring push duty and duration; how "stopped moving" is detected.
-- Crawl speed fine-tuning; where exactly the crawl starts and ends (needs the keyboard length).
+- Crawl speed and lean angle fine-tuning.
 - Sideways-tracking gain and when it corrects.
 - Order of work, provided the hang-stop check comes before any more edge runs.
 
 ## Open measurements (owner)
 
-- Keyboard length along the edge (start ~510 mm from the left end).
 - Bay: desk edge thickness / shape at the back-left corner (for the lips).
-- Keyboard front-edge profile (only if the groove fallback is needed).
