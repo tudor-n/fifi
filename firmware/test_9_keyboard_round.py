@@ -22,7 +22,7 @@ X0 = 73
 START_C = 94                 # her centre line at the start (35 mm guide + 59)
 LANE = 65.0
 DASH_V, DASH_A = 420, 700
-DIAG = 10
+DIAG = 12                    # 88 -> 65 mm in the room before the keyboard
 DIAG_COS = math.cos(math.radians(DIAG))
 CORNER_CLEAR = 30
 SLIDE_V = 100
@@ -30,9 +30,13 @@ SLIDE_V = 100
 CLIMB_END_OUT = 340
 WALL_L, WALL_R = 514, 934    # keyboard wall
 TURN_X = 1302
-OFF_V = 320                  # mm/s leaving the mat (150 got stuck at its end); full speed ~6 cm after the wall
+OFF_V = 320                  # mm/s leaving the mat (150 got stuck at its end)
+EXIT_DIAG_X = 995            # start the exit-line diagonal here (past the keyboard's right slanted corner)
+EXIT_DIAG = 15
+EXIT_C = 88                  # leave the mat / come back on this line: 29 mm side margin (straight part)
+RETURN_C = 88
 # back (x decreasing)
-CLIMB_END_BACK = 1055
+CLIMB_END_BACK = 1065       # 10 mm earlier: the 88 -> 65 step-over needs the room
 END_BACK = 306
 
 
@@ -178,6 +182,25 @@ try:
     mL, mR = f.drive(WALL_R - x, SLIDE_V, 300)
     x += (mL + mR) / 2
     f.pause(300)
+    # 9 Dec round runs 6-8: leaving the mat on the 65 mm lane, her right (drop-side) wheel came off the
+    # mat's ROUNDED right corner first -> yaw towards the drop (-4 to -5 deg), once hanging (run 7). So past
+    # the keyboard's right slanted corner, step back onto the straight-part line before leaving the mat.
+    tr.mark("OUT to the exit line")
+    mL, mR = f.drive(EXIT_DIAG_X - x, 100, 300)
+    x += (mL + mR) / 2
+    f.pause(300)
+    need = EXIT_C - centre()               # > 0: away from the front edge = her LEFT (+) going out
+    d = abs(need) / math.sin(math.radians(EXIT_DIAG))
+    f.log("exit line: centre ~%.1f -> %.1f mm, diagonal %.0f mm" % (centre(), EXIT_C, d))
+    if d > 8:
+        side = 1 if need > 0 else -1
+        f.turn(side * EXIT_DIAG, 40, 150, tries=0)
+        f.pause(300)
+        mL, mR = f.drive(d, 150, 300)
+        x += (mL + mR) / 2 * math.cos(math.radians(EXIT_DIAG))
+        f.pause(300)
+        f.turn(-side * EXIT_DIAG, 40, 150, tries=0)
+        f.pause(300)
     tr.mark("OUT off the mat to the turn point")
     # 9 Dec round runs 2 + 4: at 150 mm/s she got stuck getting OFF the mat's right end (nose-up 3-4 deg
     # for 0.6 s -> stuck stop; the mat's end edge probably curls up a little). Momentum, as for the climb.
@@ -186,10 +209,20 @@ try:
     f.pause(400)
     f.log("OUT done at x %.0f, centre ~%.1f mm" % (x, centre()))
     # ---------------- TURN ----------------
-    tr.mark("TURN 180")
-    f.turn(180, 90, 180)                   # bare desk: corrections are fine here
+    # 9 Dec round runs 6 + 8: after a plain 180 she started back ~63 mm from the edge, too close for the
+    # mat's rounded right corner - the climb went uneven (-6 to -12 deg) and she stuck. So the U-turn is two
+    # 90s on the bare desk with a measured sidestep between them: she starts back on the RETURN_C line.
+    tr.mark("TURN 90 + sidestep + 90")
+    f.turn(90, 90, 180)                    # facing the back of the desk
+    f.pause(400)
+    step = RETURN_C - centre()             # + = further from the front edge = forward now
+    f.log("U-turn sidestep: centre ~%.1f -> %.1f mm: drive %+.0f mm" % (centre(), RETURN_C, step))
+    if abs(step) > 3:
+        f.drive(step, 120, 300)
+        f.pause(400)
+    f.turn(90, 90, 180)                    # facing the left end
     f.pause(500)
-    f.log("after the turn: centre ~%.1f mm" % centre())
+    f.log("after the U-turn: centre ~%.1f mm" % centre())
     # ---------------- BACK ----------------
     tr.mark("BACK climb")
     mL, mR = f.drive(x - CLIMB_END_BACK, DASH_V, DASH_A)
