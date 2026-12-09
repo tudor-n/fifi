@@ -67,9 +67,10 @@ HOME_TURN_X = 390           # turn point ON the mat: wheels (reach 58.5) stay > 
 # burst is needed. Positions are counted (fine in dock-only; on the full route x can be cm off).
 MAT_L = 250                 # mat's left end (x) on the 94 mm line (wheel stall at ~249, 10 Dec)
 FEEL_V = 40                 # mm/s creep
-CREEP_TO_X = MAT_L + 39     # rear caster (41 behind) just down off the mat's end - owner 10 Dec: she paused
+CREEP_TO_X = MAT_L + 43     # rear caster (41 behind) just down off the mat's end - owner 10 Dec: she paused
                             # there (caster stall, counted ~288) = the right spot; 262 was a 2nd, extra creep
                             # (+36 was 'a couple mm' too far, owner 10 Dec -> +39)
+                            # (+39: still 4 mm too far - wheels too far back, owner 10 Dec -> +43)
 FENCE_END = 132             # x where the guide's fence arm ends: 132 (v2 / g38 prints), 109 (the _short prints)
 # The burst must stop with the front caster off the mat (centre < MAT_L - 41 = 209) and her rear clear of the
 # fence's end (centre > FENCE_END + 59). 10 Dec, 5 runs on the 132 guide: the window is only 191..209 and her
