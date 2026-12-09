@@ -40,9 +40,9 @@ RIGHT_BIAS = 0       # mm: runs 5-7 all landed further right (toward the drop) t
 # right wheel going over the drop ~ 55 (runs 6, 7, 12). Aim the MIDDLE; the lean after the corner takes her
 # the last ~7 mm onto the wall.
 APPROACH_C = 65.0 + RIGHT_BIAS   # 63 = right wheel on the edge (run 15), 69 = left wheel into the wall (run 16)
-CLIMB_END = 360      # stop on the mat here (her front at 459, before the keyboard at 514); the
+CLIMB_END = 340      # stop on the mat here (her front at 459, before the keyboard at 514); the
                      # shorter diagonal then ends at ~500, just before the wall
-DIAG = 12            # deg (15 overshot to 22.8 on the soft mat; 12 so the step-over fits after the longer climb)
+DIAG = 10            # deg (15 overshot to 22.8 on the soft mat)
 CORNER_CLEAR = 30    # mm past the wall start before leaning in
 SLIDE_V = 100        # mm/s along the wall (runs 17-19 clean at 100; 160 rode up the wall, run 20)
 END_V = 150          # mm/s after the wall
@@ -170,12 +170,10 @@ try:
         # spun). Momentum is what gets the wheels up, so: no stop - drive through the mat edge at full
         # speed in one move and only slow down before the wall (the wall slide resets her line anyway).
         tr.mark("A climb on the straight part of the mat edge")
-        # Full speed THROUGH the whole climb, braking only after it (Dash: accelerate, hold 420, the reference
-        # stops at CLIMB_END and the position loop brakes her onto it). With drive()'s trapezoid she was
-        # already braking when the wheels met the step (~200 mm in), which made the climb weaker.
-        mL, mR, emax = f._follow(Dash(CLIMB_END - x, DASH_V, DASH_A), "drive", f.target)
-        f.log("climb (dash) %+d mm: wheels L %+.0f R %+.0f mm, heading %+.1f vs target %+.1f, max err %d counts"
-              % (CLIMB_END - x, mL, mR, f.imu.heading, f.target, emax))
+        # 9 Dec: the dash (full speed through, brake after) and the longer climb to 360 both left her REAR
+        # caster jammed on the step edge (runs 27-28: wheels turned, body didn't). Back to the proven
+        # trapezoid to 340 (rear caster stays clearly below the step; clean runs 22-26).
+        mL, mR = f.drive(CLIMB_END - x, DASH_V, DASH_A)
         x += (mL + mR) / 2
         f.pause(400)
         tr.mark("B diagonal to the approach line")
