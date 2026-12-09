@@ -70,7 +70,14 @@ FEEL_V = 40                 # mm/s creep
 CREEP_TO_X = MAT_L + 39     # rear caster (41 behind) just down off the mat's end - owner 10 Dec: she paused
                             # there (caster stall, counted ~288) = the right spot; 262 was a 2nd, extra creep
                             # (+36 was 'a couple mm' too far, owner 10 Dec -> +39)
-BURST_AIM_X = 209           # profile end; braking right at the end (no settling) she overshoots only ~6 mm
+FENCE_END = 132             # x where the guide's fence arm ends: 132 (v2 / g38 prints), 109 (the _short prints)
+# The burst must stop with the front caster off the mat (centre < MAT_L - 41 = 209) and her rear clear of the
+# fence's end (centre > FENCE_END + 59). 10 Dec, 5 runs on the 132 guide: the window is only 191..209 and her
+# real x scatters ~1 cm (climb slip) -> the front caster stayed on the mat 3 times. Aim for the middle.
+BURST_STOP_X = (MAT_L - 41 + FENCE_END + 59) // 2      # 200 (132 guide) / 188 (109 guide)
+BURST_OVERSHOOT = 10        # she slides on under braking: 9-16 mm counted on 10 Dec
+BURST_AIM_X = BURST_STOP_X + BURST_OVERSHOOT
+# was: BURST_AIM_X = 209    # profile end; braking right at the end (no settling) she overshoots only ~6 mm
                             # (10 Dec: asked 56, went 62 -> x 223, front caster still on the mat; the 27 mm
                             # overshoot was the settle-and-correct) -> stops ~203: front caster (41 ahead) off
                             # the mat, rear (59 behind) clear of the guide's arm ends (132)
@@ -79,7 +86,9 @@ BURST_V, BURST_A = 300, 1500   # ~190 mm/s as the wheels and then the front cast
 # between the guide (132) and the mat (~255) is ~123 mm, a pivot needs ~117: no room. Now both 90s are
 # done on the mat at HOME_TURN_X (face the back, sidestep to the guide line, face the right end) and she
 # REVERSES off the mat and into the guide.
-DOCK_PUSH = 6               # mm past the back stop: pressed flat against it
+DOCK_PUSH = 6               # (unused since 10 Dec: crawl + contact stop instead)
+CRAWL_V = 30                # mm/s for the last ~20 mm into the stop (~22 counts/s: a count every ~45 ms)
+CONTACT_STEPS = 25          # control steps (~10 ms) with no count on a wheel = it's against the stop
 
 
 class Dash:
@@ -249,9 +258,24 @@ def dock(x):
         f.pause(300)
     f.log("before docking: x %.0f, centre ~%.1f mm (guide line %d)" % (x, centre(), START_C))
     tr.mark("HOME reverse into the guide")
-    # 6 mm past the stop face: the end nudge then presses her flat against the back stop (squares her)
-    mL, mR = f.drive(-(x - X0 + DOCK_PUSH), 70, 200)
+    # 10 Dec: pushing 6 mm past the stop face, a 1-2 deg skew put one rear corner on the stop first and the
+    # other wheel pivoted her 40 deg around it. Now: back in to 20 mm short of the stop, then crawl until
+    # either wheel stalls (contact) and stop there.
+    if x > X0 + 25:
+        mL, mR = f.drive(-(x - (X0 + 20)), 70, 200)
+        x += (mL + mR) / 2
+        f.pause(200)
+    tr.mark("HOME crawl to the stop")
+    ws = [f.encL.pos, f.encR.pos, 0, 0]    # last positions, steps since L moved, since R moved
+    def touching():
+        l, r = f.encL.pos, f.encR.pos
+        ws[2] = 0 if l != ws[0] else ws[2] + 1
+        ws[3] = 0 if r != ws[1] else ws[3] + 1
+        ws[0], ws[1] = l, r
+        return ws[2] >= CONTACT_STEPS or ws[3] >= CONTACT_STEPS
+    mL, mR = f.drive(-(x - X0 + 15), CRAWL_V, 100, until=touching, settle=100000)
     x += (mL + mR) / 2
+    f.log("crawl: L %+.0f R %+.0f mm, stopped by %s" % (mL, mR, "contact" if max(ws[2], ws[3]) >= CONTACT_STEPS else "distance"))
     f.pause(300)
     f.log("DOCKED? counted x %.0f (stop at %d), centre ~%.1f mm, heading %+.1f vs target %+.1f"
           % (x, X0, centre(), f.imu.heading, f.target))
