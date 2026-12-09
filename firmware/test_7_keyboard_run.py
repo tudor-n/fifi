@@ -37,12 +37,13 @@ CLIMB_C = PLACE_SIDE + 59                  # her centre line while climbing (94)
 WALL_FACE = 129      # mm from the front edge
 RIGHT_BIAS = 0       # mm: runs 5-7 all landed further right (toward the drop) than planned: 5-8, >12, >12
 APPROACH_C = WALL_FACE - 58.5 - 1 + RIGHT_BIAS   # aim 75.5 -> expect ~69.5 (touching = 70.5)
-CLIMB_END = 400      # stop on the mat here (her front at 459, before the keyboard at 514); the
+CLIMB_END = 360      # stop on the mat here (her front at 459, before the keyboard at 514); the
                      # shorter diagonal then ends at ~500, just before the wall
 DIAG = 10            # deg
 CORNER_CLEAR = 30    # mm past the wall start before leaning in
 DIAG_MM = (CLIMB_C - APPROACH_C) / math.sin(math.radians(DIAG))   # ~141 mm, ends at ~499
 DIAG_COS = math.cos(math.radians(DIAG))
+assert CLIMB_END + DIAG_MM * DIAG_COS < WALL0 - 5, "diagonal would end past the wall start - lower CLIMB_END"
 
 
 class Dash:
