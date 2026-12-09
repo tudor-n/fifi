@@ -22,8 +22,8 @@ X0 = 73
 START_C = 94                 # her centre line at the start (35 mm guide + 59)
 LANE = 65.0
 DASH_V, DASH_A = 420, 700
-DIAG = 12                    # 88 -> 65 mm in the room before the keyboard
-DIAG_COS = math.cos(math.radians(DIAG))
+DIAG_OUT = 10                # proven on the out-run
+DIAG_BACK = 12               # 88 -> 65 mm in the room before the keyboard
 CORNER_CLEAR = 30
 SLIDE_V = 100
 # out
@@ -138,25 +138,26 @@ def centre():
     return START_C + tr.y
 
 
-def step_over(going_right, x, wall_x):
+def step_over(going_right, x, wall_x, ang):
     """Diagonal onto the lane, length from the tracked position. going_right: the front edge is on her
     right (out-run); otherwise on her left (back-run). Returns the new x."""
     here = centre()
     need = here - LANE                     # > 0: move towards the front edge
-    room = (abs(wall_x - x) - 5) / DIAG_COS
-    d = min(abs(need) / math.sin(math.radians(DIAG)), room)
+    cos_a = math.cos(math.radians(ang))
+    room = (abs(wall_x - x) - 5) / cos_a
+    d = min(abs(need) / math.sin(math.radians(ang)), room)
     f.log("sideways: centre ~%.1f mm from the edge, needs %+.1f -> diagonal %.0f mm (room %.0f)"
           % (here, need, d, room))
     if d > 8:
         toward_edge = -1 if going_right else 1        # out: front edge = her right (-); back: her left (+)
         side = toward_edge if need > 0 else -toward_edge
-        f.turn(side * DIAG, 40, 150, tries=0)
+        f.turn(side * ang, 40, 150, tries=0)
         f.pause(300)
         mL, mR = f.drive(d, 150, 300)
-        dx = (mL + mR) / 2 * DIAG_COS
+        dx = (mL + mR) / 2 * cos_a
         x = x + dx if going_right else x - dx
         f.pause(300)
-        f.turn(-side * DIAG, 40, 150, tries=0)
+        f.turn(-side * ang, 40, 150, tries=0)
         f.pause(300)
     f.log("sideways after the diagonal: centre ~%.1f mm (aim %.1f)" % (centre(), LANE))
     return x
@@ -175,7 +176,7 @@ try:
     x += (mL + mR) / 2
     f.pause(400)
     tr.mark("OUT step-over")
-    x = step_over(True, x, WALL_L)
+    x = step_over(True, x, WALL_L, DIAG_OUT)
     tr.mark("OUT past the corner + wall")
     mL, mR = f.drive(WALL_L + CORNER_CLEAR - x, 100, 300)
     x += (mL + mR) / 2
@@ -229,7 +230,7 @@ try:
     x -= (mL + mR) / 2
     f.pause(400)
     tr.mark("BACK step-over")
-    x = step_over(False, x, WALL_R)
+    x = step_over(False, x, WALL_R, DIAG_BACK)
     tr.mark("BACK past the corner + wall")
     mL, mR = f.drive(max(10, x - (WALL_R - CORNER_CLEAR)), 100, 300)
     x -= (mL + mR) / 2
