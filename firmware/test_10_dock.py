@@ -25,7 +25,7 @@ import gc
 import math
 from array import array
 
-MODE = "run"
+MODE = "dock"               # "run": full route + homing; "dock": climb onto the mat, then the homing end only
 X0 = 73
 GUIDE_FENCE = 35             # mm, the corner guide's fence offset from the front edge (v2 print = 35)
 START_C = GUIDE_FENCE + 59   # her centre line at the start (wheel outer face 58.5 + 0.5)
@@ -167,7 +167,7 @@ class Trace:
 
 def buffer_size():
     gc.collect()
-    return max(500, min(2000, (gc.mem_free() - 40000) // 36))
+    return max(500, min(2000, (gc.mem_free() - 60000) // 36))   # 60 kB left for the run + saving
 
 
 fifi.HEAD_K = 1.5
@@ -223,109 +223,9 @@ def step_over(going_right, x, wall_x, ang, lane=LANE):
     return x
 
 
-f = fifi.Fifi()
-tr = None
-try:
-    f.start(cal_s=2.0)
-    tr = Trace(f, buffer_size())
-    f.log("KEYBOARD ROUND: out to x %d, turn 180, back to x %d, lane %.0f mm" % (TURN_X, END_BACK, LANE))
-    x = X0
-    # ---------------- OUT ----------------
-    tr.mark("OUT climb")
-    # owner 9 Dec: pushed tight into the corner guide she always fails the same way - stuck on the mat
-    # edge, too close to the drop. Logs agree: the climb drifts her 4-10 mm towards the edge (centre 94 ->
-    # 84-90 at the step-over; the two failures were the 84s). An aimed climb pushed her into the guide's
-    # fence (see CLIMB_AIM) -> the fix is a wider guide fence (START_C follows GUIDE_FENCE).
-    mL, mR = f.drive(CLIMB_END_OUT - x, DASH_V, DASH_A)
-    x += (mL + mR) / 2
-    f.pause(400)
-    tr.mark("OUT step-over")
-    x = step_over(True, x, WALL_L, DIAG_OUT)
-    tr.mark("OUT past the corner + wall")
-    mL, mR = f.drive(WALL_L + CORNER_CLEAR - x, 100, 300)
-    x += (mL + mR) / 2
-    mL, mR = f.drive(WALL_R - x, SLIDE_V, 300)
-    x += (mL + mR) / 2
-    f.pause(300)
-    # 9 Dec round runs 6-8: leaving the mat on the 65 mm lane, her right (drop-side) wheel came off the
-    # mat's ROUNDED right corner first -> yaw towards the drop (-4 to -5 deg), once hanging (run 7). So past
-    # the keyboard's right slanted corner, step back onto the straight-part line before leaving the mat.
-    tr.mark("OUT to the exit line")
-    mL, mR = f.drive(EXIT_DIAG_X - x, 100, 300)
-    x += (mL + mR) / 2
-    f.pause(300)
-    need = EXIT_C - centre()               # > 0: away from the front edge = her LEFT (+) going out
-    d = abs(need) / math.sin(math.radians(EXIT_DIAG))
-    f.log("exit line: centre ~%.1f -> %.1f mm, diagonal %.0f mm" % (centre(), EXIT_C, d))
-    if d > 8:
-        side = 1 if need > 0 else -1
-        f.turn(side * EXIT_DIAG, 40, 150, tries=0)
-        f.pause(300)
-        mL, mR = f.drive(d, 150, 300)
-        x += (mL + mR) / 2 * math.cos(math.radians(EXIT_DIAG))
-        f.pause(300)
-        f.turn(-side * EXIT_DIAG, 40, 150, tries=0)
-        f.pause(300)
-    tr.mark("OUT off the mat to the turn point")
-    # 9 Dec round runs 2 + 4: at 150 mm/s she got stuck getting OFF the mat's right end (nose-up 3-4 deg
-    # for 0.6 s -> stuck stop; the mat's end edge probably curls up a little). Momentum, as for the climb.
-    mL, mR = f.drive(TURN_X - x, OFF_V, DASH_A)
-    x += (mL + mR) / 2
-    f.pause(400)
-    f.log("OUT done at x %.0f, centre ~%.1f mm" % (x, centre()))
-    # ---------------- TURN ----------------
-    # 9 Dec round runs 6 + 8: after a plain 180 she started back ~63 mm from the edge, too close for the
-    # mat's rounded right corner - the climb went uneven (-6 to -12 deg) and she stuck. So the U-turn is two
-    # 90s on the bare desk with a measured sidestep between them: she starts back on the RETURN_C line.
-    tr.mark("TURN 90 + sidestep + 90")
-    f.turn(90, 90, 180)                    # facing the back of the desk
-    f.pause(400)
-    step = RETURN_C - centre()             # + = further from the front edge = forward now
-    f.log("U-turn sidestep: centre ~%.1f -> %.1f mm: drive %+.0f mm" % (centre(), RETURN_C, step))
-    if abs(step) > 3:
-        f.drive(step, 120, 300)
-        f.pause(400)
-    f.turn(90, 90, 180)                    # facing the left end
-    f.pause(500)
-    f.log("after the U-turn: centre ~%.1f mm" % centre())
-    # 9 Dec: the run-up from the turn point (121 mm to the mat) wasn't enough to clear the climb - back up
-    # towards the right end first. At x 1335 her rear caster is ~20 mm from the end (wheels ~60 mm).
-    tr.mark("BACK up for a run-up")
-    mL, mR = f.drive(-(BACKUP_X - x), 80, 200)
-    x -= (mL + mR) / 2
-    f.pause(400)
-    # ---------------- BACK ----------------
-    tr.mark("BACK climb")
-    # both climbs drift her to her RIGHT (out 4-10 mm, back 10-13 mm: 87.5 -> 97-100, so the step-over ran
-    # out of room and landed at 70 = touching the wall). Aim left here too (= towards the front edge now).
-    f.target += CLIMB_AIM
-    mL, mR = f.drive(x - CLIMB_END_BACK, DASH_V, DASH_A)
-    f.target -= CLIMB_AIM
-    x -= (mL + mR) / 2
-    f.pause(400)
-    tr.mark("BACK step-over")
-    x = step_over(False, x, WALL_R, DIAG_BACK, LANE_BACK)
-    tr.mark("BACK past the corner + wall")
-    mL, mR = f.drive(max(10, x - (WALL_R - CORNER_CLEAR)), 100, 300)
-    x -= (mL + mR) / 2
-    mL, mR = f.drive(x - WALL_L, SLIDE_V, 300)
-    x -= (mL + mR) / 2
-    f.pause(300)
-    # ---------------- HOME ----------------
-    tr.mark("HOME to the sidestep point")
-    mL, mR = f.drive(x - HOME_TURN_X, 100, 300)
-    x -= (mL + mR) / 2
-    f.pause(300)
-    tr.mark("HOME sidestep to the guide line")
-    f.turn(-90, 60, 180, tries=2)          # facing the back of the desk
-    f.pause(400)
-    step = START_C - centre()              # + = away from the front edge = forward now
-    f.log("home sidestep: centre ~%.1f -> %.1f mm: drive %+.0f mm" % (centre(), START_C, step))
-    if abs(step) > 3:
-        f.drive(step, 100, 300)
-        f.pause(400)
-    f.turn(-90, 60, 180, tries=2)          # same way again -> facing the right end, as at the start
-    f.pause(400)
+def dock(x):
+    """The homing end: creep back until the rear caster drops off the mat, burst, re-square, reverse into
+    the guide. She must be on the mat on the guide line, facing the right end. Returns the counted x."""
     tr.mark("HOME feel for the mat's end")
     f.pause(300)
     p0 = f.imu.pitch
@@ -364,6 +264,136 @@ try:
     f.pause(300)
     f.log("DOCKED? counted x %.0f (stop at %d), centre ~%.1f mm, heading %+.1f vs target %+.1f"
           % (x, X0, centre(), f.imu.heading, f.target))
+    return x
+
+f = fifi.Fifi()
+tr = None
+try:
+    f.start(cal_s=2.0)
+    tr = Trace(f, buffer_size())
+    if MODE == "dock":
+        f.log("DOCK-ONLY: climb, onto the %d mm line at x %d, then home into the guide" % (START_C, HOME_TURN_X))
+    else:
+        f.log("KEYBOARD ROUND + HOME: out to x %d, turn 180, back, home into the guide" % TURN_X)
+    x = X0
+    if MODE == "dock":
+        # dock-only test (10 Dec): from the guide straight onto the mat, onto the guide line, then dock.
+        # The full route's way back is the weak stretch (~7 mm lane, blind); this tests the docking alone.
+        tr.mark("DOCK-ONLY climb")
+        mL, mR = f.drive(CLIMB_END_OUT - x, DASH_V, DASH_A)   # the proven climb
+        x += (mL + mR) / 2
+        f.pause(400)
+        mL, mR = f.drive(HOME_TURN_X - x, 100, 300)
+        x += (mL + mR) / 2
+        f.pause(300)
+        tr.mark("DOCK-ONLY onto the guide line")
+        f.turn(90, 60, 180, tries=2)       # facing the back of the desk
+        f.pause(400)
+        step = START_C - centre()
+        f.log("onto the guide line: centre ~%.1f -> %.1f mm: drive %+.0f mm" % (centre(), START_C, step))
+        if abs(step) > 3:
+            f.drive(step, 100, 300)
+            f.pause(400)
+        f.turn(-90, 60, 180, tries=2)      # facing the right end again
+        f.pause(400)
+    else:
+        # ---------------- OUT ----------------
+        tr.mark("OUT climb")
+        # owner 9 Dec: pushed tight into the corner guide she always fails the same way - stuck on the mat
+        # edge, too close to the drop. Logs agree: the climb drifts her 4-10 mm towards the edge (centre 94 ->
+        # 84-90 at the step-over; the two failures were the 84s). An aimed climb pushed her into the guide's
+        # fence (see CLIMB_AIM) -> the fix is a wider guide fence (START_C follows GUIDE_FENCE).
+        mL, mR = f.drive(CLIMB_END_OUT - x, DASH_V, DASH_A)
+        x += (mL + mR) / 2
+        f.pause(400)
+        tr.mark("OUT step-over")
+        x = step_over(True, x, WALL_L, DIAG_OUT)
+        tr.mark("OUT past the corner + wall")
+        mL, mR = f.drive(WALL_L + CORNER_CLEAR - x, 100, 300)
+        x += (mL + mR) / 2
+        mL, mR = f.drive(WALL_R - x, SLIDE_V, 300)
+        x += (mL + mR) / 2
+        f.pause(300)
+        # 9 Dec round runs 6-8: leaving the mat on the 65 mm lane, her right (drop-side) wheel came off the
+        # mat's ROUNDED right corner first -> yaw towards the drop (-4 to -5 deg), once hanging (run 7). So past
+        # the keyboard's right slanted corner, step back onto the straight-part line before leaving the mat.
+        tr.mark("OUT to the exit line")
+        mL, mR = f.drive(EXIT_DIAG_X - x, 100, 300)
+        x += (mL + mR) / 2
+        f.pause(300)
+        need = EXIT_C - centre()               # > 0: away from the front edge = her LEFT (+) going out
+        d = abs(need) / math.sin(math.radians(EXIT_DIAG))
+        f.log("exit line: centre ~%.1f -> %.1f mm, diagonal %.0f mm" % (centre(), EXIT_C, d))
+        if d > 8:
+            side = 1 if need > 0 else -1
+            f.turn(side * EXIT_DIAG, 40, 150, tries=0)
+            f.pause(300)
+            mL, mR = f.drive(d, 150, 300)
+            x += (mL + mR) / 2 * math.cos(math.radians(EXIT_DIAG))
+            f.pause(300)
+            f.turn(-side * EXIT_DIAG, 40, 150, tries=0)
+            f.pause(300)
+        tr.mark("OUT off the mat to the turn point")
+        # 9 Dec round runs 2 + 4: at 150 mm/s she got stuck getting OFF the mat's right end (nose-up 3-4 deg
+        # for 0.6 s -> stuck stop; the mat's end edge probably curls up a little). Momentum, as for the climb.
+        mL, mR = f.drive(TURN_X - x, OFF_V, DASH_A)
+        x += (mL + mR) / 2
+        f.pause(400)
+        f.log("OUT done at x %.0f, centre ~%.1f mm" % (x, centre()))
+        # ---------------- TURN ----------------
+        # 9 Dec round runs 6 + 8: after a plain 180 she started back ~63 mm from the edge, too close for the
+        # mat's rounded right corner - the climb went uneven (-6 to -12 deg) and she stuck. So the U-turn is two
+        # 90s on the bare desk with a measured sidestep between them: she starts back on the RETURN_C line.
+        tr.mark("TURN 90 + sidestep + 90")
+        f.turn(90, 90, 180)                    # facing the back of the desk
+        f.pause(400)
+        step = RETURN_C - centre()             # + = further from the front edge = forward now
+        f.log("U-turn sidestep: centre ~%.1f -> %.1f mm: drive %+.0f mm" % (centre(), RETURN_C, step))
+        if abs(step) > 3:
+            f.drive(step, 120, 300)
+            f.pause(400)
+        f.turn(90, 90, 180)                    # facing the left end
+        f.pause(500)
+        f.log("after the U-turn: centre ~%.1f mm" % centre())
+        # 9 Dec: the run-up from the turn point (121 mm to the mat) wasn't enough to clear the climb - back up
+        # towards the right end first. At x 1335 her rear caster is ~20 mm from the end (wheels ~60 mm).
+        tr.mark("BACK up for a run-up")
+        mL, mR = f.drive(-(BACKUP_X - x), 80, 200)
+        x -= (mL + mR) / 2
+        f.pause(400)
+        # ---------------- BACK ----------------
+        tr.mark("BACK climb")
+        # both climbs drift her to her RIGHT (out 4-10 mm, back 10-13 mm: 87.5 -> 97-100, so the step-over ran
+        # out of room and landed at 70 = touching the wall). Aim left here too (= towards the front edge now).
+        f.target += CLIMB_AIM
+        mL, mR = f.drive(x - CLIMB_END_BACK, DASH_V, DASH_A)
+        f.target -= CLIMB_AIM
+        x -= (mL + mR) / 2
+        f.pause(400)
+        tr.mark("BACK step-over")
+        x = step_over(False, x, WALL_R, DIAG_BACK, LANE_BACK)
+        tr.mark("BACK past the corner + wall")
+        mL, mR = f.drive(max(10, x - (WALL_R - CORNER_CLEAR)), 100, 300)
+        x -= (mL + mR) / 2
+        mL, mR = f.drive(x - WALL_L, SLIDE_V, 300)
+        x -= (mL + mR) / 2
+        f.pause(300)
+        # ---------------- HOME ----------------
+        tr.mark("HOME to the sidestep point")
+        mL, mR = f.drive(x - HOME_TURN_X, 100, 300)
+        x -= (mL + mR) / 2
+        f.pause(300)
+        tr.mark("HOME sidestep to the guide line")
+        f.turn(-90, 60, 180, tries=2)          # facing the back of the desk
+        f.pause(400)
+        step = START_C - centre()              # + = away from the front edge = forward now
+        f.log("home sidestep: centre ~%.1f -> %.1f mm: drive %+.0f mm" % (centre(), START_C, step))
+        if abs(step) > 3:
+            f.drive(step, 100, 300)
+            f.pause(400)
+        f.turn(-90, 60, 180, tries=2)          # same way again -> facing the right end, as at the start
+        f.pause(400)
+    x = dock(x)
     tr.mark("done")
     f.log("DONE at x %.0f (counted), centre ~%.1f mm, heading %+.1f vs target %+.1f, I2C errors %d"
           % (x, centre(), f.imu.heading, f.target, f.imu.errors))
@@ -380,4 +410,14 @@ finally:
     f.log("=== motors off ===")
     f.save_log()
     if tr is not None:
-        tr.save("trace_run.csv")
+        # 9 Dec: one save left an empty trace (out of RAM while formatting, most likely) - collect first and
+        # write down why if it still fails
+        gc.collect()
+        try:
+            tr.save("trace_run.csv")
+        except Exception as e:
+            try:
+                with open("fifi_log.txt", "a") as fl:
+                    fl.write("trace save failed: %r (free %d)\n" % (e, gc.mem_free()))
+            except Exception:
+                pass
