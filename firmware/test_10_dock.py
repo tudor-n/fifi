@@ -31,6 +31,9 @@ LANE = 65.0
 DASH_V, DASH_A = 420, 700
 DIAG_OUT = 10                # proven on the out-run
 DIAG_BACK = 12               # 88 -> 65 mm in the room before the keyboard
+LANE_BACK = 66.5             # back-run aim: middle of 63 (wheel on the edge) .. 70.5 (wheel on the wall).
+                             # 9 Dec homing: aimed 65, landed 63.5 / 63.2 -> tipped once. (Out stays 65:
+                             # 66 caught the keyboard's left slanted corner going out.)
 CORNER_CLEAR = 30
 SLIDE_V = 100
 # out
@@ -156,11 +159,11 @@ def centre():
     return START_C + tr.y
 
 
-def step_over(going_right, x, wall_x, ang):
+def step_over(going_right, x, wall_x, ang, lane=LANE):
     """Diagonal onto the lane, length from the tracked position. going_right: the front edge is on her
     right (out-run); otherwise on her left (back-run). Returns the new x."""
     here = centre()
-    need = here - LANE                     # > 0: move towards the front edge
+    need = here - lane                     # > 0: move towards the front edge
     cos_a = math.cos(math.radians(ang))
     room = (abs(wall_x - x) - 5) / cos_a
     d = min(abs(need) / math.sin(math.radians(ang)), room)
@@ -177,7 +180,14 @@ def step_over(going_right, x, wall_x, ang):
         f.pause(300)
         f.turn(-side * ang, 40, 150, tries=0)
         f.pause(300)
-    f.log("sideways after the diagonal: centre ~%.1f mm (aim %.1f)" % (centre(), LANE))
+        # 9 Dec homing run 2: the turn back overshot 21 for 12 (soft mat) -> 8 deg into the keyboard's corner
+        # before the heading hold could pull her out. Big misses only: one slow fix (small ones scrub her).
+        err = f.target - f.imu.heading
+        if abs(err) > 4:
+            f.log("  turn-back missed by %+.1f deg - one slow fix" % err)
+            f.turn(0, 30, 120, tries=0)
+            f.pause(300)
+    f.log("sideways after the diagonal: centre ~%.1f mm (aim %.1f)" % (centre(), lane))
     return x
 
 
@@ -264,7 +274,7 @@ try:
     x -= (mL + mR) / 2
     f.pause(400)
     tr.mark("BACK step-over")
-    x = step_over(False, x, WALL_R, DIAG_BACK)
+    x = step_over(False, x, WALL_R, DIAG_BACK, LANE_BACK)
     tr.mark("BACK past the corner + wall")
     mL, mR = f.drive(max(10, x - (WALL_R - CORNER_CLEAR)), 100, 300)
     x -= (mL + mR) / 2
