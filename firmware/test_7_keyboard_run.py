@@ -44,6 +44,8 @@ CLIMB_END = 345      # stop on the mat here (her front at 459, before the keyboa
                      # shorter diagonal then ends at ~500, just before the wall
 DIAG = 10            # deg (15 overshot to 22.8 on the soft mat)
 CORNER_CLEAR = 30    # mm past the wall start before leaning in
+SLIDE_V = 160        # mm/s along the wall (runs 17-19 clean at 100)
+END_V = 200          # mm/s after the wall (was 150)
 DIAG_MM = (CLIMB_C - APPROACH_C) / math.sin(math.radians(DIAG))   # ~141 mm, ends at ~499
 DIAG_COS = math.cos(math.radians(DIAG))
 assert CLIMB_END + DIAG_MM * DIAG_COS < WALL0 - 5, "diagonal would end past the wall start - lower CLIMB_END"
@@ -188,12 +190,12 @@ try:
         x += (mL + mR) / 2
         tr.mark("D wall slide")
         f.target += LEAN
-        mL, mR = f.drive(WALL1 - x, 100, 300)
+        mL, mR = f.drive(WALL1 - x, SLIDE_V, 300)
         x += (mL + mR) / 2
         f.target -= LEAN
         f.pause(300)
         tr.mark("E on (heading hold straightens her)")
-        mL, mR = f.drive(END - x, 150, 300)
+        mL, mR = f.drive(END - x, END_V, 300)
         x += (mL + mR) / 2
         tr.mark("done")
         f.log("DONE at %.0f mm (counted), heading %+.1f vs target %+.1f, I2C errors %d, flicker L %d R %d"
