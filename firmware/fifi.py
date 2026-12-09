@@ -182,6 +182,8 @@ class Imu:
         self.i2c.writeto_mem(IMU_ADDR, 0x1A, b"\x03")      # CONFIG
         self.i2c.writeto_mem(IMU_ADDR, 0x1D, b"\x03")      # ACCEL_CONFIG2
         self.last = None
+        self.raw = None
+        self.same = 0
         self.fails = 0
         self.errors = 0
         self.heading = 0.0                                 # deg, + = left / CCW
@@ -199,6 +201,18 @@ class Imu:
         try:
             d = self.i2c.readfrom_mem(IMU_ADDR, 0x3B, 14)
             self.fails = 0
+            # FROZEN data: a live MPU-6500 never returns 14 identical bytes twice in a row (noise). 9 Dec
+            # battery run: from the mat climb on, the gyro read a constant (chip reset -> asleep?), the
+            # heading froze, she curved 35 mm off on the diagonal and every tilt/roll check went blind.
+            if d == self.raw:
+                self.same += 1
+                if self.same >= 5:
+                    pm = self.i2c.readfrom_mem(IMU_ADDR, 0x6B, 1)[0]
+                    raise SafetyStop("IMU frozen (same data %d reads, PWR_MGMT_1 0x%02x) - reset/loose wire?"
+                                     % (self.same, pm))
+            else:
+                self.same = 0
+            self.raw = d
         except OSError:
             self.fails += 1
             self.errors += 1
