@@ -170,7 +170,12 @@ try:
         # spun). Momentum is what gets the wheels up, so: no stop - drive through the mat edge at full
         # speed in one move and only slow down before the wall (the wall slide resets her line anyway).
         tr.mark("A climb on the straight part of the mat edge")
-        mL, mR = f.drive(CLIMB_END - x, DASH_V, DASH_A)
+        # Full speed THROUGH the whole climb, braking only after it (Dash: accelerate, hold 420, the reference
+        # stops at CLIMB_END and the position loop brakes her onto it). With drive()'s trapezoid she was
+        # already braking when the wheels met the step (~200 mm in), which made the climb weaker.
+        mL, mR, emax = f._follow(Dash(CLIMB_END - x, DASH_V, DASH_A), "drive", f.target)
+        f.log("climb (dash) %+d mm: wheels L %+.0f R %+.0f mm, heading %+.1f vs target %+.1f, max err %d counts"
+              % (CLIMB_END - x, mL, mR, f.imu.heading, f.target, emax))
         x += (mL + mR) / 2
         f.pause(400)
         tr.mark("B diagonal to the approach line")
