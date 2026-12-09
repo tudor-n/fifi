@@ -89,6 +89,8 @@ BURST_V, BURST_A = 300, 1500   # ~190 mm/s as the wheels and then the front cast
 DOCK_PUSH = 6               # (unused since 10 Dec: crawl + contact stop instead)
 CRAWL_V = 30                # mm/s for the last ~20 mm into the stop (~22 counts/s: a count every ~45 ms)
 CONTACT_STEPS = 25          # control steps (~10 ms) with no count on a wheel = it's against the stop
+START_STEPS = 40            # ~0.4 s from standstill and a wheel still hasn't turned 2 counts = already touching
+                            # (from rest the first count comes at ~0.17 s; the false 'contact' was at 0.25 s)
 
 
 class Dash:
@@ -266,16 +268,30 @@ def dock(x):
         x += (mL + mR) / 2
         f.pause(200)
     tr.mark("HOME crawl to the stop")
-    ws = [f.encL.pos, f.encR.pos, 0, 0]    # last positions, steps since L moved, since R moved
+    # 10 Dec: the first version saw "no counts" in the first 0.25 s from standstill and called it contact
+    # before she moved (ended 1-2 mm short). Now a wheel stall only counts once both wheels have turned
+    # 2+ counts; if neither gets going within START_STEPS she really is already against the stop.
+    L0c, R0c = f.encL.pos, f.encR.pos
+    ws = [L0c, R0c, 0, 0, 0]              # last positions, steps since L / R moved, steps in total
+    hit = [None]
     def touching():
         l, r = f.encL.pos, f.encR.pos
         ws[2] = 0 if l != ws[0] else ws[2] + 1
         ws[3] = 0 if r != ws[1] else ws[3] + 1
         ws[0], ws[1] = l, r
-        return ws[2] >= CONTACT_STEPS or ws[3] >= CONTACT_STEPS
+        ws[4] += 1
+        if abs(l - L0c) < 2 or abs(r - R0c) < 2:          # not both rolling yet
+            if ws[4] >= START_STEPS:     # one corner already on the stop: don't let the other wheel pivot her
+                hit[0] = "already touching (wheel didn't start: L %d R %d counts)" % (l - L0c, r - R0c)
+                return True
+            return False
+        if ws[2] >= CONTACT_STEPS or ws[3] >= CONTACT_STEPS:
+            hit[0] = "contact (%s wheel stalled)" % ("left" if ws[2] >= CONTACT_STEPS else "right")
+            return True
+        return False
     mL, mR = f.drive(-(x - X0 + 15), CRAWL_V, 100, until=touching, settle=100000)
     x += (mL + mR) / 2
-    f.log("crawl: L %+.0f R %+.0f mm, stopped by %s" % (mL, mR, "contact" if max(ws[2], ws[3]) >= CONTACT_STEPS else "distance"))
+    f.log("crawl: L %+.0f R %+.0f mm, stopped by %s" % (mL, mR, hit[0] or "distance (no contact felt)"))
     f.pause(300)
     f.log("DOCKED? counted x %.0f (stop at %d), centre ~%.1f mm, heading %+.1f vs target %+.1f"
           % (x, X0, centre(), f.imu.heading, f.target))
