@@ -18,8 +18,39 @@ try:
 except Exception:
     pass
 
+def keep_history(keep=10):
+    """Every battery run overwrites fifi_log.txt / the trace: keep the last `keep` runs as run_<n>_*.
+    (9 Dec: a rare failure - the return run climbed the keyboard once in 5 - left no log to read.)"""
+    import os
+    files = os.listdir()
+    n = 0
+    for name in files:
+        if name.startswith("run_") and "_" in name[4:]:
+            try:
+                n = max(n, int(name[4:name.index("_", 4)]))
+            except ValueError:
+                pass
+    for src in ("fifi_log.txt", "trace_run.csv", "trace_back.csv"):
+        if src in files:
+            try:
+                os.rename(src, "run_%d_%s" % (n + 1, src))
+            except OSError:
+                pass
+    for name in os.listdir():                 # drop the oldest
+        if name.startswith("run_"):
+            try:
+                if int(name[4:name.index("_", 4)]) <= n + 1 - keep:
+                    os.remove(name)
+            except (ValueError, OSError):
+                pass
+
+
 if vbus.value():
     print("USB connected: bench mode, not driving")
 else:
+    try:
+        keep_history()
+    except Exception:
+        pass
     time.sleep_ms(1500)                       # hands off
     import test_7_keyboard_run                # the run itself (logs + trace, safety stops, motors off at the end)
