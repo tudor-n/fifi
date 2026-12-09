@@ -37,7 +37,7 @@ EXIT_C = 88                  # leave the mat / come back on this line: 29 mm sid
 RETURN_C = 88
 BACKUP_X = 1335              # back up here after the U-turn: ~154 mm run-up to the mat (was 121)
 # back (x decreasing)
-CLIMB_END_BACK = 1065       # 10 mm earlier: the 88 -> 65 step-over needs the room
+CLIMB_END_BACK = 1075       # nose at ~1016: 6 cm clear of the keyboard's right end (95.4 cm, owner 9 Dec)
 END_BACK = 306
 
 
@@ -97,7 +97,8 @@ class Trace:
     def read(self):
         a, g = self.read0()
         i = self.i
-        if i < self.n:
+        self.k = getattr(self, "k", 0) + 1
+        if i < self.n and self.k % 2 == 0:   # every 2nd read (~50 Hz): the full route is ~40 s
             self.t[i] = time.ticks_diff(time.ticks_ms(), self.t0)
             self.c[2 * i] = self.f.encL.pos
             self.c[2 * i + 1] = self.f.encR.pos
