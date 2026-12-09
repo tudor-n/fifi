@@ -70,9 +70,10 @@ FEEL_V = 40                 # mm/s creep
 CREEP_TO_X = MAT_L + 39     # rear caster (41 behind) just down off the mat's end - owner 10 Dec: she paused
                             # there (caster stall, counted ~288) = the right spot; 262 was a 2nd, extra creep
                             # (+36 was 'a couple mm' too far, owner 10 Dec -> +39)
-BURST_AIM_X = 228           # profile end; she overshoots ~25 mm under braking (27 on 10 Dec) and is NOT driven
-                            # back -> stops ~203: front caster (41 ahead) off the mat, rear (59 behind) clear
-                            # of the guide's arm ends (132)
+BURST_AIM_X = 209           # profile end; braking right at the end (no settling) she overshoots only ~6 mm
+                            # (10 Dec: asked 56, went 62 -> x 223, front caster still on the mat; the 27 mm
+                            # overshoot was the settle-and-correct) -> stops ~203: front caster (41 ahead) off
+                            # the mat, rear (59 behind) clear of the guide's arm ends (132)
 BURST_V, BURST_A = 300, 1500   # ~190 mm/s as the wheels and then the front caster go over (70 stalled)
 # 9 Dec run 2: the U-turn on the bare desk (x 200) put a wheel on the mat's edge -> STUCK stop. The gap
 # between the guide (132) and the mat (~255) is ~123 mm, a pivot needs ~117: no room. Now both 90s are
@@ -238,7 +239,7 @@ def dock(x):
     tr.mark("HOME burst off the mat")
     mL, mR = f.drive(-(x - BURST_AIM_X), BURST_V, BURST_A, settle=100000)   # brake at the end, no creeping back
     x += (mL + mR) / 2
-    f.log("off the mat: counted x %.0f (profile end %d, ~203 expected after the overshoot)" % (x, BURST_AIM_X))
+    f.log("off the mat: counted x %.0f (profile end %d, ~203 expected)" % (x, BURST_AIM_X))
     f.pause(600)
     err = f.target - f.imu.heading
     if abs(err) > 1.5:
