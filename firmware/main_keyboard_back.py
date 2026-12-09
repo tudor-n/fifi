@@ -18,8 +18,8 @@ try:
 except Exception:
     pass
 
-def keep_history(keep=10):
-    """Every battery run overwrites fifi_log.txt / the trace: keep the last `keep` runs as run_<n>_*.
+def keep_history(keep=5):
+    """Every battery run overwrites fifi_log.txt / the trace: keep the last `keep` runs as run_<n>_* (traces are ~50 kB each - flash is small).
     (9 Dec: a rare failure - the return run climbed the keyboard once in 5 - left no log to read.)"""
     import os
     files = os.listdir()
