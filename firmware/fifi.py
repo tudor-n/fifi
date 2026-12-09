@@ -60,7 +60,7 @@ TILT_TAU = 0.15
 # the edge -> steady 7.4 deg, up to 10.5; the change was all on the IMU's y axis = her left/right; the
 # 0.42 g tilt check (~24 deg) never fired). Nose-up/down (mat step, braking) is on x and is not counted.
 ROLL_AXIS = 1                             # IMU axis that is her left/right (y)
-MAX_ROLL_G = 0.07                         # ~4 deg of roll
+MAX_ROLL_G = 0.075                        # ~4.3 deg (climb peak 3.5; 9 Dec run 6 hung at 5.2 deg - 5.5 missed it)
 ROLL_HOLD = 0.06                          # s; + the 0.15 s filter -> stop ~0.2 s after a wheel drops
 # STUCK AT A STEP (9 Dec keyboard run: front caster up on the mat, wheels below the step, wheels spun for
 # 0.8 m while she sat there nose-up ~3.4 deg; nothing noticed). Nose-up/down shows on the IMU's x axis.
