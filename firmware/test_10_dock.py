@@ -35,6 +35,7 @@ CORNER_CLEAR = 30
 SLIDE_V = 100
 # out
 CLIMB_END_OUT = 340
+CLIMB_AIM = 1.5              # deg to her left on the out climb (+ = left): ~5 mm further from the drop
 WALL_L, WALL_R = 514, 934    # keyboard wall
 TURN_X = 1302
 OFF_V = 320                  # mm/s leaving the mat (150 got stuck at its end)
@@ -184,7 +185,13 @@ try:
     x = X0
     # ---------------- OUT ----------------
     tr.mark("OUT climb")
+    # owner 9 Dec: pushed tight into the corner guide she always fails the same way - stuck on the mat
+    # edge, too close to the drop. Logs agree: the climb drifts her 4-10 mm towards the edge (centre 94 ->
+    # 84-90 at the step-over; the two failures were the 84s). Aim the climb CLIMB_AIM deg to her left
+    # (away from the edge, ~+5 mm by x 340), then hand the old heading back to the step-over turn.
+    f.target += CLIMB_AIM
     mL, mR = f.drive(CLIMB_END_OUT - x, DASH_V, DASH_A)
+    f.target -= CLIMB_AIM
     x += (mL + mR) / 2
     f.pause(400)
     tr.mark("OUT step-over")
