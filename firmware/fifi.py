@@ -635,11 +635,13 @@ class Fifi:
         return vtop, t_run, bd
 
     # ---- moves ----
-    def drive(self, mm, speed=150, acc=300, until=None):
+    def drive(self, mm, speed=150, acc=300, until=None, settle=SETTLE_COUNTS):
         """Straight line, + = forward. Holds the absolute heading target (not just where it is now).
-        until: optional no-argument function, checked every control step; True -> brake and stop early."""
+        until: optional no-argument function, checked every control step; True -> brake and stop early.
+        settle: counts the wheels must be within before braking; huge = brake as soon as the profile ends
+        (no creeping back to the exact spot - e.g. after a burst, where she overshoots under braking)."""
         h0 = self.imu.heading
-        mL, mR, emax = self._follow(Trap(mm, speed, acc), "drive", self.target, until=until)
+        mL, mR, emax = self._follow(Trap(mm, speed, acc), "drive", self.target, until=until, settle=settle)
         self.log("drive %+d mm: wheels L %+.0f R %+.0f mm, heading change %+.1f deg, max err %d counts"
                  % (mm, mL, mR, self.imu.heading - h0, emax))
         return mL, mR
