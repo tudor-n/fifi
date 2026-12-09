@@ -29,7 +29,7 @@ MAT = 250            # mat edge
 WALL0, WALL1 = 514, 934
 END = 1080
 DASH_V, DASH_A = 420, 700   # 700: less wheel slip while accelerating (run 14 yawed 4 deg before the mat)
-LEAN = 2.5           # deg into the wall (+ = her left); 1.5 only reached the wall near its end (run 5)
+LEAN = 0.0           # deg into the wall. 2.5 made her climb the low wall at the switch-on overshoot (runs 20-22); clean runs 17-19 never touched it
 # 9 Dec: the mat's front-left corner is ROUNDED - on a line near the front edge her left wheel climbed
 # first (uneven jump, twist, lean). So she climbs further back and then moves over on a diagonal.
 PLACE_SIDE = 35      # mm: her front-edge side from the desk's front edge at the start (owner: >= 30)
