@@ -62,6 +62,7 @@ TILT_TAU = 0.15
 ROLL_AXIS = 1                             # IMU axis that is her left/right (y)
 MAX_ROLL_G = 0.075                        # ~4.3 deg (climb peak 3.5; 9 Dec run 6 hung at 5.2 deg - 5.5 missed it)
 ROLL_HOLD = 0.06                          # s; + the 0.15 s filter -> stop ~0.2 s after a wheel drops
+SPIKE_G = 0.2                             # per-reading clamp for the roll/pitch filters (one-off jolts)
 # STUCK AT A STEP (9 Dec keyboard run: front caster up on the mat, wheels below the step, wheels spun for
 # 0.8 m while she sat there nose-up ~3.4 deg; nothing noticed). Nose-up/down shows on the IMU's x axis.
 # Only checked while the profile moves at constant speed (accelerating/braking also shows on x); a normal
@@ -246,6 +247,7 @@ class Imu:
         self.bias = [x / n for x in gsum]
         self.a0 = [x / n for x in asum]
         self.af = list(self.a0)
+        self.roll = self.pitch = 0.0
         norm = sum(x * x for x in self.a0) ** 0.5
         self.up = [x / norm for x in self.a0]
         self.t = time.ticks_ms()
@@ -263,8 +265,14 @@ class Imu:
         for i in range(3):
             self.af[i] += k * (a[i] - self.af[i])
         tilt = sum((self.af[i] - self.a0[i]) ** 2 for i in range(3)) ** 0.5
-        self.roll = self.af[ROLL_AXIS] - self.a0[ROLL_AXIS]
-        self.pitch = self.af[PITCH_AXIS] - self.a0[PITCH_AXIS]
+        # roll / pitch: same filter, but each reading's change is clamped to +/-SPIKE_G first, so a single
+        # bump can't fake a lean (9 Dec homing: one 20 ms 1.37 g sideways jolt off the mat's end -> filtered
+        # "15 deg" -> false ROLL stop; the real lean never passed 1.5 deg). A real hang (5-7 deg = 0.09-0.13 g,
+        # sustained) is below the clamp and passes at full speed.
+        dr = max(-SPIKE_G, min(SPIKE_G, a[ROLL_AXIS] - self.a0[ROLL_AXIS]))
+        dp = max(-SPIKE_G, min(SPIKE_G, a[PITCH_AXIS] - self.a0[PITCH_AXIS]))
+        self.roll += k * (dr - self.roll)
+        self.pitch += k * (dp - self.pitch)
         return rate, tilt
 
 
@@ -371,7 +379,31 @@ class Fifi:
         self.led.value(1)
 
     # ---- the control loop ----
-    def _follow(self, prof, kind, head_target=None, settle=SETTLE_COUNTS):
+    # 9 Dec: a SafetyStop (or any error) raised inside the control loop left the PWM at its last duty -
+    # the motors kept driving through the 3 s of LED blinks until the test's final off(). Homing run:
+    # ROLL stop off the mat's end at 320 mm/s, she drove on and nearly left the desk. Every motor loop
+    # now goes through these wrappers: any exception -> brake, motors off, then re-raise.
+    def _halt(self):
+        try:
+            self.brake(200)
+        except BaseException:
+            self.stop()
+
+    def _follow(self, *a, **k):
+        try:
+            return self._follow_loop(*a, **k)
+        except BaseException:
+            self._halt()
+            raise
+
+    def sprint(self, *a, **k):
+        try:
+            return self._sprint_loop(*a, **k)
+        except BaseException:
+            self._halt()
+            raise
+
+    def _follow_loop(self, prof, kind, head_target=None, settle=SETTLE_COUNTS):
         """prof.at(t) -> (s, v): kind 'drive' (both wheels s) or 'turn' (left -s, right +s).
         Returns (moved_L_mm, moved_R_mm, max position error in counts)."""
         L0, R0 = self.encL.pos, self.encR.pos
@@ -530,7 +562,7 @@ class Fifi:
             time.sleep_ms(10)
         self.stop()
 
-    def sprint(self, mm, duty=MAX_DUTY):
+    def _sprint_loop(self, mm, duty=MAX_DUTY):
         """Full-power straight run: both wheels at `duty` (soft start), steering only by easing off the
         faster side (gyro heading hold on self.target). Brakes when speed^2/(2*SPRINT_DEC) says it will
         stop at mm, then a slow drive() closes the gap. Returns (top speed mm/s, time s, brake mm)."""
