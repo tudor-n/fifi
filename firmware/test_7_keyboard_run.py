@@ -24,7 +24,7 @@ try:
 except NameError:
     MODE = "run"
 
-X0 = 120             # mm from the desk's left end: her centre at the start
+X0 = 73              # mm from the desk's left end: her centre at the start (guide flush with the desk's left end -> back-stop face at 14 mm, + 59)
 MAT = 250            # mat edge
 WALL0, WALL1 = 514, 934
 END = 1080
