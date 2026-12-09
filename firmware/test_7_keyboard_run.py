@@ -76,13 +76,25 @@ class Trace:
         self.f = f
         self.n = n
         self.i = 0
-        # bytearray initialiser = raw memory in MicroPython (bytes would be iterated element by element)
-        self.t = array("i", bytearray(4 * n))
-        gc.collect()
-        self.c = array("i", bytearray(8 * n))
-        gc.collect()
-        self.s = array("h", bytearray(12 * n))
-        gc.collect()
+        # bytearray initialiser = raw memory in MicroPython (bytes would be iterated element by element).
+        # On a battery boot (main.py imports this file) the heap is fragmented: 9 Dec a 36 kB block
+        # failed -> try smaller buffers until they fit (fewer samples = the trace ends earlier, run goes on).
+        while True:
+            try:
+                gc.collect()
+                self.t = array("i", bytearray(4 * n))
+                gc.collect()
+                self.c = array("i", bytearray(8 * n))
+                gc.collect()
+                self.s = array("h", bytearray(12 * n))
+                gc.collect()
+                break
+            except MemoryError:
+                self.t = self.c = self.s = None
+                if n <= 200:
+                    raise
+                n = n * 2 // 3
+        self.n = n
         self.marks = []
         self.t0 = time.ticks_ms()
         self.read0 = f.imu.read
@@ -127,7 +139,7 @@ class Trace:
 
 def buffer_size():
     gc.collect()
-    return max(500, min(3000, (gc.mem_free() - 40000) // 36))
+    return max(500, min(2000, (gc.mem_free() - 40000) // 36))
 
 
 fifi.HEAD_K = 1.5    # 9 Dec run 14: 0.5 let a 4-7 deg heading error persist for 20 cm (= 1.9 mm of wheel
@@ -204,8 +216,12 @@ try:
               % (x, f.imu.heading, f.target, f.imu.errors, f.encL.glitch, f.encR.glitch))
 except fifi.SafetyStop as e:
     f.log("SAFETY STOP: %s" % e)
+    for _ in range(3):                         # 3 slow blinks = stopped by a safety check
+        f.led.value(1); time.sleep_ms(600); f.led.value(0); time.sleep_ms(400)
 except Exception as e:
     f.log("ERROR: %r" % e)
+    for _ in range(6):                         # 6 fast blinks = program error
+        f.led.value(1); time.sleep_ms(150); f.led.value(0); time.sleep_ms(150)
 finally:
     f.off()
     f.log("=== motors off ===")
