@@ -29,17 +29,20 @@ MAT = 250            # mat edge
 WALL0, WALL1 = 514, 934
 END = 1080
 DASH_V, DASH_A = 420, 1000
-LEAN = 2.0           # deg into the wall (+ = her left); 1.5 only reached the wall near its end (run 5)
+LEAN = 2.5           # deg into the wall (+ = her left); 1.5 only reached the wall near its end (run 5)
 # 9 Dec: the mat's front-left corner is ROUNDED - on a line near the front edge her left wheel climbed
 # first (uneven jump, twist, lean). So she climbs further back and then moves over on a diagonal.
 PLACE_SIDE = 35      # mm: her front-edge side from the desk's front edge at the start (owner: >= 30)
 CLIMB_C = PLACE_SIDE + 59                  # her centre line while climbing (94)
 WALL_FACE = 129      # mm from the front edge
 RIGHT_BIAS = 0       # mm: runs 5-7 all landed further right (toward the drop) than planned: 5-8, >12, >12
-APPROACH_C = WALL_FACE - 58.5 - 1 + RIGHT_BIAS   # aim 75.5 -> expect ~69.5 (touching = 70.5)
+# Lane: wheel touching the wall line = 70.5 (any further left hits the keyboard's slanted corner, runs 8-10);
+# right wheel going over the drop ~ 55 (runs 6, 7, 12). Aim the MIDDLE; the lean after the corner takes her
+# the last ~7 mm onto the wall.
+APPROACH_C = 63.0 + RIGHT_BIAS
 CLIMB_END = 360      # stop on the mat here (her front at 459, before the keyboard at 514); the
                      # shorter diagonal then ends at ~500, just before the wall
-DIAG = 10            # deg
+DIAG = 15            # deg (steeper: the longer step-over still ends before the wall)
 CORNER_CLEAR = 30    # mm past the wall start before leaning in
 DIAG_MM = (CLIMB_C - APPROACH_C) / math.sin(math.radians(DIAG))   # ~141 mm, ends at ~499
 DIAG_COS = math.cos(math.radians(DIAG))
