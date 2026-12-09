@@ -88,9 +88,10 @@ BURST_V, BURST_A = 300, 1500   # ~190 mm/s as the wheels and then the front cast
 # done on the mat at HOME_TURN_X (face the back, sidestep to the guide line, face the right end) and she
 # REVERSES off the mat and into the guide.
 DOCK_PUSH = 6               # (unused since 10 Dec: crawl + contact stop instead)
-CRAWL_V = 30                # mm/s for the last ~20 mm into the stop (~22 counts/s: a count every ~45 ms)
+CRAWL_V, CRAWL_A = 50, 300  # mm/s, mm/s^2 for the last ~20 mm into the stop (a count every ~27 ms)
+                            # (30 / 100 didn't break her free from standstill within 0.4 s, 10 Dec)
 CONTACT_STEPS = 25          # control steps (~10 ms) with no count on a wheel = it's against the stop
-START_STEPS = 40            # ~0.4 s from standstill and a wheel still hasn't turned 2 counts = already touching
+START_STEPS = 60            # ~0.6 s (profile ~25 mm ahead) and a wheel still hasn't turned 2 counts = touching
                             # (from rest the first count comes at ~0.17 s; the false 'contact' was at 0.25 s)
 
 
@@ -290,7 +291,7 @@ def dock(x):
             hit[0] = "contact (%s wheel stalled)" % ("left" if ws[2] >= CONTACT_STEPS else "right")
             return True
         return False
-    mL, mR = f.drive(-(x - X0 + 15), CRAWL_V, 100, until=touching, settle=100000)
+    mL, mR = f.drive(-(x - X0 + 15), CRAWL_V, CRAWL_A, until=touching, settle=100000)
     x += (mL + mR) / 2
     f.log("crawl: L %+.0f R %+.0f mm, stopped by %s" % (mL, mR, hit[0] or "distance (no contact felt)"))
     f.pause(300)
