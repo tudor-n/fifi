@@ -39,10 +39,10 @@ RIGHT_BIAS = 0       # mm: runs 5-7 all landed further right (toward the drop) t
 # Lane: wheel touching the wall line = 70.5 (any further left hits the keyboard's slanted corner, runs 8-10);
 # right wheel going over the drop ~ 55 (runs 6, 7, 12). Aim the MIDDLE; the lean after the corner takes her
 # the last ~7 mm onto the wall.
-APPROACH_C = 63.0 + RIGHT_BIAS
+APPROACH_C = 69.0 + RIGHT_BIAS   # run 15: aiming 63 put her right wheel on the edge (owner: 'too far right')
 CLIMB_END = 360      # stop on the mat here (her front at 459, before the keyboard at 514); the
                      # shorter diagonal then ends at ~500, just before the wall
-DIAG = 15            # deg (steeper: the longer step-over still ends before the wall)
+DIAG = 10            # deg (15 overshot to 22.8 on the soft mat)
 CORNER_CLEAR = 30    # mm past the wall start before leaning in
 DIAG_MM = (CLIMB_C - APPROACH_C) / math.sin(math.radians(DIAG))   # ~141 mm, ends at ~499
 DIAG_COS = math.cos(math.radians(DIAG))
@@ -170,18 +170,18 @@ try:
               % (tr.y, here, need, d, room))
         d = max(0.0, min(d, room))
         if d > 8:
-            f.turn(-DIAG, 60, 200)             # her right = towards the front edge
+            f.turn(-DIAG, 40, 150)             # her right = towards the front edge; slow: the mat makes turns overshoot
             f.pause(300)
             mL, mR = f.drive(d, 150, 300)
             x += (mL + mR) / 2 * DIAG_COS
             f.pause(300)
         else:
-            f.turn(-DIAG, 60, 200)             # keep the same turn pair so the next turn returns to 0
+            f.turn(-DIAG, 40, 150)             # keep the same turn pair so the next turn returns to 0
             f.pause(300)
         f.log("sideways after the diagonal: centre ~%.1f mm from the edge (aim %.1f)" % (CLIMB_C + tr.y, APPROACH_C))
         # 9 Dec runs 8-10: leaning in BEFORE the wall drove her into the keyboard's slanted left corner
         # (shape \ / at its ends, before the wall starts). So: dead straight past the corner, lean after.
-        f.turn(DIAG, 60, 200)                  # back to the edge direction, no lean yet
+        f.turn(DIAG, 40, 150)                  # back to the edge direction, no lean yet
         f.pause(300)
         tr.mark("C straight past the keyboard corner")
         mL, mR = f.drive(WALL0 + CORNER_CLEAR - x, 100, 300)
