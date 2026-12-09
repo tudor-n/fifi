@@ -1,0 +1,304 @@
+# fifi test 10 (9 Dec): the FULL keyboard route + HOMING back into the start corner (dock mock-up).
+# Same as test 9 up to the end of the wall on the way back, then:
+#   - on the mat, past the keyboard's left slant (~494): at x 425 turn 90 right, sidestep onto the 94 mm
+#     line (the guide's line, clear of the mat's rounded corner), turn 90 left
+#   - west at speed off the mat's straight part to x 200 (bare desk)
+#   - U-turn (180) on the bare desk -> facing the right end, as at the start
+#   - reverse slowly into the corner guide until the back stop holds her (x 73)
+# Was: fifi test 9 (9 Dec): the FULL keyboard route - out (left -> right), turn 180, back (right -> left), no
+# guide placement in between. Joins test_7 (out) and test_8 (back), both proven on their own.
+#   battery:  mpremote fs cp firmware/test_10_dock.py :test_10_dock.py
+#             mpremote fs cp firmware/main_dock.py :main.py
+# START: the FL corner guide on the FRONT-LEFT corner as for test 7 (facing the right end).
+# x = mm from the desk's LEFT end. Her sideways position is tracked over the whole route:
+#   centre from the front edge = 94 + tr.y   (tr.y + = towards the back of the desk, in desk terms)
+#   OUT : climb to 340, diagonal to the 65 mm lane, straight past the corner, wall 514 -> 934 at 100 mm/s,
+#         then on OFF the mat (it ends at ~1140) to x 1302 - bare desk, where turns are accurate
+#   TURN: 180 deg in place at x 1302 (wheels stay > 40 mm from the right end)
+#   BACK: test 8's run from there: climb the mat's right end (her climb line = wherever the out-run left
+#         her, ~65 mm), stop at x 1055, diagonal onto the 65 mm lane, past the corner, wall 934 -> 514,
+#         end at x 306 on the mat.
+import fifi
+import time
+import gc
+import math
+from array import array
+
+MODE = "run"
+X0 = 73
+START_C = 94                 # her centre line at the start (35 mm guide + 59)
+LANE = 65.0
+DASH_V, DASH_A = 420, 700
+DIAG_OUT = 10                # proven on the out-run
+DIAG_BACK = 12               # 88 -> 65 mm in the room before the keyboard
+CORNER_CLEAR = 30
+SLIDE_V = 100
+# out
+CLIMB_END_OUT = 340
+WALL_L, WALL_R = 514, 934    # keyboard wall
+TURN_X = 1302
+OFF_V = 320                  # mm/s leaving the mat (150 got stuck at its end)
+EXIT_DIAG_X = 995            # start the exit-line diagonal here (past the keyboard's right slanted corner)
+EXIT_DIAG = 15
+EXIT_C = 88                  # leave the mat / come back on this line: 29 mm side margin (straight part)
+RETURN_C = 88
+BACKUP_X = 1335              # back up here after the U-turn: ~154 mm run-up to the mat (was 121)
+# back (x decreasing)
+CLIMB_END_BACK = 1075       # nose at ~1016: 6 cm clear of the keyboard's right end (95.4 cm, owner 9 Dec)
+END_BACK = 306
+HOME_TURN_X = 425           # sidestep point: the 90 deg pivots stay > 15 mm clear of the keyboard's left slant (~494)
+HOME_UTURN_X = 200          # U-turn on the bare desk between the guide (arms to x 132) and the mat (~255)
+DOCK_PUSH = 6               # mm past the back stop: pressed flat against it
+
+
+class Dash:
+    """Accelerate to v, hold v to the end: no slowing before the mat. The reference then simply stops at
+    dist and the position loop brakes her onto it (~2 cm overshoot, pulled back)."""
+    def __init__(self, dist, v, acc):
+        self.ta = v / acc
+        self.sa = 0.5 * acc * self.ta * self.ta
+        self.v, self.a, self.d = v, acc, dist
+        self.T = self.ta + (dist - self.sa) / v
+
+    def at(self, t):
+        if t <= 0:
+            return 0.0, 0.0
+        if t < self.ta:
+            return 0.5 * self.a * t * t, self.a * t
+        if t < self.T:
+            return self.sa + self.v * (t - self.ta), self.v
+        return self.d, 0.0
+
+
+class Trace:
+    """Wraps imu.read: every sample -> t ms, accel (g*4096), gyro (deg/s*50), wheel counts."""
+    def __init__(self, f, n):
+        self.f = f
+        self.n = n
+        self.i = 0
+        # bytearray initialiser = raw memory in MicroPython (bytes would be iterated element by element).
+        # On a battery boot (main.py imports this file) the heap is fragmented: 9 Dec a 36 kB block
+        # failed -> try smaller buffers until they fit (fewer samples = the trace ends earlier, run goes on).
+        while True:
+            try:
+                gc.collect()
+                self.t = array("i", bytearray(4 * n))
+                gc.collect()
+                self.c = array("i", bytearray(8 * n))
+                gc.collect()
+                self.s = array("h", bytearray(12 * n))
+                gc.collect()
+                break
+            except MemoryError:
+                self.t = self.c = self.s = None
+                if n <= 200:
+                    raise
+                n = n * 2 // 3
+        self.n = n
+        self.marks = []
+        self.t0 = time.ticks_ms()
+        self.read0 = f.imu.read
+        f.imu.read = self.read
+        # sideways tracking: + = towards the keyboard, from heading (0 = along the desk edge, set by the
+        # start guide) x distance driven. Turns in place add ~0 (the wheels cancel).
+        self.y = 0.0
+        self.lc = (f.encL.pos, f.encR.pos)
+
+    def read(self):
+        a, g = self.read0()
+        i = self.i
+        self.k = getattr(self, "k", 0) + 1
+        if i < self.n and self.k % 2 == 0:   # every 2nd read (~50 Hz): the full route is ~40 s
+            self.t[i] = time.ticks_diff(time.ticks_ms(), self.t0)
+            self.c[2 * i] = self.f.encL.pos
+            self.c[2 * i + 1] = self.f.encR.pos
+            for k in range(3):
+                self.s[6 * i + k] = max(-32768, min(32767, int(a[k] * 4096)))
+                self.s[6 * i + 3 + k] = max(-32768, min(32767, int(g[k] * 50)))
+            self.i = i + 1
+        cL, cR = self.f.encL.pos, self.f.encR.pos
+        ds = ((cL - self.lc[0]) + (cR - self.lc[1])) * 0.5 * fifi.MM_PER_COUNT
+        self.lc = (cL, cR)
+        self.y += ds * math.sin(math.radians(self.f.imu.heading))
+        return a, g
+
+    def mark(self, label):
+        self.marks.append((self.i, label))
+        self.f.log("@%d %s" % (self.i, label))
+
+    def save(self, name):
+        with open(name, "w") as fo:
+            fo.write("# marks: %s\n" % ";".join("%d=%s" % m for m in self.marks))
+            fo.write("t_ms,ax,ay,az,gx,gy,gz,encL,encR\n")
+            for i in range(self.i):
+                s = self.s
+                fo.write("%d,%d,%d,%d,%d,%d,%d,%d,%d\n" % (
+                    self.t[i], s[6 * i], s[6 * i + 1], s[6 * i + 2], s[6 * i + 3], s[6 * i + 4], s[6 * i + 5],
+                    self.c[2 * i], self.c[2 * i + 1]))
+        print("saved %d samples to %s" % (self.i, name))
+
+
+def buffer_size():
+    gc.collect()
+    return max(500, min(2000, (gc.mem_free() - 40000) // 36))
+
+
+fifi.HEAD_K = 1.5
+
+
+def centre():
+    return START_C + tr.y
+
+
+def step_over(going_right, x, wall_x, ang):
+    """Diagonal onto the lane, length from the tracked position. going_right: the front edge is on her
+    right (out-run); otherwise on her left (back-run). Returns the new x."""
+    here = centre()
+    need = here - LANE                     # > 0: move towards the front edge
+    cos_a = math.cos(math.radians(ang))
+    room = (abs(wall_x - x) - 5) / cos_a
+    d = min(abs(need) / math.sin(math.radians(ang)), room)
+    f.log("sideways: centre ~%.1f mm from the edge, needs %+.1f -> diagonal %.0f mm (room %.0f)"
+          % (here, need, d, room))
+    if d > 8:
+        toward_edge = -1 if going_right else 1        # out: front edge = her right (-); back: her left (+)
+        side = toward_edge if need > 0 else -toward_edge
+        f.turn(side * ang, 40, 150, tries=0)
+        f.pause(300)
+        mL, mR = f.drive(d, 150, 300)
+        dx = (mL + mR) / 2 * cos_a
+        x = x + dx if going_right else x - dx
+        f.pause(300)
+        f.turn(-side * ang, 40, 150, tries=0)
+        f.pause(300)
+    f.log("sideways after the diagonal: centre ~%.1f mm (aim %.1f)" % (centre(), LANE))
+    return x
+
+
+f = fifi.Fifi()
+tr = None
+try:
+    f.start(cal_s=2.0)
+    tr = Trace(f, buffer_size())
+    f.log("KEYBOARD ROUND: out to x %d, turn 180, back to x %d, lane %.0f mm" % (TURN_X, END_BACK, LANE))
+    x = X0
+    # ---------------- OUT ----------------
+    tr.mark("OUT climb")
+    mL, mR = f.drive(CLIMB_END_OUT - x, DASH_V, DASH_A)
+    x += (mL + mR) / 2
+    f.pause(400)
+    tr.mark("OUT step-over")
+    x = step_over(True, x, WALL_L, DIAG_OUT)
+    tr.mark("OUT past the corner + wall")
+    mL, mR = f.drive(WALL_L + CORNER_CLEAR - x, 100, 300)
+    x += (mL + mR) / 2
+    mL, mR = f.drive(WALL_R - x, SLIDE_V, 300)
+    x += (mL + mR) / 2
+    f.pause(300)
+    # 9 Dec round runs 6-8: leaving the mat on the 65 mm lane, her right (drop-side) wheel came off the
+    # mat's ROUNDED right corner first -> yaw towards the drop (-4 to -5 deg), once hanging (run 7). So past
+    # the keyboard's right slanted corner, step back onto the straight-part line before leaving the mat.
+    tr.mark("OUT to the exit line")
+    mL, mR = f.drive(EXIT_DIAG_X - x, 100, 300)
+    x += (mL + mR) / 2
+    f.pause(300)
+    need = EXIT_C - centre()               # > 0: away from the front edge = her LEFT (+) going out
+    d = abs(need) / math.sin(math.radians(EXIT_DIAG))
+    f.log("exit line: centre ~%.1f -> %.1f mm, diagonal %.0f mm" % (centre(), EXIT_C, d))
+    if d > 8:
+        side = 1 if need > 0 else -1
+        f.turn(side * EXIT_DIAG, 40, 150, tries=0)
+        f.pause(300)
+        mL, mR = f.drive(d, 150, 300)
+        x += (mL + mR) / 2 * math.cos(math.radians(EXIT_DIAG))
+        f.pause(300)
+        f.turn(-side * EXIT_DIAG, 40, 150, tries=0)
+        f.pause(300)
+    tr.mark("OUT off the mat to the turn point")
+    # 9 Dec round runs 2 + 4: at 150 mm/s she got stuck getting OFF the mat's right end (nose-up 3-4 deg
+    # for 0.6 s -> stuck stop; the mat's end edge probably curls up a little). Momentum, as for the climb.
+    mL, mR = f.drive(TURN_X - x, OFF_V, DASH_A)
+    x += (mL + mR) / 2
+    f.pause(400)
+    f.log("OUT done at x %.0f, centre ~%.1f mm" % (x, centre()))
+    # ---------------- TURN ----------------
+    # 9 Dec round runs 6 + 8: after a plain 180 she started back ~63 mm from the edge, too close for the
+    # mat's rounded right corner - the climb went uneven (-6 to -12 deg) and she stuck. So the U-turn is two
+    # 90s on the bare desk with a measured sidestep between them: she starts back on the RETURN_C line.
+    tr.mark("TURN 90 + sidestep + 90")
+    f.turn(90, 90, 180)                    # facing the back of the desk
+    f.pause(400)
+    step = RETURN_C - centre()             # + = further from the front edge = forward now
+    f.log("U-turn sidestep: centre ~%.1f -> %.1f mm: drive %+.0f mm" % (centre(), RETURN_C, step))
+    if abs(step) > 3:
+        f.drive(step, 120, 300)
+        f.pause(400)
+    f.turn(90, 90, 180)                    # facing the left end
+    f.pause(500)
+    f.log("after the U-turn: centre ~%.1f mm" % centre())
+    # 9 Dec: the run-up from the turn point (121 mm to the mat) wasn't enough to clear the climb - back up
+    # towards the right end first. At x 1335 her rear caster is ~20 mm from the end (wheels ~60 mm).
+    tr.mark("BACK up for a run-up")
+    mL, mR = f.drive(-(BACKUP_X - x), 80, 200)
+    x -= (mL + mR) / 2
+    f.pause(400)
+    # ---------------- BACK ----------------
+    tr.mark("BACK climb")
+    mL, mR = f.drive(x - CLIMB_END_BACK, DASH_V, DASH_A)
+    x -= (mL + mR) / 2
+    f.pause(400)
+    tr.mark("BACK step-over")
+    x = step_over(False, x, WALL_R, DIAG_BACK)
+    tr.mark("BACK past the corner + wall")
+    mL, mR = f.drive(max(10, x - (WALL_R - CORNER_CLEAR)), 100, 300)
+    x -= (mL + mR) / 2
+    mL, mR = f.drive(x - WALL_L, SLIDE_V, 300)
+    x -= (mL + mR) / 2
+    f.pause(300)
+    # ---------------- HOME ----------------
+    tr.mark("HOME to the sidestep point")
+    mL, mR = f.drive(x - HOME_TURN_X, 100, 300)
+    x -= (mL + mR) / 2
+    f.pause(300)
+    tr.mark("HOME sidestep to the guide line")
+    f.turn(-90, 60, 180, tries=2)          # facing the back of the desk
+    f.pause(400)
+    step = START_C - centre()              # + = away from the front edge = forward now
+    f.log("home sidestep: centre ~%.1f -> %.1f mm: drive %+.0f mm" % (centre(), START_C, step))
+    if abs(step) > 3:
+        f.drive(step, 100, 300)
+        f.pause(400)
+    f.turn(90, 60, 180, tries=2)           # facing the left end again
+    f.pause(400)
+    tr.mark("HOME off the mat")
+    mL, mR = f.drive(x - HOME_UTURN_X, OFF_V, DASH_A)
+    x -= (mL + mR) / 2
+    f.pause(400)
+    tr.mark("HOME U-turn")
+    f.turn(180, 90, 180)                   # bare desk -> facing the right end, as at the start
+    f.pause(500)
+    f.log("before docking: x %.0f, centre ~%.1f mm (guide line %d)" % (x, centre(), START_C))
+    tr.mark("HOME reverse into the guide")
+    # 6 mm past the stop face: the end nudge then presses her flat against the back stop (squares her)
+    mL, mR = f.drive(-(x - X0 + DOCK_PUSH), 70, 200)
+    x += (mL + mR) / 2
+    f.pause(300)
+    f.log("DOCKED? counted x %.0f (stop at %d), centre ~%.1f mm, heading %+.1f vs target %+.1f"
+          % (x, X0, centre(), f.imu.heading, f.target))
+    tr.mark("done")
+    f.log("DONE at x %.0f (counted), centre ~%.1f mm, heading %+.1f vs target %+.1f, I2C errors %d"
+          % (x, centre(), f.imu.heading, f.target, f.imu.errors))
+except fifi.SafetyStop as e:
+    f.log("SAFETY STOP: %s" % e)
+    for _ in range(3):
+        f.led.value(1); time.sleep_ms(600); f.led.value(0); time.sleep_ms(400)
+except Exception as e:
+    f.log("ERROR: %r" % e)
+    for _ in range(6):
+        f.led.value(1); time.sleep_ms(150); f.led.value(0); time.sleep_ms(150)
+finally:
+    f.off()
+    f.log("=== motors off ===")
+    f.save_log()
+    if tr is not None:
+        tr.save("trace_run.csv")
