@@ -44,8 +44,8 @@ CLIMB_END = 345      # stop on the mat here (her front at 459, before the keyboa
                      # shorter diagonal then ends at ~500, just before the wall
 DIAG = 10            # deg (15 overshot to 22.8 on the soft mat)
 CORNER_CLEAR = 30    # mm past the wall start before leaning in
-SLIDE_V = 160        # mm/s along the wall (runs 17-19 clean at 100)
-END_V = 200          # mm/s after the wall (was 150)
+SLIDE_V = 100        # mm/s along the wall (runs 17-19 clean at 100; 160 rode up the wall, run 20)
+END_V = 150          # mm/s after the wall
 DIAG_MM = (CLIMB_C - APPROACH_C) / math.sin(math.radians(DIAG))   # ~141 mm, ends at ~499
 DIAG_COS = math.cos(math.radians(DIAG))
 assert CLIMB_END + DIAG_MM * DIAG_COS < WALL0 - 5, "diagonal would end past the wall start - lower CLIMB_END"
