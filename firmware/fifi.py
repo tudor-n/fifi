@@ -56,6 +56,12 @@ MIN_VBAT_LOAD = 6.2                       # Pico reading while driving, sustaine
 MAX_TILT_G = 0.42
 TILT_HOLD = 0.25
 TILT_TAU = 0.15
+# Sideways ROLL = hanging off an edge (9 Dec, staged hang on the mat at the front edge: right wheel over
+# the edge -> steady 7.4 deg, up to 10.5; the change was all on the IMU's y axis = her left/right; the
+# 0.42 g tilt check (~24 deg) never fired). Nose-up/down (mat step, braking) is on x and is not counted.
+ROLL_AXIS = 1                             # IMU axis that is her left/right (y)
+MAX_ROLL_G = 0.07                         # ~4 deg of roll
+ROLL_HOLD = 0.06                          # s; + the 0.15 s filter -> stop ~0.2 s after a wheel drops
 STALL_DUTY = 0.50                         # this much duty and no counts for STALL_S -> stop
 STALL_S = 0.6
 MAX_POS_ERR = 60                          # counts (~8 cm) behind/ahead of the reference -> stop
@@ -174,6 +180,7 @@ class Imu:
         self.up = [0.0, 0.0, 1.0]
         self.a0 = [0.0, 0.0, 1.0]
         self.af = [0.0, 0.0, 1.0]
+        self.roll = 0.0                                    # filtered sideways gravity change, g
         self.t = time.ticks_ms()
 
     def read(self):
@@ -232,6 +239,7 @@ class Imu:
         for i in range(3):
             self.af[i] += k * (a[i] - self.af[i])
         tilt = sum((self.af[i] - self.a0[i]) ** 2 for i in range(3)) ** 0.5
+        self.roll = self.af[ROLL_AXIS] - self.a0[ROLL_AXIS]
         return rate, tilt
 
 
@@ -348,6 +356,7 @@ class Fifi:
         last_counts = (L0, R0)
         still_since = None
         tilt_since = None
+        roll_since = None
         low_since = None
         settle_t = None
         nudge = NUDGE
@@ -403,6 +412,14 @@ class Fifi:
                         raise SafetyStop("TILT / lifted at %.2f s (%.2f g)" % (t, tilt))
                 else:
                     tilt_since = None
+                if abs(self.imu.roll) > MAX_ROLL_G:
+                    if roll_since is None:
+                        roll_since = t
+                    elif t - roll_since > ROLL_HOLD:
+                        raise SafetyStop("ROLL %.1f deg sideways at %.2f s - hanging off an edge?"
+                                         % (math.degrees(math.asin(min(1.0, abs(self.imu.roll)))), t))
+                else:
+                    roll_since = None
             if max(abs(eL), abs(eR)) > MAX_POS_ERR:
                 raise SafetyStop("wheel can't follow (error L %d R %d counts) - blocked?" % (eL, eR))
             counts = (self.encL.pos, self.encR.pos)
