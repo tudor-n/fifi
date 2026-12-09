@@ -84,8 +84,12 @@ FENCE_END = 132             # x where the guide's fence arm ends: 132 (v2 / g38 
 # was: BURST_STOP_X = (MAT_L - 41 + FENCE_END + 59) // 2  (200 on the 132 guide) - but on HOME_C (5 mm off the
 # fence line) her rear passes beside the fence's end, so it no longer limits the burst. Runs 2 + 4 (10 Dec) stopped
 # at 204-206 counted with the front caster still on the mat -> go further: front caster ~17 mm past the mat's end.
-BURST_STOP_X = 182          # (192: the front caster still went over while braking, ~150 mm/s -> 10 mm further, so
-                            #  it drops at ~250+ mm/s; her rear passes beside the fence's end on HOME_C)
+BURST_STOP_X = 168          # COUNTED x. 10 Dec: the crawl's contact with the back stop (real 73) read 57 counted ->
+                            # here her count is ~16 mm SHORT of reality (wheel slip on the climb counts distance
+                            # she didn't cover). 192 counted = ~208 real = front caster on the mat's edge -> it
+                            # kept catching. 168 counted = ~184 real: front caster ~25 mm past the mat's end;
+                            # her rear passes beside the fence's end on HOME_C. (The creep was tuned by eye, so
+                            # it already includes the offset.)
 BURST_OVERSHOOT = 10        # she slides on under braking: 9-16 mm counted on 10 Dec
 BURST_AIM_X = BURST_STOP_X + BURST_OVERSHOOT
 # was: BURST_AIM_X = 209    # profile end; braking right at the end (no settling) she overshoots only ~6 mm
