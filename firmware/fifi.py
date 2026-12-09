@@ -67,7 +67,9 @@ ROLL_HOLD = 0.06                          # s; + the 0.15 s filter -> stop ~0.2 
 # Only checked while the profile moves at constant speed (accelerating/braking also shows on x); a normal
 # crossing pitches her only for the ~4 cm between caster and wheels (~0.1 s at speed, ~0.4 s crawling).
 PITCH_AXIS = 0
-MAX_STUCK_PITCH_G = 0.035                 # ~2 deg
+MAX_STUCK_PITCH_G = 0.045                 # ~2.6 deg NOSE-UP only (+): caster up on a step (run 1: +3.4).
+                                          # Nose-down dips on the mat by the keyboard (2-3.5 deg) gave a false
+                                          # stop in run 23; wall climbs show as roll -> the roll stop.
 STUCK_PITCH_S = 0.6
 STALL_DUTY = 0.50                         # this much duty and no counts for STALL_S -> stop
 STALL_S = 0.6
@@ -432,7 +434,7 @@ class Fifi:
                 else:
                     roll_since = None
                 cruising = v != 0 and abs(v - vprev) < 1e-6
-                if cruising and abs(self.imu.pitch) > MAX_STUCK_PITCH_G:
+                if cruising and self.imu.pitch > MAX_STUCK_PITCH_G:
                     if pitch_since is None:
                         pitch_since = t
                     elif t - pitch_since > STUCK_PITCH_S:
