@@ -1,6 +1,15 @@
-# fifi CAD — latest version: v3 (OpenSCAD)
+# fifi CAD — latest version: v4 deck + case (OpenSCAD)
 
-**v3 (latest):** the display sits in the lower bay, so the body is 114 mm tall (v2 was 145 mm). The previous version is kept in `_old/v2_tall/`.
+**v4 deck + case (8 Dec 2026, latest):** phase 2's mid deck and outer shell redone for the real display (Waveshare ESP32-S3-Touch-LCD-4, touch) and the as-built phase 1. **Chassis unchanged, no reprint.**
+- **Nose:** the shell runs 10 mm past the plate's front edge (footprint 128 × 118, height 124). The as-built Pico sits where the v3 display was.
+- **Display** (from Waveshare's drawing: glass 84.2 sq, PCB 74.5 × 76.5, terminal block low, USB-C on the robot's left): glass in a 0.8 mm pocket behind a chamfered bezel; `print_display_frame` presses the LCD back's border and screws to 4 bosses on the front wall with 4 × M3×10. The ears float clear of the bosses, so **any module thickness from ~3.6 to 7 mm clamps without measuring** (`dsp_t` is only for the renders). Use the **bottom-wiring** terminal plug (wires leave downwards, towards the Pico).
+- **Chin** under the screen: 3 VL53L0X pads with windows: 2 cliff sensors (y ±34, looking forward-down 35°, ~42 mm to the desk, ~26 mm ahead of the nose) and 1 front sensor (centre, tilted up 13° so it doesn't see the desk). Tape or hot-glue each board onto its pad with the chip over the window (any board size up to 26 × 16).
+- **Switch:** round rocker in the left wall near the back (x -40, z 74). The wall is thinned to 1.6 mm round the hole so the clips lock; `print_switch_test` picks the hole size (19.6 / 20.0 / 20.4 / 20.8).
+- **Mid deck:** 6 mm higher (z 52; the Pico's Dupont plugs reach ~z 50), on 4 loose spacers (`print_deck_spacers`) over the printed legs, with **4 × M3×16**. Front cut for the display's back and plug. Speaker 26 mm on the back wall right of centre, amp under the switch (back left), button in the back-right corner. Well ~69 mm deep.
+- Not used any more: the chassis' tall display brackets (left as they are; the nose clears them), the front shell tabs, the Pico mounts and the right-wall Pico USB opening. The old switch panel on the left front keeps its slot (a micro-USB panel extension can go in it later).
+- Old v3 deck/shell/tub STLs in `_old/`, old renders in `renders/_old/`.
+
+**v3:** the display sits in the lower bay, so the body is 114 mm tall (v2 was 145 mm). The previous version is kept in `_old/v2_tall/`.
 
 **Measured update (14 Nov):** the motor, caster and TCST2103 sizes are now your real measurements. What that changed:
 - **Casters:** the real W420 is taller (19.4 mm) with a 50.5 mm flange. Each caster now sits on two raised blocks, one under each screw, screwed from the top. Each block hangs off the plate on its own spring beam. The casters moved 2 mm inwards (centres at ±41) so the front screw heads stay clear of the display.
@@ -65,9 +74,12 @@ All PETG unless noted. No supports needed in the orientation given, except one s
 | `print_chassis` | 1 | Plate down. About 118 × 118 mm, 97 mm tall at the display brackets |
 | `print_pico_mount_R` + `print_pico_mount_L` | 1 + 1 | Pico mounts v3.1 (5 Dec): one small bracket per FRONT corner post (1 x M3x10 each); 4 pegs (4 mm, 7.5 mm tall) with 1.4 mm pilot holes: **4 x M1.7x6 through the Pico mounting holes** hold it down; front strip ~2 mm over the front caster screw heads = travel stop. Flat side down, no supports |
 | `print_battery_shelf` | 1 | Holds the 2S holder |
-| `print_wheel_tub` + `print_wheel_tub_R` | 1 + 1 | Liner face down |
-| `print_mid_deck` | 1 | Deck side down, about 66 mm tall. Natural (translucent) PETG lets the bottle sensor see through the 0.6 mm skin under the well; otherwise use a microswitch there |
-| `print_outer_shell` | 1 | Top on the bed, about 101 mm tall. **Add supports only under the display window's lower edge** (a 74 mm bridge) |
+| `print_wheel_tub` + `print_wheel_tub_R` | 1 + 1 | v4 (6 mm taller). Liner face down |
+| `print_mid_deck` | 1 | v4. Deck side down, about 70 mm tall. Natural (translucent) PETG lets the bottle sensor see through the 0.6 mm skin under the well; otherwise use a microswitch there |
+| `print_deck_spacers` | 4 (one file) | v4. Go between the chassis' deck legs and the deck |
+| `print_outer_shell` | 1 | v4. **Matte PLA**, top on the bed, 114 mm tall. Supports only if your slicer asks for the display window's top edge (a 72 mm bridge) |
+| `print_display_frame` | 1 | v4. PETG, the screen side on the bed; tree supports "on build plate only" under the 4 ears |
+| `print_switch_test` | 1 | v4. 2-minute print: push the switch into each hole, use the one that snaps and holds (`sw2_hole`) |
 | `print_button_cap` | 1 | Flange down |
 
 About 240 g of filament for the whole robot (mid deck about 70 g, outer shell about 75 g).
@@ -84,10 +96,11 @@ Everything is sized for **M3×10** as the short screw (M3×8 also works everywhe
 | Shelves → posts | 4 (battery shelf) + 2 (Pico mounts, front corner posts only) × M3×10 | none (self-tapping into the posts) |
 | IMU → post | 1 × M3×10 | none (self-tapping) |
 | Wheel tubs → mid deck | 2 × M3×10, countersunk, from the top of the deck | none (self-tapping) |
-| Mid deck → legs | 4 × M3×10, countersunk, from the top of the deck (all four legs on the chassis, outside the well) | none (self-tapping) |
-| Display board → brackets | slides into the bracket slots; a dab of hot glue or a printed clip at the top | — |
+| Mid deck → legs | v4: 4 × **M3×16**, countersunk, from the top of the deck, through the 6 mm spacers (7 mm into each leg) | none (self-tapping) |
+| Display → shell | v4: clamp frame, 4 × M3×10 into the bosses on the front wall (screw from behind, shell upside down on the table, before it goes on the robot) | none |
+| ToF boards → chin pads | v4: double-sided foam tape or hot glue | — |
 | Pico → mount pegs | 4 × **M1.7×6** through the Pico's mounting holes (buy 4 more M1.7 for the shell: it needs 12) | none (1.4 mm pilot holes) |
-| Outer shell → chassis tabs and deck bosses | 12 × **M1.7×6** Phillips, horizontal through the walls | none (1.4 mm pilot holes) |
+| Outer shell → chassis tabs and deck bosses | v4: 10 × **M1.7×6** Phillips, horizontal through the walls (the 2 front chassis tabs are behind the nose now) | none (1.4 mm pilot holes) |
 
 ## Layout (where everything goes)
 

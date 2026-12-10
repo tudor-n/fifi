@@ -1,7 +1,7 @@
 #!/bin/bash
 # usage: ./run_checks.sh [first_index]   - prints only pairs that touch or overlap
 cd "$(dirname "$0")"
-names=(chassis wheels motors tcst casters battery pico powerboard imu bms switch straps orings brackets shelves deck charger tubs outer phase2)
+names=(chassis wheels motors tcst casters battery pico powerboard imu bms switch straps orings brackets shelves deck charger tubs outer phase2 dispframe)
 P=$(python3 -c "
 import re;s=open('check_fit.scad').read();m=re.search(r'P = \[(.*?)\];',s,re.S).group(1)
 print(' '.join('%s,%s'%t for t in re.findall(r'\[(\d+),(\d+)\]',m)))")

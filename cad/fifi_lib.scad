@@ -328,8 +328,8 @@ module screw_block(h) {       // 6 deep x 5 wide block, M1.7 pilot along its axi
 module os_tabs_chassis() { for (t = os_tabs) on_wall(t[0], t[1], plate_top - eps) screw_block(6); }
 module deck_legs_chassis() {
     for (p = deck_legs) difference() {
-        translate([p[0] - 3, p[1] - 3, plate_top - eps]) cube([6, 6, deck_z - plate_top + eps]);
-        translate([p[0], p[1], deck_z - 9]) cylinder(d = m3_tap_d, h = 10);
+        translate([p[0] - 3, p[1] - 3, plate_top - eps]) cube([6, 6, deck_leg_top - plate_top + eps]);
+        translate([p[0], p[1], deck_leg_top - 9]) cylinder(d = m3_tap_d, h = 10);
     }
 }
 
@@ -423,16 +423,16 @@ module battery() {
     color("royalblue") for (sx = [-1, 1]) translate([bh_cx + sx * 9.6, 0, z0 + 2 + 9.25]) rotate([90, 0, 0]) cylinder(d = 18.5, h = 65, center = true);
 }
 
-pico_usb_z = front_shelf_z + shelf_t + pico_standoff + 1 + 1.5;   // micro-USB centre height
+pico_usb_z = front_shelf_z + 1 + 1.5;   // as built: micro-USB centre height
+// AS BUILT (6 Dec): screwed flat onto the front-right corner post (41.5, -33), long side along y,
+// USB end towards the robot's LEFT; Dupont plugs on both pin rows reach ~3-5 mm above the battery top
+pico_ab_cx = 47.2;   // the hole on the post is the BACK one: the 470 uF (to x 29.6) is under the other option  pico_ab_y0 = -35;  dupont_top = 50;
 module pico_board() {
-    z0 = front_shelf_z + shelf_t + pico_standoff;
-    y0 = pico_cy - pico_l / 2;
-    color("green") translate([pico_cx - pico_w / 2, y0, z0]) cube([pico_w, pico_l, 1]);
-    color("silver") translate([pico_cx - 4, y0 - 1.3, z0 + 1]) cube([8, 5.5, 3]);   // micro-USB
-    // short panel-mount USB extension from the Pico to the right wall
-    color("dimgray") translate([pico_cx - 4.5, -in_face + shell_gap, pico_usb_z - 2.5]) cube([9, y0 - 1.3 - (-in_face + shell_gap), 5]);
+    z0 = front_shelf_z;
+    color("green") translate([pico_ab_cx - pico_w / 2, pico_ab_y0, z0]) cube([pico_w, pico_l, 1]);
+    color("silver") translate([pico_ab_cx - 4, pico_ab_y0 + pico_l - 4.2, z0 + 1]) cube([8, 5.5, 3]);   // micro-USB (left end)
+    color([0.1, 0.1, 0.1]) for (sx = [-1, 1]) translate([pico_ab_cx + sx * 8.89 - 1.3, pico_ab_y0, z0 + 1]) cube([2.6, pico_l, dupont_top - z0 - 1]);   // Dupont rows
 }
-
 module power_board() {   // DRV8833 + buck; the TCST resistors and the battery divider go on the top strip
     color("tan") translate([pb_x, pb_y0, plate_top + 1]) cube([perf_t, pb_l, perf_w]);
     z0 = plate_top + 7;
@@ -449,11 +449,12 @@ module charger_board() {
 
 module imu_board() { color("mediumpurple") translate([-imu_l / 2, -imu_w / 2, plate_top + 5]) cube([imu_l, imu_w, 1.6]); }
 module bms_board() { color("darkgreen") translate([-27.3, -bms_l / 2, plate_top + 0.5]) cube([bms_w, bms_l, bms_h]); }
-module rocker_switch() {
-    color("black") translate([sw_x - sw_body_x / 2, sw_py0 - sw_body_d, sw_z - sw_body_z / 2]) cube([sw_body_x, sw_body_d, sw_body_z]);
-    color("red") translate([sw_x - sw_cut_x / 2 - 0.9, sw_py1, sw_z - sw_cut_z / 2 - 0.9]) cube([sw_cut_x + 1.8, 2.5, sw_cut_z + 1.8]);
+module rocker_switch() {   // v4: round rocker in the shell's left wall
+    translate([sw2_x, in_face + shell_t - sw2_panel, sw2_z]) rotate([90, 0, 0]) {
+        color("black") cylinder(d = sw2_body_d, h = sw2_body_l);
+        color("red") translate([0, 0, -sw2_panel - 2.2]) cylinder(d = 23.5, h = 2.2);   // bezel outside
+    }
 }
-
 module vitamins() {
     n20_motor(); mirror([0, 1, 0]) n20_motor();
     orings_placed(1); orings_placed(-1);
@@ -493,8 +494,12 @@ module wheel_tub() {   // left side, robot coordinates
 // =====================================================================
 //  MID DECK (one print, deck side down): roof over phase 1 + everything phase 2 mounts on.
 //  The bottle well is part of it, so the well floor is sealed (no holes inside the well).
+//  v4: 6 mm higher (Pico Dupont plugs), spacers down to the printed chassis legs, front cut for the display.
 // =====================================================================
 module deck2d() { offset(-(shell_t + shell_gap)) plate2d(); }
+// loose spacers (print 4): lift the v4 deck from the printed legs (z 46) to z 52
+module deck_spacer() { difference() { translate([-3, -3, 0]) cube([6, 6, deck_z - deck_leg_top]); translate([0, 0, -1]) cylinder(d = m3_d, h = 20, $fn = 20); } }
+module deck_spacers() { for (p = deck_legs) translate([p[0], p[1], deck_leg_top]) deck_spacer(); }
 module mid_deck() {   // trimmed to the outer shell's inside, so nothing can poke into it
     intersection() { mid_deck_raw(); rounded_box(-(shell_t + shell_gap), 0, top_z - shell_t - shell_gap, top_r - shell_t); }
 }
@@ -507,7 +512,7 @@ module mid_deck_raw() {
                 cylinder(d = well_d + 2 * well_wall, h = top_z - deck_top + eps, $fn = 160);
                 translate([0, 0, -1]) cylinder(d = well_d, h = 200, $fn = 160);
             }
-            // speaker cup on the back wall (left)
+            // speaker cup on the back wall
             translate([-in_face + shell_gap, spk_y, spk_z]) rotate([0, 90, 0]) difference() {
                 cylinder(d = spk_d + 4, h = spk_t + 1.5);
                 translate([0, 0, -1]) cylinder(d = spk_d + 0.4, h = spk_t + 1.5);
@@ -518,7 +523,7 @@ module mid_deck_raw() {
             translate([btn_xy[0] - 8, btn_xy[1] - 8, deck_top - eps]) difference() {
                 cube([16, 16, top_z - shell_t - 6 - 3.6 - deck_top]);   // switch sits on top
                 translate([2, 2, 4]) cube([12, 12, 200]);
-                translate([-1, 5, 4]) cube([3, 6, 12]);   // wire exit
+                translate([14 - 1, 5, 4]) cube([4, 6, 12]);   // wire exit (towards the middle)
             }
             // amp pegs
             for (sx = [-1, 1], sy = [-1, 1]) translate([amp_xy[0] + sx * 6.5, amp_xy[1] + sy * 6.5, deck_top - eps]) {
@@ -527,7 +532,7 @@ module mid_deck_raw() {
             // outer-shell screw bosses
             for (b = os_bosses) on_wall(b[0], b[1], deck_top - eps) screw_block(6);
         }
-        // leg screws (M3 into the legs below) - all outside the well
+        // leg screws: M3x16 through the deck and a loose 6 mm spacer into the chassis leg (7 mm bite)
         for (p = deck_legs) translate([p[0], p[1], deck_z - 1]) {
             cylinder(d = m3_d, h = 10); translate([0, 0, deck_t + 1 - 1.8]) cylinder(d1 = m3_d, d2 = 6.4, h = 1.81);
         }
@@ -535,22 +540,23 @@ module mid_deck_raw() {
         for (sy = [-1, 1]) translate([tub_scr[0], sy * tub_scr[1], deck_z - 1]) {
             cylinder(d = m3_d, h = 10); translate([0, 0, deck_t + 1 - 1.8]) cylinder(d1 = m3_d, d2 = 6.4, h = 1.81);
         }
-        // notch for the display and its brackets (v3: the display stands on the chassis)
-        translate([in_face - shell_gap - disp_t - 0.2, -(disp_w / 2 - 2), deck_z - 1]) cube([30, disp_w - 4, 10]);
+        // front cut: display back, its terminal plug and wires
+        translate([47, -42, deck_z - 1]) cube([30, 84, 10]);
+        // the chassis' old display brackets pass up through the deck
         for (sy = [-1, 1]) mirror([0, sy < 0 ? 1 : 0, 0]) translate([in_face - shell_gap - disp_t - 2.4, disp_w / 2 - 4, deck_z - 1]) cube([30, 8.4, 10]);
-        // speaker + amp + button wires (clear of the battery holder below)
+        // wire passes: speaker/button (back right), amp/switch (back left)
         translate([-30.5, -46, deck_z - 1]) cube([6, 6, 10]);
-        translate([-47, 40, deck_z - 1]) cube([6, 6, 10]);
-        // recesses above the top encoder sensors' leads
-        for (sy = [-1, 1]) mirror([0, sy < 0 ? 1 : 0, 0]) translate([-4, disc_c - 9.5, deck_z - 1]) cube([16, 19, 2.5]);
+        translate([-50, 27, deck_z - 1]) cube([8, 8, 10]);
         // bottle sensor pocket under the well floor: 0.6 mm skin left above the TCRT5000
         translate([-6, -3.5, deck_z - 1]) cube([12, 7, 1 + deck_t - 0.6]);
     }
 }
 
 // =====================================================================
-//  OUTER SHELL (one print, top on the bed): plate edge to the top, rounded top edges.
-//  Slides down over everything; 12 x M1.7x6 screws through the walls.
+//  OUTER SHELL v4 (one print, top on the bed). Plate outline + a 10 mm nose at the front.
+//  Carries the display (glass in a pocket behind a bezel, clamp frame on 4 bosses), the 3 ToF
+//  sensors in the chin, the round power switch (left wall, back) and the speaker grille (back).
+//  Slides down over everything; M1.7x6 screws through the walls (side + back chassis tabs, deck bosses).
 // =====================================================================
 module rounded_box(o, z0, z1, r) {   // plate outline offset by o, from z0 to z1, top edges rounded with r
     hull() {
@@ -559,32 +565,120 @@ module rounded_box(o, z0, z1, r) {   // plate outline offset by o, from z0 to z1
             translate([0, 0, z1 - r + r * sin(a) - eps]) linear_extrude(eps) offset(o - r * (1 - cos(a))) plate2d();
     }
 }
-module outer_shell() {
-    sp = [sw_x - sw_cut_x / 2 - 1.6 - 0.3, sw_x + sw_cut_x / 2 + 1.6 + 0.3];
-    sp_top = sw_z + sw_cut_z / 2 + 2 + 0.3;
-    wz = disp_z0 + disp_w / 2;
+module shell2d(o = 0) { translate([nose_ext / 2, 0]) offset(o) rounded_square([foot + nose_ext, foot], corner_r); }
+module shell_box(o, z0, z1, r) {
+    hull() {
+        translate([0, 0, z0]) linear_extrude(eps) shell2d(o);
+        for (i = [0:6]) let(a = 90 * i / 6)
+            translate([0, 0, z1 - r + r * sin(a) - eps]) linear_extrude(eps) shell2d(o - r * (1 - cos(a)));
+    }
+}
+module plate_zone() { translate([0, 0, skirt_z - 2]) linear_extrude(plate_top - skirt_z + 2.3) offset(0.3) plate2d(); }
+
+// ToF pads: local frame with +X = the sensor's view direction, origin = chip centre
+module tof_frame(c, ang) { translate(c) rotate([0, ang, 0]) children(); }
+function tof_list() = [[[tof_cliff_c[0], tof_cliff_c[1], tof_cliff_c[2]], tof_cliff_ang],
+                       [[tof_cliff_c[0], -tof_cliff_c[1], tof_cliff_c[2]], tof_cliff_ang],
+                       [tof_front_c, -tof_front_ang]];
+module tof_pads() {
     difference() {
-        rounded_box(0, plate_top, top_z, top_r);
-        rounded_box(-shell_t, plate_top - 1, top_z - shell_t, top_r - shell_t);
+        intersection() {
+            union() for (t = tof_list()) tof_frame(t[0], t[1]) translate([0, -tof_pad[0] / 2, -tof_pad[1] / 2]) cube([14, tof_pad[0], tof_pad[1]]);
+            shell_box(-eps, skirt_z, top_z, top_r);
+        }
+        plate_zone();
+    }
+}
+module tof_cuts() {
+    for (t = tof_list()) tof_frame(t[0], t[1]) {
+        translate([-0.1, -8, -6]) cube([1.6, 16, 12]);   // relief: chip + nearby parts sit in it
+        hull() { translate([-0.5, -3.5, -2.5]) cube([0.5, 7, 5]); translate([16, -7, -5.5]) cube([0.1, 14, 11]); }   // view cone through the wall
+    }
+}
+
+// clamp frame + bosses
+dsp_xmb = dsp_x1 - dsp_t;                   // LCD back (frame front face)
+module teardrop_x(r, x0, x1) {   // cylinder along x with a 45-degree point towards +z (prints upside down without support)
+    translate([x0, 0, 0]) rotate([0, 90, 0]) linear_extrude(x1 - x0) hull() { circle(r = r, $fn = 32); translate([-r * 1.414, 0]) rotate(45) square(0.01, center = true); }
+}
+module cf_bosses() {
+    for (p = cf_pts) translate([0, p[0], p[1]]) teardrop_x(cf_boss_d / 2, cf_boss_x0, shell_x1 - shell_t + 0.5);
+}
+module cf_pilots() { for (p = cf_pts) translate([cf_boss_x0 - 1, p[0], p[1]]) rotate([0, 90, 0]) cylinder(d = m3_tap_d, h = shell_x1 - 0.8 - cf_boss_x0 + 1, $fn = 20); }
+
+module clamp_frame() {   // world position; print_display_frame.scad lays it flat
+    xe1 = dsp_xmb - cf_s;  xe0 = xe1 - cf_t;   // ear front / back
+    y1 = dsp_lcd[0] / 2 - 0.2;  z0 = dsp_z0 + (dsp_g - dsp_lcd[1]) / 2 + 0.2;  z1 = dsp_z0 + dsp_g - (dsp_g - dsp_lcd[1]) / 2 - 0.2;
+    iy = dsp_pcb[0] / 2 + 0.4;  iz0 = dsp_z0 + dsp_pcb_w[0] - 0.4;  iz1 = dsp_z0 + dsp_g - dsp_pcb_w[1] + 0.4;
+    difference() {
+        union() {
+            translate([dsp_xmb - cf_t, 0, 0]) difference() {
+                translate([0, -y1, z0]) cube([cf_t, 2 * y1, z1 - z0]);
+                translate([-1, -iy, iz0]) cube([cf_t + 2, 2 * iy, iz1 - iz0]);
+                translate([-1, usbc_side > 0 ? iy - 1 : -iy - 9, dsp_z0 + edge_z_w[0]]) cube([cf_t + 2, 10, 50]);   // USB-C / TF / buttons edge stays clear
+            }
+            for (p = cf_pts) {
+                ear = [[xe0, p[0] - cf_ear / 2, p[1] - cf_ear / 2], [cf_t, cf_ear, cf_ear]];
+                if (p[1] < dsp_z0) {   // chin ears: straight up behind the glass line, then forward to the bottom bar
+                    hull() { translate(ear[0]) cube(ear[1]); translate([xe0, p[0] - 3.5, z0]) cube([cf_t, 7, iz0 - z0]); }
+                    hull() { translate([xe0, p[0] - 3.5, z0]) cube([cf_t, 7, iz0 - z0]); translate([dsp_xmb - cf_t, p[0] - 3.5, z0]) cube([cf_t, 7, iz0 - z0]); }
+                } else {               // top ears: out past the old chassis brackets, then back to the side bar
+                    s = sign(p[0]);
+                    c1 = [[xe0, s > 0 ? 44 : -46, p[1] - cf_ear / 2], [cf_t, 2, cf_ear]];
+                    hull() { translate(ear[0]) cube(ear[1]); translate(c1[0]) cube(c1[1]); }
+                    hull() { translate(c1[0]) cube(c1[1]); translate([dsp_xmb - cf_t, s > 0 ? iy - 0.5 : -46, p[1] - cf_ear / 2]) cube([cf_t, 46 - iy + 0.5, cf_ear]); }
+                }
+            }
+        }
+        for (p = cf_pts) translate([xe0 - 1, p[0], p[1]]) rotate([0, 90, 0]) cylinder(d = 3.4, h = cf_t + 2, $fn = 20);
+    }
+}
+
+module switch_cuts() {
+    translate([sw2_x, in_face - 1, sw2_z]) rotate([-90, 0, 0]) {
+        cylinder(d = sw2_hole, h = 10, $fn = 96);
+        cylinder(d = sw2_hole + 8, h = 1 + shell_t - sw2_panel, $fn = 96);   // thin the wall from inside
+    }
+}
+
+module outer_shell() {
+    sp = [sw_x - sw_cut_x / 2 - 1.6 - 0.3, sw_x + sw_cut_x / 2 + 1.6 + 0.3];   // the chassis' old switch panel
+    sp_top = sw_z + sw_cut_z / 2 + 2 + 0.3;
+    act_z0 = dsp_z0 + dsp_act_w[0];  act_z1 = dsp_z0 + dsp_g - dsp_act_w[1];
+    difference() {
+        union() {
+            difference() {
+                shell_box(0, skirt_z, top_z, top_r);
+                shell_box(-shell_t, skirt_z - 1, top_z - shell_t, top_r - shell_t);
+                plate_zone();   // over the plate the walls stop at the plate top
+            }
+            tof_pads();
+            cf_bosses();
+        }
         // well opening
         translate([0, 0, top_z - 10]) cylinder(d = well_d + 0.4, h = 20, $fn = 160);   // the top lip covers the well rim
-        // display window with a 45-degree bezel chamfer
-        translate([in_face - 1, 0, wz]) rotate([0, 90, 0]) linear_extrude(shell_t + 2, scale = (disp_win + 2 * (shell_t + 2)) / disp_win)
-            square(disp_win, center = true);
+        // display: glass pocket + window over the active area with a 45-degree bezel chamfer
+        translate([dsp_x1 - dsp_rec - 1, -(dsp_g / 2 + 0.3), dsp_z0 - 0.3]) cube([dsp_rec + 1, dsp_g + 0.6, dsp_g + 0.6]);
+        translate([dsp_x1 - 0.01, 0, (act_z0 + act_z1) / 2]) rotate([0, 90, 0])
+            linear_extrude(shell_x1 - dsp_x1 + 0.02 + 0.01, scale = [(act_z1 - act_z0 + 0.8 + 2 * (shell_x1 - dsp_x1)) / (act_z1 - act_z0 + 0.8), (dsp_act[0] + 0.8 + 2 * (shell_x1 - dsp_x1)) / (dsp_act[0] + 0.8)])
+                square([act_z1 - act_z0 + 0.8, dsp_act[0] + 0.8], center = true);
+        cf_pilots();
+        tof_cuts();
         // wheel arches
         for (sy = [-1, 1]) mirror([0, sy < 0 ? 1 : 0, 0]) xz_extrude(in_face - 1, foot / 2 + 1) tub2d(tub_r0 + 0.4);
-        // switch panel slot (open at the bottom so the shell can slide down past it)
+        // slot round the chassis' old switch panel (left front; open at the bottom so the shell slides past it)
         translate([sp[0], in_face - 1, plate_top - 1]) cube([sp[1] - sp[0], shell_t + 2, sp_top - plate_top + 1]);
-        // charger USB-C (back) and Pico micro-USB (right)
-        translate([-foot / 2 - 1, chg_usb_y - 6.5, chg_usb_z - 4.5]) cube([shell_t + 3, 13, 9]);
-        translate([pico_cx - 6.5, -foot / 2 - 1, pico_usb_z - 4]) cube([13, shell_t + 3, 8]);
+        // round power switch, left wall near the back
+        switch_cuts();
+        // charger USB-C (back, right; tall so the measured 21.9 mm board fits)
+        translate([-foot / 2 - 1, chg_usb_y - 6.5, plate_top + 3]) cube([shell_t + 3, 13, 17]);
         // speaker grille
-        for (q = concat([[0, 0]], [for (i = [0:5]) [4 * cos(i * 60), 4 * sin(i * 60)]], [for (i = [0:11]) [8 * cos(i * 30 + 15), 8 * sin(i * 30 + 15)]]))
-            translate([-foot / 2 - 1, spk_y + q[0], spk_z + q[1]]) rotate([0, 90, 0]) cylinder(d = 2, h = shell_t + 2, $fn = 12);
+        for (q = concat([[0, 0]], [for (i = [0:5]) [4.5 * cos(i * 60), 4.5 * sin(i * 60)]], [for (i = [0:11]) [9 * cos(i * 30 + 15), 9 * sin(i * 30 + 15)]]))
+            translate([-foot / 2 - 1, spk_y + q[0], spk_z + q[1]]) rotate([0, 90, 0]) cylinder(d = 2.2, h = shell_t + 2, $fn = 12);
         // button
         translate([btn_xy[0], btn_xy[1], top_z - 10]) cylinder(d = 9, h = 20);
-        // screw holes
-        for (t = os_tabs) on_wall(t[0], t[1], plate_top + 3) translate([-shell_t - 1, 0, 0]) rotate([0, 90, 0]) cylinder(d = m17_clear, h = shell_t + 2, $fn = 16);
+        // screw holes (the front chassis tabs are behind the nose now: unused)
+        for (t = os_tabs) if (t[0] != "F") on_wall(t[0], t[1], plate_top + 3) translate([-shell_t - 1, 0, 0]) rotate([0, 90, 0]) cylinder(d = m17_clear, h = shell_t + 2, $fn = 16);
         for (t = os_bosses) on_wall(t[0], t[1], deck_top + 3) translate([-shell_t - 1, 0, 0]) rotate([0, 90, 0]) cylinder(d = m17_clear, h = shell_t + 2, $fn = 16);
     }
 }
@@ -594,24 +688,42 @@ module button_cap() {
     translate([btn_xy[0], btn_xy[1], top_z - shell_t - 6]) { cylinder(d = 8.4, h = 6 + 1); cylinder(d = 12, h = 1.5); }
 }
 
-// ---------- phase 2 vitamins
-module display_board() {
-    x0 = in_face - shell_gap - disp_t;
-    color([0.08, 0.08, 0.1]) translate([x0 + disp_t - 2, -disp_w / 2, disp_z0]) cube([2, disp_w, disp_w]);           // glass
-    color("darkgreen") translate([x0 + 2, -disp_w / 2 + 3, disp_z0 + 3]) cube([8, disp_w - 6, disp_w - 6]);         // board + ESP32
-    color([0.25, 0.45, 0.8]) translate([x0 + disp_t - 0.05, -disp_win / 2 + 3, disp_z0 + disp_w / 2 - disp_win / 2 + 3]) cube([0.1, disp_win - 6, disp_win - 6]);
+// switch test coupon: 4 holes in a plate as thin as the panel; pick the one the switch snaps into
+module switch_test() {
+    ds = [19.6, 20.0, 20.4, 20.8];
+    difference() {
+        translate([0, -14, 0]) cube([4 * 27 + 4, 28, sw2_panel]);
+        for (i = [0:3]) translate([4 + 13.5 + 27 * i - 2, 0, -1]) cylinder(d = ds[i], h = 5, $fn = 96);
+        for (i = [0:3]) for (k = [0:i]) translate([4 + 13.5 + 27 * i - 2 - 1.5 * i + 3 * k, -12, sw2_panel - 0.4]) cylinder(d = 1.6, h = 1, $fn = 12);   // 1-4 dots = size
+    }
+}
+
+// ---------- phase 2 vitamins (v4)
+module display_board() {   // Waveshare ESP32-S3-Touch-LCD-4; modelled upright, then flipped (dsp_flip) about the glass centre
+    color([0.06, 0.06, 0.08]) translate([dsp_x1 - 1.6, -dsp_g / 2, dsp_z0]) cube([1.6, dsp_g, dsp_g]);                        // glass
+    color([0.25, 0.45, 0.8]) translate([dsp_x1 + 0.01, -dsp_act[0] / 2, dsp_z0 + dsp_act_w[0]]) cube([0.05, dsp_act[0], dsp_act[1]]);
+    translate([0, 0, dsp_z0 + dsp_g / 2]) rotate([dsp_flip ? 180 : 0, 0, 0]) translate([0, 0, -dsp_z0 - dsp_g / 2]) display_back();
+}
+module display_back() {   // upright
+    xpb = dsp_xmb - 1.6;
+    color([0.55, 0.42, 0.3]) translate([dsp_xmb, -dsp_lcd[0] / 2, dsp_z0 + (dsp_g - dsp_lcd[1]) / 2]) cube([dsp_x1 - 1.6 - dsp_xmb, dsp_lcd[0], dsp_lcd[1]]);   // LCD
+    color([0.1, 0.3, 0.6]) translate([xpb, -dsp_pcb[0] / 2, dsp_z0 + dsp_pcb_dz[0]]) cube([1.6, dsp_pcb[0], dsp_pcb[1]]);   // PCB
+    color([0.25, 0.3, 0.35]) translate([xpb - 4, -dsp_pcb[0] / 2 + 3, dsp_z0 + dsp_pcb_dz[0] + 18]) cube([4, dsp_pcb[0] - 6, dsp_pcb[1] - 21]);   // parts + ESP32 module
+    color([0.25, 0.3, 0.35]) translate([xpb - 6, -dsp_pcb[0] / 2 + 6, dsp_z0 + dsp_pcb_dz[0] + 2]) cube([6, dsp_pcb[0] - 12, 12]);   // tallest low parts (caps, inductors) [nominal]
+    color([0.2, 0.75, 0.35]) translate([xpb - term_h, -term_w / 2, dsp_z0 + term_dz[0]]) cube([term_h, term_w, term_dz[1] - term_dz[0]]);   // terminal plug
+    color("silver") translate([xpb - 3.2, dsp_pcb[0] / 2 - 7.3, dsp_z0 + usbc_dz - 4.5]) cube([3.2, 7.5, 9]);   // USB-C
 }
 module eyes() {   // two ovals on the screen, for the look
-    color("white") for (sy = [-1, 1]) translate([in_face - shell_gap + 0.05, sy * 15, disp_z0 + disp_w / 2 + 4])
+    color("white") for (sy = [-1, 1]) translate([shell_x1 - shell_t + dsp_rec + 0.1, sy * 15, dsp_z0 + dsp_g / 2 + 4])
         rotate([0, 90, 0]) scale([1.5, 1, 1]) cylinder(r = 7, h = 0.1);
 }
+module tof_boards() { for (t = tof_list()) tof_frame(t[0], t[1]) color("purple") translate([-1.6 - 0.2, -12.5, -6.5]) cube([1.6, 25, 13]); }
 module speaker() { color("dimgray") translate([-in_face + shell_gap + 0.2, spk_y, spk_z]) rotate([0, 90, 0]) cylinder(d = spk_d, h = spk_t); }
 module amp_board() { color("darkred") translate([amp_xy[0] - amp_l / 2, amp_xy[1] - amp_l / 2, deck_top + 2]) cube([amp_l, amp_l, 1.6]); }
 module button_switch() { color("black") translate([btn_xy[0] - 6, btn_xy[1] - 6, top_z - shell_t - 6 - 3.6]) cube([12, 12, 3.6]); }
 module tcrt_module() { color("navy") translate([-tcrt_w / 2, -tcrt_l / 2, deck_z - tcrt_h]) cube([tcrt_w, tcrt_l, tcrt_h - 0.3]); }
 module bottle() { color([0.7, 0.9, 0.75, 0.45]) translate([0, 0, deck_top + 0.2]) cylinder(d = bottle_d, h = bottle_h); }
-module under_plate_parts() {   // cliff sensors (front corners + rear) and dock contacts
-    color("orange") for (p = [[50, 46], [50, -46], [-50, 46], [-50, -46]]) translate([p[0] - 4.5, p[1] - 6.5, plate_z - 4]) cube([9, 13, 4]);
+module under_plate_parts() {   // dock contacts (v2)
     color("gold") translate([-foot / 2 + 1, 28.8, plate_z - 5]) cube([6, 10.4, 5]);   // magnetic pogo pair (clear of the rear caster cut)
 }
-module phase2_vitamins() { display_board(); eyes(); speaker(); amp_board(); button_switch(); tcrt_module(); under_plate_parts(); }
+module phase2_vitamins() { display_board(); eyes(); tof_boards(); speaker(); amp_board(); button_switch(); tcrt_module(); under_plate_parts(); }

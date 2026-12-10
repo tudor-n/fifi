@@ -170,12 +170,12 @@ cap_d = 6.3;  cap_cy = -9.7;  cap_z0 = 25;  cap_x1 = 29.6;   // [measured 27 Nov
 shell_t   = 2;      // outer shell wall
 shell_gap = 0.2;    // outer shell inner face to anything inside
 in_face   = foot / 2 - shell_t;          // 57: outer shell inner face
-deck_z    = 46;     // mid deck underside
+deck_z    = 52;     // mid deck underside (v4: was 46; the Pico's Dupont plugs reach ~z 50)
 deck_t    = 3;
 deck_top  = deck_z + deck_t;             // 49
 tub_gap   = 2;      // tyre to wheel tub
 tub_t     = 1.6;
-top_z     = 114;    // outer shell top surface (v3: the display sits in the lower bay)
+top_z     = 124;    // outer shell top surface (v4: was 114; the chin under the screen holds the 3 ToF sensors)
 top_r     = 8;      // rounding of the outer shell's top edges
 // outer-shell screw points (M1.7 x 6 micro screws, horizontal through the wall)
 // [wall, position along the wall]  wall: "F" front +x, "B" back -x, "L" left +y, "R" right -y
@@ -185,13 +185,68 @@ m17_pilot = 1.4;    // M1.7 self-tapping pilot
 m17_clear = 2.0;
 // mid-deck legs (6x6 columns): three on the chassis, one on the front shelf
 deck_legs = [[-52, 50], [-53, -45], [53, 50.5], [53, -50.5]];
+deck_leg_top = 46;   // as printed on the chassis (v3 deck height); v4 deck spacers make up the rest
 
 // ---------- phase 2 parts  [nominal]
 disp_w   = 86;  disp_t = 12;  disp_win = 74;   // 4" 480x480 board, window over the active area
 disp_z0  = plate_top + 8;      // display bottom edge: just above the front caster's screw heads
 well_d   = 84;  well_wall = 2;                 // bottle well (sealed; its floor is the mid deck)
-spk_d    = 23;  spk_t = 5;  spk_y = 40;  spk_z = 72;   // speaker on the back wall, left
-amp_l    = 18;  amp_xy = [-40, -47];
-btn_xy   = [-48.7, -30];                          // button on the top, rear-right
+spk_d    = 26;  spk_t = 6;  spk_y = -15;  spk_z = 80;  // v4: 26 mm speaker on the back wall, right of centre
+amp_l    = 18;  amp_xy = [-30, 47];   // v4: on the deck, back-left, under the switch
+btn_xy   = [-46, -46];                            // button on the top, rear-right corner (v4)
 tcrt_l   = 32;  tcrt_w = 14;  tcrt_h = 8;       // bottle sensor under the well floor
 bottle_d = 65;  bottle_h = 210;
+
+// =====================================================================
+//  v4 HEAD (8 Dec 2026): Waveshare ESP32-S3-Touch-LCD-4 in a forward nose
+//  The as-built Pico sits where the v3 display was, so the shell runs nose_ext past the
+//  plate's front edge and carries the display, its clamp frame and the 3 ToF sensors.
+// =====================================================================
+nose_ext  = 14;                    // shell front face 14 mm past the plate (x 59 -> 73): clears the as-built Pico's Dupont plugs
+shell_x1  = foot / 2 + nose_ext;   // 73: shell front outer face
+skirt_z   = plate_z;               // where no plate is under it, the shell wall comes down to the belly line
+
+// display, from Waveshare's outline drawing (glass 84.2 sq, PCB 74.5 x 76.5); numbers below are for the board UPRIGHT
+dsp_flip   = true;       // mounted upside down (rotate the UI 180 in software): terminal block at the top, clear of the Pico; USB-C on the robot's right
+dsp_g      = 84.2;       // touch glass, square
+dsp_lcd    = [81.6, 82.4];  // LCD module back (y, z), centred on the glass
+dsp_t      = 5;          // [nominal, NOT needed] glass front -> LCD back; the clamp frame takes 3.6..7
+dsp_pcb    = [74.5, 76.5];  // PCB (y, z)
+dsp_pcb_dz = [4.5, 3.2]; // PCB margins inside the glass: bottom, top
+dsp_act    = [71.86, 70.18];
+dsp_act_dz = [6.3, 7.7]; // active area margins: bottom, top
+dsp_z0     = 31;         // glass bottom edge
+dsp_rec    = 0.8;        // glass sits in a pocket this deep in the front wall's inner face
+dsp_x1     = shell_x1 - shell_t + dsp_rec;   // 71.8: glass front
+term_dz    = [14.6, 23.9];  // green terminal block (bottom-wiring plug), above the glass bottom
+term_w     = 41;  term_h = 11;   // plug length; height off the PCB's back
+usbc_dz    = 31;         // USB-C centre above the glass bottom, on the +y (robot-left) edge
+
+// clamp frame (separate PETG print): presses the LCD back's border, 4 x M3x10 into bosses on the front wall
+cf_t       = 2.5;        // frame thickness
+cf_s       = 3.5;        // ears sit this far behind the frame's front face
+cf_ear     = 7;
+cf_boss_d  = 6.5;
+cf_boss_x0 = shell_x1 - 7.7;   // boss back ends (fixed); with dsp_t 3.6..7 the ears never touch them
+cf_pts     = [[17, dsp_z0 - 5], [-17, dsp_z0 - 5], [51, dsp_z0 + 80], [-51, dsp_z0 + 80]];   // [y, z] of the 4 screws
+
+// ToF sensors (VL53L0X boards, taped / hot-glued onto angled pads in the chin, chip over a window)
+tof_cliff_c   = [shell_x1 - 6.5, 34, 24];   // chip centre [x, |y|, z]; looks 35 deg below horizontal, forward
+tof_cliff_ang = 35;
+tof_front_c   = [shell_x1 - 4, 0, 21];      // looks 13 deg up (lower edge of its cone stays level)
+tof_front_ang = 13;
+tof_pad       = [26, 16];         // pad face (along y, along the tilted direction)
+
+// round rocker switch, snaps into the shell's left wall near the back
+sw2_x     = -40;  sw2_z = 74;
+sw2_hole  = 20.2;    // panel hole; check with print_switch_test (holes 19.6 / 20.0 / 20.4 / 20.8)
+sw2_panel = 1.6;     // wall thinned to this around the hole so the clips lock
+sw2_body_d = 20;  sw2_body_l = 22;   // body + terminals behind the panel [nominal]
+
+// world-frame display features (after the flip)
+dsp_pcb_w  = dsp_flip ? [dsp_pcb_dz[1], dsp_pcb_dz[0]] : dsp_pcb_dz;    // PCB margins bottom, top
+dsp_act_w  = dsp_flip ? [dsp_act_dz[1], dsp_act_dz[0]] : dsp_act_dz;
+term_z_w   = dsp_flip ? [dsp_g - term_dz[1], dsp_g - term_dz[0]] : term_dz;
+usbc_side  = dsp_flip ? -1 : 1;                                         // +1 = robot's left
+usbc_z_w   = dsp_flip ? dsp_g - usbc_dz : usbc_dz;
+edge_z_w   = dsp_flip ? [dsp_g - 74, dsp_g - 24] : [24, 74];            // USB-C / TF / buttons stretch of that edge
