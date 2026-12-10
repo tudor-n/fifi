@@ -591,7 +591,7 @@ module tof_cone(l = 40) {   // view cone + margin, along -Z of a board frame
 }
 module tof_cuts() { for (sd = [-1, 1]) tofc_frame(sd) tof_cone(); toff_frame() tof_cone(); }
 
-// corner holder (left; print the mirror for the right): cap on the front deck leg = that leg's spacer (glued on, tapped like print_deck_spacers_tapped)
+// corner holder (left; print the mirror for the right): cap on the front deck leg = that leg's spacer (clamped by an M3x20 cut to 16 mm, no glue)
 module tof_holder(side = 1) {
     leg = [deck_legs[2][0], deck_legs[2][1]];   // (53, 50.5)
     h = deck_z - deck_leg_top;
@@ -607,7 +607,7 @@ module tof_holder(side = 1) {
                 translate([-4, -13, 0]) cube([8, 25.8, 2]);
             }
         }
-        translate([leg[0], leg[1], 0]) cylinder(d = m3_tap_d, h = 100, $fn = 20);   // tap hole: glue the cap on the leg, deck M3x10 bites into it
+        translate([leg[0], leg[1], 0]) cylinder(d = m3_d, h = 100, $fn = 20);   // clearance: an M3x20 cut to 16 mm clamps deck -> cap -> leg (7 mm in the leg)
         tofc_frame(1) tof_cone();
     }
 }

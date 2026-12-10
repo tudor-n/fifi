@@ -7,7 +7,7 @@
 - **Switch:** round rocker in the left wall near the back (x -40, z 74). The wall is thinned to 1.6 mm round the hole so the clips lock; `print_switch_test` picks the hole size (19.6 / 20.0 / 20.4 / 20.8).
 - **Mid deck:** 6 mm higher (z 52; the Pico's Dupont plugs reach ~z 50), on 4 loose spacers (`print_deck_spacers`) over the printed legs, with **4 × M3×16**. Front cut for the display's back and plug. Speaker 26 mm on the back wall right of centre, amp under the switch (back left), button in the back-right corner. Well ~69 mm deep.
 - **v4.1 (10 Dec): the ToF sensors sit on the chassis, the shell just has windows** (it pops on/off without disturbing them; windows have 3 mm extra room all round):
-  - `print_tof_holders` (left + right): each cap REPLACES the spacer on a front deck leg (glued on like `print_deck_spacers_tapped`; the deck's M3x10 screws into its tap hole); an arm reaches into the nose corner, the pad holds a GY-VL53L0XV2 (back of the board taped/hot-glued to the pad's underside, chip facing away) looking down, outward and a bit forward: spot ~4 mm outside her side, level with the nose, ~35 mm away (edge-route plan, 8 Dec).
+  - `print_tof_holders` (left + right): each cap REPLACES the spacer on a front deck leg, clamped by an M3x20 cut to 16 mm (deck -> cap -> 7 mm into the leg), no glue; an arm reaches into the nose corner, the pad holds a GY-VL53L0XV2 (back of the board taped/hot-glued to the pad's underside, chip facing away) looking down, outward and a bit forward: spot ~4 mm outside her side, level with the nose, ~35 mm away (edge-route plan, 8 Dec).
   - `print_tof_front_clip`: pushes onto the plate's front edge under the screen; board on its pad, chip forward, tilted 13 deg up.
   - `print_pico_end_bracket`: M3x10 into the free front-left shelf post; its pad sits under the Pico's USB end, 2 x M1.7x6 through the Pico's holes there (the Pico was held by one screw). Holes from the as-built model: if one is off, poke a new 1.4 mm pilot in the solid pad.
   - Deck spacers: only the 2 REAR legs need one now (`print_deck_spacers_tapped`, glued on, M3x10 - no M3x16 needed).
@@ -104,7 +104,7 @@ Everything is sized for **M3×10** as the short screw (M3×8 also works everywhe
 | Shelves → posts | 4 (battery shelf) + 2 (Pico mounts, front corner posts only) × M3×10 | none (self-tapping into the posts) |
 | IMU → post | 1 × M3×10 | none (self-tapping) |
 | Wheel tubs → mid deck | 2 × M3×10, countersunk, from the top of the deck | none (self-tapping) |
-| Mid deck → legs | 4 × M3×10, countersunk, from the top of the deck into the tapped spacers (rear) / the ToF holders' caps (front), both glued onto the legs | none (self-tapping) |
+| Mid deck → legs | rear: 2 × M3×10 into the tapped spacers glued on the legs; front: 2 × M3×20 **cut to 16 mm** through the deck and the ToF holders' caps into the legs | none (self-tapping) |
 | Pico end bracket | v4.1: 1 × M3×10 into the front-left shelf post + 2 × M1.7×6 through the Pico | none (self-tapping) |
 | Display → shell | v4: clamp frame, 4 × M3×10 into the bosses on the front wall (screw from behind, shell upside down on the table, before it goes on the robot) | none |
 | ToF boards → holder pads | v4.1: double-sided foam tape or hot glue, chip facing away from the pad, centred | — |
