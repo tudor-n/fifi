@@ -589,7 +589,51 @@ module tof_boards() {   // GY-VL53L0XV2: ~25 x 12, chip in the middle
 module tof_cone(l = 40) {   // view cone + margin, along -Z of a board frame
     hull() { translate([-5, -4, -1.7]) cube([10, 8, 0.1]); translate([-(5 + l * 0.24 + tof_win_m), -(4 + l * 0.24 + tof_win_m), -l]) cube([2 * (5 + l * 0.24 + tof_win_m), 2 * (4 + l * 0.24 + tof_win_m), 0.1]); }
 }
-module tof_cuts() { for (sd = [-1, 1]) tofc_frame(sd) tof_cone(); toff_frame() tof_cone(); }
+module cheek_cut() {   // tidy rounded notch at each bottom front corner of the nose (the edge sensors look out through it)
+    for (sy = [-1, 1]) mirror([0, sy < 0 ? 1 : 0, 0]) hull() {
+        translate([cheek[0], cheek[1], skirt_z - 5]) cube([30, 30, 1]);
+        for (dx = [cheek[0] + cheek[3], 100], dy = [cheek[1] + cheek[3], 100]) translate([dx, dy, cheek[2] - cheek[3]]) sphere(r = cheek[3], $fn = 32);
+    }
+}
+module tof_cuts() {   // corner alcoves + a tidy rounded window for the front sensor (chip + its cone + 1.5 mm tolerance)
+    cheek_cut();
+    translate([shell_x1 - shell_t - 1, 0, toff_c[2] + 1.6]) rotate([0, 90, 0]) linear_extrude(shell_t + 2) offset(r = 2) square([11 - 4, 12 - 4], center = true);
+}
+// v4.2 closed chin: shell front wall stops at seam_z between the alcoves; the cover screws up into 2 bosses
+module chin_zone() translate([foot / 2 + 0.3, -cheek[1], skirt_z - 5]) cube([40, 2 * cheek[1], seam_z - skirt_z + 5]);
+module chin_bosses() for (sy = [-1, 1]) hull() {
+    translate([shell_x1 - shell_t - 0.01, sy * chin_scr - 3, seam_z]) cube([0.5, 6, 13]);
+    translate([shell_x1 - shell_t - 5, sy * chin_scr - 3, seam_z]) cube([5, 6, 8]);
+}
+module chin_pilots() for (sy = [-1, 1]) translate([shell_x1 - shell_t - 2.5, sy * chin_scr, seam_z - 1]) cylinder(d = m3_tap_d, h = 9, $fn = 20);
+module chin_round(o = 0) union() {   // keep-region: rounds the cover's front-bottom edge
+    translate([-200, -200, seam_z]) cube([400, 400, 400]);
+    translate([-200, -200, -10]) cube([200 + shell_x1 - chin_r, 400, 400]);
+    translate([shell_x1 - chin_r, 0, seam_z]) rotate([90, 0, 0]) cylinder(r = chin_r - o, h = 400, center = true, $fn = 48);
+}
+module chin_cover() {   // print 1, floor down. Goes on last, from below; 2 x M3x10 up into the shell
+    difference() {
+        intersection() { shell_box(0, skirt_z, seam_z, 0.01); chin_round(0); translate([foot / 2 + 0.3, -(cheek[1] - 0.5), skirt_z]) cube([30, 2 * (cheek[1] - 0.5), seam_z - skirt_z]); }
+        intersection() { shell_box(-chin_t, skirt_z + chin_t, seam_z + 1, 0.01); chin_round(chin_t); translate([foot / 2 + 0.3 + chin_t, -(cheek[1] - 0.5 - chin_t), 0]) cube([30, 2 * (cheek[1] - 0.5 - chin_t), 100]); }
+        translate([foot / 2, -10, skirt_z - 1]) cube([3.6, 20, 10]);   // slot: the front clip's spine passes here
+        for (sy = [-1, 1]) translate([shell_x1 - shell_t - 2.5, sy * chin_scr, skirt_z - 1]) { cylinder(d = m3_d, h = 10, $fn = 20); cylinder(d1 = 6.4, d2 = m3_d, h = 1 + 1.6, $fn = 20); }
+    }
+    for (sy = [-1, 1]) translate([shell_x1 - shell_t - 5, sy * chin_scr - 3, skirt_z]) difference() { cube([5, 6, seam_z - skirt_z - 0.2]); translate([2.5, 3, -1]) cylinder(d = m3_d, h = 10, $fn = 20); translate([2.5, 3, -0.01]) cylinder(d1 = 6.4, d2 = m3_d, h = 1.6, $fn = 20); }   // screw columns
+}
+// black mask for a ToF board: sits on the chip side (double-sided tape), hides the purple, chip shows through
+module tof_mask() {
+    difference() {
+        translate([-mask[1] / 2, -mask[0] / 2, -mask[2] - mask[3]]) cube([mask[1], mask[0], mask[2] + mask[3]]);
+        translate([-mask[1] / 2 + 1, -mask[0] / 2 + 1, -mask[3]]) cube([mask[1] - 2, mask[0] - 2, mask[3] + 1]);   // rim only round the edge
+        translate([-mask[4][1] / 2, -mask[4][0] / 2, -5]) cube([mask[4][1], mask[4][0], 10]);                       // chip opening
+    }
+}
+module tof_masks() { for (sd = [-1, 1]) tofc_frame(sd) translate([0, 0, -1.6]) tof_mask(); toff_frame() translate([0, 0, -1.6]) tof_mask(); }
+// black liner at the back of each alcove + a rib up to the holder's post (part of print_tof_holders)
+module cheek_liner(side = 1) mirror([0, side < 0 ? 1 : 0, 0]) {
+    translate([57.2, cheek[1], plate_top]) cube([1.2, 56.6 - cheek[1], cheek[2] + 2 - plate_top]);
+    translate([57.2, 55.4, cheek[2]]) cube([2.5, 1.4, deck_leg_top - cheek[2]]);
+}
 
 // corner holder (left; print the mirror for the right): cap on the front deck leg = that leg's spacer (clamped by an M3x20 cut to 16 mm, no glue)
 module tof_holder(side = 1) {
@@ -704,7 +748,10 @@ module outer_shell() {
                 plate_zone();   // over the plate the walls stop at the plate top
             }
             cf_bosses();
+            chin_bosses();
         }
+        chin_zone();
+        chin_pilots();
         // well opening
         translate([0, 0, top_z - 10]) cylinder(d = well_d + 0.4, h = 20, $fn = 160);   // the top lip covers the well rim
         // display: glass pocket + window over the active area with a 45-degree bezel chamfer

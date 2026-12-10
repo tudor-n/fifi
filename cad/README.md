@@ -11,6 +11,7 @@
   - `print_tof_front_clip`: pushes onto the plate's front edge under the screen; board on its pad, chip forward, tilted 13 deg up.
   - `print_pico_end_bracket`: M3x10 into the free front-left shelf post; its pad sits under the Pico's USB end, 2 x M1.7x6 through the Pico's holes there (the Pico was held by one screw). Holes from the as-built model: if one is off, poke a new 1.4 mm pilot in the solid pad.
   - Deck spacers: only the 2 REAR legs need one now (`print_deck_spacers_tapped`, glued on, M3x10 - no M3x16 needed).
+- **v4.2 (10 Dec): closed lower front.** Sides unchanged. Between the two corner alcoves the shell's front wall stops at z 14 and a separate **`print_chin_cover`** (black) closes the nose from below, front-bottom edge rounded r 4 - it goes on LAST, from underneath, 2 x M3x10 up into the shell (take it off first to lift the shell). Corner alcoves stay open (the edge sensors look out there; with the black chassis you only see black parts through them). **`print_tof_masks`** (3, black): taped on each board's chip side, 8 mm opening over the chip, hides the purple board. Front sensor moved up (chip z 22.5) to sit above the cover, behind a small rounded window. All 3 view cones checked clear (+1 mm). Colour renders with the planned faces: `renders/v42_colour_faces.png`, `v42_hero.png` (`render_v42.scad` + `render_tools/`).
 - Not used any more: the chassis' tall display brackets (left as they are; the nose clears them), the front shell tabs, the Pico mounts and the right-wall Pico USB opening. The old switch panel on the left front keeps its slot (a micro-USB panel extension can go in it later).
 - Old v3 deck/shell/tub STLs in `_old/`, old renders in `renders/_old/`.
 
@@ -87,7 +88,9 @@ All PETG unless noted. No supports needed in the orientation given, except one s
 | `print_switch_test` | 1 | v4. 2-minute print: push the switch into each hole, use the one that snaps and holds (`sw2_hole`) |
 | `print_tof_holders` | 1 (both) | v4.1. PETG, upside down as placed; tree supports on build plate only |
 | `print_tof_front_clip` | 1 | v4.1. PETG, on its side as placed |
-| `print_pico_end_bracket` | 1 | v4.1. PETG, bar on the bed; tree supports under the foot |
+| `print_pico_end_bracket` | 1 | v4.1. PETG, bar on the bed; tree supports under the foot (redesign pending: owner wants it flat, photo of the post + holes needed) |
+| `print_chin_cover` | 1 | v4.2. BLACK, floor down; 2 x M3x10 from below into the shell |
+| `print_tof_masks` | 3 (one file) | v4.2. BLACK, face down; double-sided tape on the rim |
 | `print_button_cap` | 1 | Flange down |
 
 About 240 g of filament for the whole robot (mid deck about 70 g, outer shell about 75 g).

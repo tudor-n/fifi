@@ -259,9 +259,16 @@ tofc_c    = [63.5, 43.5, 27];   // chip centre, left side (right mirrors)
 tofc_roll = 36;   // board rises outward: the beam goes down + outward
 tofc_fwd  = 15;   // and leans this far forward: spot ~4 mm outside her side, level with the nose, ~35 mm away
 // front sensor: on a clip that pushes onto the plate's front edge
-toff_c    = [68, 0, 21];        // chip centre; looks 13 deg up
+toff_c    = [65.5, 0, 22.5];    // chip centre; looks 13 deg up (v4.2: above the chin seam, room for its mask)
 toff_up   = 13;
 tof_win_m = 3;    // extra window margin all round (shell vs chassis tolerance)
 // Pico end bracket: on the free front-left post, 2 x M1.7 into the Pico's USB-end holes
 pb_post   = [41.5, 32];   // = fs_posts[3] (front-left shelf post, free)
 pico_holes_usb = [[41.5, 14], [52.9, 14]];   // as-built Pico (USB end), from the post it's screwed to
+cheek     = [57, 40.5, 28, 5];   // v4.1 corner cut-outs ("cheeks") at the nose's bottom corners for the edge sensors' beams: x from, |y| from, up to z, edge radius
+// v4.2 (10 Dec): closed lower front - chin cover, black liners + masks so the sensors don't show
+seam_z    = skirt_z + 4;    // 14: the shell's front wall stops here between the alcoves; the chin cover goes below
+chin_r    = 4;              // chin cover's front-bottom edge radius
+chin_t    = 1.6;
+chin_scr  = 25;             // |y| of the 2 M3x10 that hold the chin cover (from below)
+mask      = [22, 12, 0.8, 1.2, [8, 8]];   // opening: chip 4.4 x 2.4 + its 25 deg cone at 2 mm, either way round   // ToF mask: outer (Y, X), face thickness, rim height, chip opening (Y, X)
