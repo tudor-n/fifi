@@ -10,6 +10,7 @@ module robot(shell = true, alpha = 1) {
     vitamins();
     color("slategray") { wheel_tub(); mirror([0, 1, 0]) wheel_tub(); }
     color("lightsteelblue") { mid_deck(); deck_spacers(); }
+    color([0.85, 0.3, 0.55]) { tof_holders(); tof_front_clip(); } color("gold") pico_end_bracket();
     phase2_vitamins(); color("white") button_cap(); color([0.32, 0.33, 0.36]) clamp_frame();
     if (shell) color([0.92, 0.91, 0.87, alpha]) outer_shell();
 }

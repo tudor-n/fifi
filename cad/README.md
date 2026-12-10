@@ -6,6 +6,11 @@
 - **Chin** under the screen: 3 VL53L0X pads with windows: 2 cliff sensors (y ±34, looking forward-down 35°, ~42 mm to the desk, ~26 mm ahead of the nose) and 1 front sensor (centre, tilted up 13° so it doesn't see the desk). Tape or hot-glue each board onto its pad with the chip over the window (any board size up to 26 × 16).
 - **Switch:** round rocker in the left wall near the back (x -40, z 74). The wall is thinned to 1.6 mm round the hole so the clips lock; `print_switch_test` picks the hole size (19.6 / 20.0 / 20.4 / 20.8).
 - **Mid deck:** 6 mm higher (z 52; the Pico's Dupont plugs reach ~z 50), on 4 loose spacers (`print_deck_spacers`) over the printed legs, with **4 × M3×16**. Front cut for the display's back and plug. Speaker 26 mm on the back wall right of centre, amp under the switch (back left), button in the back-right corner. Well ~69 mm deep.
+- **v4.1 (10 Dec): the ToF sensors sit on the chassis, the shell just has windows** (it pops on/off without disturbing them; windows have 3 mm extra room all round):
+  - `print_tof_holders` (left + right): each cap REPLACES the spacer on a front deck leg (glued on like `print_deck_spacers_tapped`; the deck's M3x10 screws into its tap hole); an arm reaches into the nose corner, the pad holds a GY-VL53L0XV2 (back of the board taped/hot-glued to the pad's underside, chip facing away) looking down, outward and a bit forward: spot ~4 mm outside her side, level with the nose, ~35 mm away (edge-route plan, 8 Dec).
+  - `print_tof_front_clip`: pushes onto the plate's front edge under the screen; board on its pad, chip forward, tilted 13 deg up.
+  - `print_pico_end_bracket`: M3x10 into the free front-left shelf post; its pad sits under the Pico's USB end, 2 x M1.7x6 through the Pico's holes there (the Pico was held by one screw). Holes from the as-built model: if one is off, poke a new 1.4 mm pilot in the solid pad.
+  - Deck spacers: only the 2 REAR legs need one now (`print_deck_spacers_tapped`, glued on, M3x10 - no M3x16 needed).
 - Not used any more: the chassis' tall display brackets (left as they are; the nose clears them), the front shell tabs, the Pico mounts and the right-wall Pico USB opening. The old switch panel on the left front keeps its slot (a micro-USB panel extension can go in it later).
 - Old v3 deck/shell/tub STLs in `_old/`, old renders in `renders/_old/`.
 
@@ -76,10 +81,13 @@ All PETG unless noted. No supports needed in the orientation given, except one s
 | `print_battery_shelf` | 1 | Holds the 2S holder |
 | `print_wheel_tub` + `print_wheel_tub_R` | 1 + 1 | v4 (6 mm taller). Liner face down |
 | `print_mid_deck` | 1 | v4. Deck side down, about 70 mm tall. Natural (translucent) PETG lets the bottle sensor see through the 0.6 mm skin under the well; otherwise use a microswitch there |
-| `print_deck_spacers` | 4 (one file) | v4. Go between the chassis' deck legs and the deck |
+| `print_deck_spacers_tapped` | 2 of the 4 | v4b/v4.1. Glued on the REAR deck legs (the front legs get the ToF holders' caps); M3x10 from the deck |
 | `print_outer_shell` | 1 | v4. **Matte PLA**, top on the bed, 114 mm tall. Supports only if your slicer asks for the display window's top edge (a 72 mm bridge) |
 | `print_display_frame` | 1 | v4. PETG, the screen side on the bed; tree supports "on build plate only" under the 4 ears |
 | `print_switch_test` | 1 | v4. 2-minute print: push the switch into each hole, use the one that snaps and holds (`sw2_hole`) |
+| `print_tof_holders` | 1 (both) | v4.1. PETG, upside down as placed; tree supports on build plate only |
+| `print_tof_front_clip` | 1 | v4.1. PETG, on its side as placed |
+| `print_pico_end_bracket` | 1 | v4.1. PETG, bar on the bed; tree supports under the foot |
 | `print_button_cap` | 1 | Flange down |
 
 About 240 g of filament for the whole robot (mid deck about 70 g, outer shell about 75 g).
@@ -96,9 +104,10 @@ Everything is sized for **M3×10** as the short screw (M3×8 also works everywhe
 | Shelves → posts | 4 (battery shelf) + 2 (Pico mounts, front corner posts only) × M3×10 | none (self-tapping into the posts) |
 | IMU → post | 1 × M3×10 | none (self-tapping) |
 | Wheel tubs → mid deck | 2 × M3×10, countersunk, from the top of the deck | none (self-tapping) |
-| Mid deck → legs | v4: 4 × **M3×16**, countersunk, from the top of the deck, through the 6 mm spacers (7 mm into each leg) | none (self-tapping) |
+| Mid deck → legs | 4 × M3×10, countersunk, from the top of the deck into the tapped spacers (rear) / the ToF holders' caps (front), both glued onto the legs | none (self-tapping) |
+| Pico end bracket | v4.1: 1 × M3×10 into the front-left shelf post + 2 × M1.7×6 through the Pico | none (self-tapping) |
 | Display → shell | v4: clamp frame, 4 × M3×10 into the bosses on the front wall (screw from behind, shell upside down on the table, before it goes on the robot) | none |
-| ToF boards → chin pads | v4: double-sided foam tape or hot glue | — |
+| ToF boards → holder pads | v4.1: double-sided foam tape or hot glue, chip facing away from the pad, centred | — |
 | Pico → mount pegs | 4 × **M1.7×6** through the Pico's mounting holes (buy 4 more M1.7 for the shell: it needs 12) | none (1.4 mm pilot holes) |
 | Outer shell → chassis tabs and deck bosses | v4: 10 × **M1.7×6** Phillips, horizontal through the walls (the 2 front chassis tabs are behind the nose now) | none (1.4 mm pilot holes) |
 

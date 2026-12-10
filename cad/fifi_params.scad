@@ -250,3 +250,18 @@ term_z_w   = dsp_flip ? [dsp_g - term_dz[1], dsp_g - term_dz[0]] : term_dz;
 usbc_side  = dsp_flip ? -1 : 1;                                         // +1 = robot's left
 usbc_z_w   = dsp_flip ? dsp_g - usbc_dz : usbc_dz;
 edge_z_w   = dsp_flip ? [dsp_g - 74, dsp_g - 24] : [24, 74];            // USB-C / TF / buttons stretch of that edge
+
+// =====================================================================
+//  v4.1 (10 Dec): ToF sensors held by the CHASSIS (shell just has windows), Pico end bracket
+// =====================================================================
+// corner (edge) sensors: on 2 holders that replace the FRONT deck spacers (clamped by the deck screws)
+tofc_c    = [63.5, 43.5, 27];   // chip centre, left side (right mirrors)
+tofc_roll = 36;   // board rises outward: the beam goes down + outward
+tofc_fwd  = 15;   // and leans this far forward: spot ~4 mm outside her side, level with the nose, ~35 mm away
+// front sensor: on a clip that pushes onto the plate's front edge
+toff_c    = [68, 0, 21];        // chip centre; looks 13 deg up
+toff_up   = 13;
+tof_win_m = 3;    // extra window margin all round (shell vs chassis tolerance)
+// Pico end bracket: on the free front-left post, 2 x M1.7 into the Pico's USB-end holes
+pb_post   = [41.5, 32];   // = fs_posts[3] (front-left shelf post, free)
+pico_holes_usb = [[41.5, 14], [52.9, 14]];   // as-built Pico (USB end), from the post it's screwed to

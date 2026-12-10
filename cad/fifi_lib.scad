@@ -497,9 +497,9 @@ module wheel_tub() {   // left side, robot coordinates
 //  v4: 6 mm higher (Pico Dupont plugs), spacers down to the printed chassis legs, front cut for the display.
 // =====================================================================
 module deck2d() { offset(-(shell_t + shell_gap)) plate2d(); }
-// loose spacers (print 4): lift the v4 deck from the printed legs (z 46) to z 52
+// loose spacers (print 2, rear legs; the ToF holders' caps are the front ones): lift the v4 deck from the printed legs (z 46) to z 52
 module deck_spacer() { difference() { translate([-3, -3, 0]) cube([6, 6, deck_z - deck_leg_top]); translate([0, 0, -1]) cylinder(d = m3_d, h = 20, $fn = 20); } }
-module deck_spacers() { for (p = deck_legs) translate([p[0], p[1], deck_leg_top]) deck_spacer(); }
+module deck_spacers() { for (p = [deck_legs[0], deck_legs[1]]) translate([p[0], p[1], deck_leg_top]) deck_spacer(); }
 module mid_deck() {   // trimmed to the outer shell's inside, so nothing can poke into it
     intersection() { mid_deck_raw(); rounded_box(-(shell_t + shell_gap), 0, top_z - shell_t - shell_gap, top_r - shell_t); }
 }
@@ -575,24 +575,75 @@ module shell_box(o, z0, z1, r) {
 }
 module plate_zone() { translate([0, 0, skirt_z - 2]) linear_extrude(plate_top - skirt_z + 2.3) offset(0.3) plate2d(); }
 
-// ToF pads: local frame with +X = the sensor's view direction, origin = chip centre
-module tof_frame(c, ang) { translate(c) rotate([0, ang, 0]) children(); }
-function tof_list() = [[[tof_cliff_c[0], tof_cliff_c[1], tof_cliff_c[2]], tof_cliff_ang],
-                       [[tof_cliff_c[0], -tof_cliff_c[1], tof_cliff_c[2]], tof_cliff_ang],
-                       [tof_front_c, -tof_front_ang]];
-module tof_pads() {
-    difference() {
-        intersection() {
-            union() for (t = tof_list()) tof_frame(t[0], t[1]) translate([0, -tof_pad[0] / 2, -tof_pad[1] / 2]) cube([14, tof_pad[0], tof_pad[1]]);
-            shell_box(-eps, skirt_z, top_z, top_r);
+// ---------- v4.1 ToF sensors on the chassis
+// board frame: local XY = board plane, -Z = where the chip looks, Y = the board's 25 mm side, X = its 12 mm side
+module tofc_frame(side = 1) {
+    mirror([0, side < 0 ? 1 : 0, 0]) translate(tofc_c)
+        rotate(a = -tofc_fwd, v = [0, cos(tofc_roll), sin(tofc_roll)]) rotate([tofc_roll, 0, 0]) children();
+}
+module toff_frame() { translate(toff_c) rotate([0, -90 - toff_up, 0]) children(); }
+module tof_boards() {   // GY-VL53L0XV2: ~25 x 12, chip in the middle
+    for (sd = [-1, 1]) tofc_frame(sd) color("purple") translate([-6, -12.5, -1.6]) cube([12, 25, 1.6]);
+    toff_frame() color("purple") translate([-6, -12.5, -1.6]) cube([12, 25, 1.6]);
+}
+module tof_cone(l = 40) {   // view cone + margin, along -Z of a board frame
+    hull() { translate([-5, -4, -1.7]) cube([10, 8, 0.1]); translate([-(5 + l * 0.24 + tof_win_m), -(4 + l * 0.24 + tof_win_m), -l]) cube([2 * (5 + l * 0.24 + tof_win_m), 2 * (4 + l * 0.24 + tof_win_m), 0.1]); }
+}
+module tof_cuts() { for (sd = [-1, 1]) tofc_frame(sd) tof_cone(); toff_frame() tof_cone(); }
+
+// corner holder (left; print the mirror for the right): cap on the front deck leg = that leg's spacer (glued on, tapped like print_deck_spacers_tapped)
+module tof_holder(side = 1) {
+    leg = [deck_legs[2][0], deck_legs[2][1]];   // (53, 50.5)
+    h = deck_z - deck_leg_top;
+    mirror([0, side < 0 ? 1 : 0, 0]) difference() {
+        union() {
+            translate([leg[0] - 3, leg[1] - 3, deck_leg_top]) cube([6, 6, h]);                     // cap = spacer
+            translate([leg[0] - 3, 49.5, deck_leg_top]) cube([66 - (leg[0] - 3), 6, h]);             // arm forward into the nose
+            hull() {                                                                               // post down to the pad
+                translate([58.5, 50.5, deck_leg_top + 1]) cube([7.5, 5, 2]);
+                mirror([0, 0, 0]) tofc_frame(1) translate([-4, 10.3, 0]) cube([8, 2.5, 2]);
+            }
+            tofc_frame(1) difference() {                                                           // pad behind the board
+                translate([-4, -13, 0]) cube([8, 25.8, 2]);
+            }
         }
-        plate_zone();
+        translate([leg[0], leg[1], 0]) cylinder(d = m3_tap_d, h = 100, $fn = 20);   // tap hole: glue the cap on the leg, deck M3x10 bites into it
+        tofc_frame(1) tof_cone();
     }
 }
-module tof_cuts() {
-    for (t = tof_list()) tof_frame(t[0], t[1]) {
-        translate([-0.1, -8, -6]) cube([1.6, 16, 12]);   // relief: chip + nearby parts sit in it
-        hull() { translate([-0.5, -3.5, -2.5]) cube([0.5, 7, 5]); translate([16, -7, -5.5]) cube([0.1, 14, 11]); }   // view cone through the wall
+module tof_holders() { tof_holder(1); tof_holder(-1); }
+
+// front sensor clip: pushes onto the plate's front edge (2.9 mm jaws on the 3 mm plate; a drop of superglue)
+module tof_front_clip() {
+    difference() {
+        union() {
+            translate([53.5, -9, plate_top]) cube([foot / 2 - 53.5 + 0.6, 18, 2]);                 // top jaw
+            translate([54.5, -9, plate_z - 2.5 + 0.1]) cube([foot / 2 - 54.5 + 0.6, 18, 2.5]);     // bottom jaw
+            translate([foot / 2 + 0.6, -9, plate_z - 2.4]) cube([2, 18, plate_top + 2 - plate_z + 2.4]);   // spine
+            hull() {
+                translate([foot / 2 + 0.6, -9, plate_top]) cube([2, 18, 2]);
+                toff_frame() translate([-4, -12.5, 0]) cube([2, 25, 2]);
+            }
+            toff_frame() translate([-4, -12.5, 0]) cube([8, 25, 2]);                                 // pad behind the board
+        }
+        toff_frame() tof_cone();
+    }
+}
+
+// Pico end bracket: screws onto the free front-left post (M3x10), its plate sits under the Pico's USB end
+// (top flush with the Pico's underside); 2 x M1.7x6 down through the Pico's two holes there
+module pico_end_bracket() {
+    zt = front_shelf_z;  zb = zt - 2.5;   // plate under the Pico: z 21.5-24
+    difference() {
+        union() {
+            translate([pb_post[0] - 3, pb_post[1] - 3.5, zt]) cube([6, 7, 3]);                    // foot on the post top
+            translate([pb_post[0] - 3, pb_post[1] - 3.5 - 2, zb]) cube([pb_post[0] + 9 - (pb_post[0] - 3), 2, zt + 3 - zb]);   // web down the post's front
+            translate([pb_post[0] + 3, 11, zb]) cube([6, pb_post[1] - 3.5 - 11, 2.5]);            // bar (clear of the caster screw head at x 41)
+            translate([pico_holes_usb[0][0] - 3.2, 11, zb]) cube([pico_holes_usb[1][0] - pico_holes_usb[0][0] + 6.4, 5.5, 2.5]);   // pad under the holes
+        }
+        translate([pb_post[0], pb_post[1], 0]) cylinder(d = m3_d, h = 60, $fn = 20);
+        for (hp = pico_holes_usb) translate([hp[0], hp[1], zb - 1]) cylinder(d = m17_pilot, h = 5, $fn = 12);
+        for (x = [pico_ab_cx - 8.89, pico_ab_cx + 8.89]) translate([x - 1.6, 0, zb - 1]) cube([3.2, 30, 5]);   // pin rows' solder stubs
     }
 }
 
@@ -652,7 +703,6 @@ module outer_shell() {
                 shell_box(-shell_t, skirt_z - 1, top_z - shell_t, top_r - shell_t);
                 plate_zone();   // over the plate the walls stop at the plate top
             }
-            tof_pads();
             cf_bosses();
         }
         // well opening
@@ -717,7 +767,6 @@ module eyes() {   // two ovals on the screen, for the look
     color("white") for (sy = [-1, 1]) translate([shell_x1 - shell_t + dsp_rec + 0.1, sy * 15, dsp_z0 + dsp_g / 2 + 4])
         rotate([0, 90, 0]) scale([1.5, 1, 1]) cylinder(r = 7, h = 0.1);
 }
-module tof_boards() { for (t = tof_list()) tof_frame(t[0], t[1]) color("purple") translate([-1.6 - 0.2, -12.5, -6.5]) cube([1.6, 25, 13]); }
 module speaker() { color("dimgray") translate([-in_face + shell_gap + 0.2, spk_y, spk_z]) rotate([0, 90, 0]) cylinder(d = spk_d, h = spk_t); }
 module amp_board() { color("darkred") translate([amp_xy[0] - amp_l / 2, amp_xy[1] - amp_l / 2, deck_top + 2]) cube([amp_l, amp_l, 1.6]); }
 module button_switch() { color("black") translate([btn_xy[0] - 6, btn_xy[1] - 6, top_z - shell_t - 6 - 3.6]) cube([12, 12, 3.6]); }
