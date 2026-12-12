@@ -29,6 +29,7 @@ fifi's business.
 | `GET /appy/state` | `{live, awake, limp, arm, page_open, busy, moving, held, voice_mode, appy_mode, seq}`. For fifi: `live` = the remote toggle; `awake` = the motors are enabled; `limp` = parked and off; `arm` = `"up"` when the Pico answers on UART, else `"lost"`; `page_open` = true (her face is her page); `held` = `"bottle"` when the well sensor sees one, else null. Extra keys are fine (`battery_pct`, `docked`, `mission`, `where`). |
 | `POST /appy/say {text, need_wake, intent}` | A phrase, as Tudor would say it. Reply: `{id, kind, cmd, ok, result, pending}`. `kind` is `command`, `unknown`, `nowake` (with `need_wake`, her name wasn't said) or `wake` (only her name). A trip is `pending` and ends with a `done` event. |
 | `POST /appy/stop` | Stop now. `{ok, result}`. |
+| `POST /appy/talking {on}` | Optional: Appy is talking. Only matters once fifi has ears of her own (ignore what they hear meanwhile, a stop apart). Answer `{"ok": true}`. |
 | `POST /appy/wake`, `POST /appy/sleep` | Optional: answer `{"ok": false, "result": "fifi has no wake-up"}` until there is one (she has a power switch, not a strip outlet). |
 | `GET /appy/events?since=N&mode=banter\|focus&wait=S` | A long poll, at most 5 s: `{seq, events}`. Events: `done {id, cmd, ok, result, held}` when a job ends; `live {on}` when the remote toggle changes; `stopped {by}`; optionally `report {did, why}` (her reaction, for Appy to comment on). Each poll also means "Appy is here, in this mode". |
 
@@ -48,6 +49,8 @@ At least these. fifi can match them with a small table, since there's no speech 
 Whisper writes it: "fi fi", "fee fee", "phi phi").
 
 ## Done events
+
+A trip cut short by a stop is `ok: false` ("stopped before it got there"), never "done".
 
 A trip's `done` is ok when she arrived. When she didn't, `result` says why in plain words, because
 Appy says that line out loud. Examples: "stopped: a cliff ahead at the keyboard", "the battery is
