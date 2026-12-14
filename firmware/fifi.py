@@ -37,6 +37,9 @@ NUDGE = 0.33                              # duty used to close the last few coun
 NUDGE_STEP = 0.05                         # ... raised by this every NUDGE_EVERY s the wheel doesn't move
 NUDGE_EVERY = 0.15                        #     (floor pivots need more than the bench)
 NUDGE_MAX = 0.60
+TURN_BOOST_ERR = 3.0                      # deg: a turn whose wheels didn't move and is this far off gets one harder go:
+TURN_BOOST_NUDGE = 0.80                   # ... nudge up to this duty (MAX_DUTY) ...
+TURN_BOOST_S = 1.2                        # ... for up to this long
 SMALL_TURN_GAIN = 1.4                     # small turn corrections: ask this much more (gearbox slack)
 ZUPT_K = 0.3                              # standing still: blend this much of the measured rate into the gyro bias
 ZUPT_SKIP_MS = 120                        # ... after skipping this long (the body settles after braking)
@@ -68,22 +71,121 @@ SPIKE_G = 0.2                             # per-reading clamp for the roll/pitch
 # Only checked while the profile moves at constant speed (accelerating/braking also shows on x); a normal
 # crossing pitches her only for the ~4 cm between caster and wheels (~0.1 s at speed, ~0.4 s crawling).
 PITCH_AXIS = 0
-MAX_STUCK_PITCH_G = 0.045                 # ~2.6 deg NOSE-UP only (+): caster up on a step (run 1: +3.4).
+MAX_STUCK_PITCH_G = 0.050                 # ~2.9 deg NOSE-UP only (+): caster up on a step (run 1: +3.4).
+                                          # 14 Dec: was 0.045 / 0.6 s - false stop on the back lane with a 600 ml
+                                          # bottle on the deck (2.6 deg, owner: she'd have cleared it).
                                           # Nose-down dips on the mat by the keyboard (2-3.5 deg) gave a false
                                           # stop in run 23; wall climbs show as roll -> the roll stop.
-STUCK_PITCH_S = 0.6
+STUCK_PITCH_S = 1.0
 STALL_DUTY = 0.50                         # this much duty and no counts for STALL_S -> stop
 STALL_S = 0.6
 MAX_POS_ERR = 60                          # counts (~8 cm) behind/ahead of the reference -> stop
 MAX_CAL_SPREAD = 4.0                      # deg/s gyro spread while calibrating = robot moved
 DEBOUNCE_US = 1000
 IMU_ADDR = 0x68
+# ---- ToF guards (14 Dec): 3 x VL53L0X on their own bus (SoftI2C SDA GP0, SCL GP1) ----
+# Hand calibration on a bare desk edge (wheel outer face to the edge): RIGHT corner flat ~35 until ~2-3 mm
+# before the wheel reaches the edge, 124 flush, 407 5 mm over; LEFT corner flat ~52, 63 flush, 162 5 mm over.
+# Two keyboard runs (incl. the mat climb) never went 25 above baseline. Opt-in: start(tof=True).
+TOF_XSHUT = {"front": 16, "left": 22, "right": 20}   # AS BUILT: the GP20 (pin 26) sensor is in her RIGHT corner
+TOF_ADDR = {"front": 0x30, "left": 0x31, "right": 0x32}
+EDGE_RISE = {"left": 25, "right": 25}     # mm above the start-up baseline = the desk ends under that spot
+EDGE_N = 2                                # consecutive readings (~40 ms)
+FRONT_STOP = 60                           # mm: something right in front (forward drives only)
+FRONT_N = 4
 GYRO_SCALE = 1.0                          # true rate / gyro rate; MPU-6500 sensitivity is +/-3 % from the
                                           # factory - measure with main_spin.py (4 turns each way)
 
 
 class SafetyStop(Exception):
     pass
+
+
+class Tofs:
+    """The three ToF sensors in continuous mode. poll() is one cheap register read per sensor, so it can run
+    every 10 ms control tick. check() raises SafetyStop on an edge under a corner or an obstacle in front."""
+    NAMES = ("front", "left", "right")
+
+    def __init__(self):
+        from machine import SoftI2C
+        from vl53l0x import VL53L0X
+        self.bus = SoftI2C(sda=Pin(0), scl=Pin(1), freq=400000)
+        self.x = {n: Pin(TOF_XSHUT[n], Pin.OUT, value=0) for n in self.NAMES}   # all off -> back to 0x29
+        time.sleep_ms(20)
+        self.s = {}
+        for n in self.NAMES:
+            self.x[n].value(1)
+            time.sleep_ms(10)
+            s = VL53L0X(self.bus)
+            s.set_address(TOF_ADDR[n])
+            s.init()
+            s.set_timing_budget_us(20000)
+            s.start_continuous()
+            self.s[n] = s
+        self.mm = {n: None for n in self.NAMES}
+        self.base = {}
+        self.hits = {n: 0 for n in self.NAMES}
+        self.errors = 0
+        self.armed = {"front": True, "left": True, "right": True}
+        self.peak = {"left": 0, "right": 0}    # highest corner readings, lowest front reading while checked
+        self.front_min = 9999
+
+    def poll(self):
+        """Read whatever is new; returns the names that got a fresh reading."""
+        new = []
+        for n in self.NAMES:
+            try:
+                v = self.s[n].poll_mm()
+            except OSError:
+                self.errors += 1
+                continue
+            if v is not None:
+                self.mm[n] = v
+                new.append(n)
+        return new
+
+    def calibrate(self, ms=600):
+        """Baselines while she stands flat on the desk (median of each sensor)."""
+        vals = {n: [] for n in self.NAMES}
+        t0 = time.ticks_ms()
+        while time.ticks_diff(time.ticks_ms(), t0) < ms:
+            for n in self.poll():
+                vals[n].append(self.mm[n])
+            time.sleep_ms(5)
+        for n, v in vals.items():
+            if not v:
+                raise SafetyStop("ToF %s gives no readings" % n)
+            v.sort()
+            self.base[n] = v[len(v) // 2]
+        for n in ("left", "right"):
+            if self.base[n] > 90:
+                raise SafetyStop("ToF %s corner reads %d mm at start - not on the desk?" % (n, self.base[n]))
+
+    def check(self, forward):
+        for n in self.poll():
+            v = self.mm[n]
+            if n == "front":
+                if forward and v >= 5:
+                    self.front_min = min(self.front_min, v)
+                bad = forward and 5 <= v < FRONT_STOP
+                need = FRONT_N
+            else:
+                self.peak[n] = max(self.peak[n], v)
+                bad = v > self.base[n] + EDGE_RISE[n]
+                need = EDGE_N
+            self.hits[n] = self.hits[n] + 1 if (bad and self.armed[n]) else 0
+            if self.hits[n] >= need:
+                self.hits[n] = 0
+                if n == "front":
+                    raise SafetyStop("OBSTACLE in front: %d mm" % v)
+                raise SafetyStop("EDGE under the %s corner: %d mm (desk read %d) - wheel at the edge" % (n, v, self.base[n]))
+
+    def off(self):
+        for s in self.s.values():
+            try:
+                s.stop_continuous()
+            except OSError:
+                pass
 
 
 class Enc:
@@ -298,6 +400,8 @@ class Fifi:
         self.encR = Enc(14, 15)
         self.adc = ADC(26)
         self.imu = None
+        self.tof = None                       # Tofs once start(tof=True)
+        self.steer = None                     # straight drives: function -> extra heading target (deg)
         self.target = 0.0                     # absolute heading target (deg): straights hold it,
                                               # turns move it, so drift never accumulates
 
@@ -345,6 +449,8 @@ class Fifi:
     def off(self):
         self.stop()
         self.led.value(0)
+        if self.tof is not None:
+            self.tof.off()
 
     def _motor(self, fwd, back, enc, u):
         """u = signed duty. Small |u| -> 0 without touching the counting direction."""
@@ -363,7 +469,8 @@ class Fifi:
         return u
 
     # ---- start-up ----
-    def start(self, cal_s=2.0):
+    def start(self, cal_s=2.0, tof=False):
+        """tof=True: also set up the ToF guards (edge under a corner / obstacle in front -> SafetyStop)."""
         v = self.vbat()
         self.log("battery %.2f V (Pico) ~%.2f V real" % (v, v * 1.048))
         if v < MIN_VBAT_REST:
@@ -374,6 +481,12 @@ class Fifi:
                  % (tuple(self.imu.bias) + (spread,)))
         if spread > MAX_CAL_SPREAD and not self.bench:
             raise SafetyStop("robot moved during calibration (spread %.1f deg/s)" % spread)
+        if tof:
+            self.tof = Tofs()
+            self.tof.calibrate()
+            self.log("ToF guards on: desk under the corners L %d R %d mm, front %d mm (edge = +%d/+%d, obstacle < %d)"
+                     % (self.tof.base["left"], self.tof.base["right"], self.tof.base["front"],
+                        EDGE_RISE["left"], EDGE_RISE["right"], FRONT_STOP))
         self.imu.heading = 0.0
         self.target = 0.0
         self.led.value(1)
@@ -403,7 +516,8 @@ class Fifi:
             self._halt()
             raise
 
-    def _follow_loop(self, prof, kind, head_target=None, settle=SETTLE_COUNTS, until=None, radius=None):
+    def _follow_loop(self, prof, kind, head_target=None, settle=SETTLE_COUNTS, until=None, radius=None,
+                     nudge_max=NUDGE_MAX, settle_s=SETTLE_S):
         """prof.at(t) -> (s, v): kind 'drive' (both wheels s), 'turn' (left -s, right +s) or 'arc'
         (s along a circle of `radius` mm for her centre, + = curving left; head_target = heading at the start).
         Returns (moved_L_mm, moved_R_mm, max position error in counts)."""
@@ -436,7 +550,9 @@ class Fifi:
                 vL = vR = v
                 if head_target is not None and not self.bench:
                     # heading > target = turned left -> push left wheel ahead, right back
-                    off = HEAD_K * (TRACK / 2) * math.radians(self.imu.heading - head_target)
+                    # self.steer (14 Dec, lane keeping): optional function -> deg added to the target heading
+                    ht = head_target + (self.steer() if self.steer is not None else 0.0)
+                    off = HEAD_K * (TRACK / 2) * math.radians(self.imu.heading - ht)
                     xL += off
                     xR -= off
             elif kind == "arc":
@@ -462,7 +578,7 @@ class Fifi:
                 pos = (self.encL.pos, self.encR.pos)
                 if nudge_t is None or pos != nudge_pos:
                     nudge_t, nudge_pos = t, pos
-                elif t - nudge_t > NUDGE_EVERY and nudge < NUDGE_MAX:
+                elif t - nudge_t > NUDGE_EVERY and nudge < nudge_max:
                     nudge += NUDGE_STEP       # nothing moved: push harder
                     nudge_t = t
                 if abs(eL) > settle and abs(cL) < nudge:
@@ -474,6 +590,8 @@ class Fifi:
 
             # ---- safety ----
             if not self.bench:
+                if self.tof is not None:
+                    self.tof.check(forward=(kind == "drive" and v > 0))
                 if tilt > MAX_TILT_G:
                     if tilt_since is None:
                         tilt_since = t
@@ -528,7 +646,7 @@ class Fifi:
             if t >= prof.T:
                 if settle_t is None:
                     settle_t = t
-                if (abs(eL) <= settle and abs(eR) <= settle) or t - settle_t > SETTLE_S:
+                if (abs(eL) <= settle and abs(eR) <= settle) or t - settle_t > settle_s:
                     break
             time.sleep_ms(max(0, DT_MS - time.ticks_diff(time.ticks_ms(), now)))
         # brake 150 ms, then let it settle 150 ms - keep integrating the gyro every 10 ms the whole
@@ -672,26 +790,43 @@ class Fifi:
         h0 = self.imu.heading
         self.target += deg
         want = self.target - h0
-        for k in range(1 + tries):
+        tries_left = tries
+        boosted = False
+        k = 0
+        while True:
             arc = (TRACK / 2) * math.radians(want) * (1.0 if self.bench else TURN_SLIP)
             h1 = self.imu.heading
             mL, mR, emax = self._follow(Trap(arc, math.radians(rate) * TRACK / 2,
                                              math.radians(acc) * TRACK / 2), "turn",
-                                        settle=SETTLE_COUNTS if k == 0 else 1)
+                                        settle=SETTLE_COUNTS if k == 0 else 1,
+                                        nudge_max=TURN_BOOST_NUDGE if boosted else NUDGE_MAX,
+                                        settle_s=TURN_BOOST_S if boosted else SETTLE_S)
             got = self.imu.heading - h1
             err = self.target - self.imu.heading
             self.log("turn %+.0f deg (try %d): asked %+.1f, gyro %+.1f, wheels L %+.0f R %+.0f mm, left %+.1f"
                      % (deg, k + 1, want, got, mL, mR, err))
+            k += 1
             if self.bench or abs(err) < TURN_TOL:
                 break
             wheels = (abs(mL) + abs(mR)) / 2
-            if wheels < 0.3 * abs(arc):        # wheels hardly moved (tiny correction): accept it
+            if wheels < 0.3 * abs(arc):        # wheels hardly moved
+                # 14 Dec, 600 ml bottle on the deck: 8-10 deg turns on the mat didn't move the wheels at all and
+                # were 'accepted' as tiny corrections. A real miss gets one more go, pushing harder for longer.
+                if abs(err) > TURN_BOOST_ERR and not boosted:
+                    boosted = True
+                    self.log("  wheels didn't move - once more, pushing harder")
+                    want = err
+                    time.sleep_ms(200)
+                    continue
                 self.log("  correction too small to move the wheels - accepted")
                 break
             if abs(want) >= 20 and abs(got) < 0.3 * abs(want):
                 # a real turn's wheels moved but the body didn't: lifted / stuck. (Not for small
                 # corrections: reversing first eats gearbox slack, so they turn the body very little.)
                 raise SafetyStop("turn: wheels moved but the gyro saw %.1f deg - lifted or stuck?" % got)
+            if tries_left <= 0:
+                break
+            tries_left -= 1
             if abs(want) >= 20 and abs(got) > 1:
                 ratio = want / got            # slip / coast seen on a real turn
             else:

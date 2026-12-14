@@ -11,7 +11,7 @@ import time
 from machine import I2C, SoftI2C, Pin
 from vl53l0x import VL53L0X, DEFAULT_ADDR, OUT_OF_RANGE
 
-SENSORS = [("front", 16, 0x30), ("left", 20, 0x31), ("right", 22, 0x32)]   # name, XSHUT GP, new address
+SENSORS = [("front", 16, 0x30), ("left", 22, 0x31), ("right", 20, 0x32)]   # name, XSHUT GP, new address. AS BUILT 14 Dec: the GP20 (pin 26) sensor is in her RIGHT corner, GP22 (pin 29) in her LEFT
 IMU = 0x68
 SECONDS = 30
 

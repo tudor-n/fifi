@@ -24,8 +24,15 @@ import gc
 import math
 from array import array
 
-MODE = "dock"               # "run": full route + homing; "dock": climb onto the mat, then the homing end only
+MODE = "run"                # "run": full route + homing; "dock": climb onto the mat, then the homing end only
 X0 = 73
+# 14 Dec run 3: parallel on the 65 lane she was still -2.7 deg at the edge, the right corner read 53-63 (desk 37) and
+# +25 stopped her; peak 393 on the diagonal = her wheel really came within ~4 mm (the blind estimate said 65).
+# The lane IS that close, so on the route the guard only stops when the wheel is AT the edge (hand test: right
+# 124 flush, left 63 flush / 162 5 mm over). Steering away from the edge with it = next step.
+fifi.EDGE_RISE = {"left": 40, "right": 70}
+TOF = True                   # 14 Dec: ToF EDGE guards on (corners only; front off until it's tested - the laptop /
+                             # keyboard could sit < 6 cm ahead at the homing sidestep). Stop = wheel at the edge.
 GUIDE_FENCE = 35             # mm, the corner guide's fence offset from the front edge (v2 print = 35)
 START_C = GUIDE_FENCE + 59   # her centre line at the start (wheel outer face 58.5 + 0.5)
 HOME_C = START_C + 5         # the line she comes home on. 10 Dec, 5 dock runs: on the guide's own line her
@@ -35,12 +42,44 @@ HOME_C = START_C + 5         # the line she comes home on. 10 Dec, 5 dock runs: 
 LANE = 65.0
 DASH_V, DASH_A = 420, 700
 DIAG_OUT = 10                # proven on the out-run
-DIAG_BACK = 12               # 88 -> 65 mm in the room before the keyboard
+DIAG_BACK = 16               # 14 Dec route run: 12 asked, 8.1 got, room only 131 mm (the keyboard's right end) ->
+                             # 17 of the 27 mm needed, landed ~79, hit the keyboard's right slanted corner -> roll
+                             # stop. Steeper so a short turn still fits the room.
+DIAG_BACK_OLD = 12               # 88 -> 65 mm in the room before the keyboard
 BACK_DIAG_TRIM = 10          # mm: 11 Dec, owner: on the way back the diagonal towards the edge drives less (5, then 10: wheel still on the edge)
 LANE_BACK = 66.5             # back-run aim: middle of 63 (wheel on the edge) .. 70.5 (wheel on the wall).
                              # 9 Dec homing: aimed 65, landed 63.5 / 63.2 -> tipped once. (Out stays 65:
                              # 66 caught the keyboard's left slanted corner going out.)
 CORNER_CLEAR = 30
+LANE_MISS = 6                # mm towards the keyboard past the lane aim -> back up and try again
+TURN_MISS = 7                # deg still off after the turn back + its slow fix -> back up and try again
+                             # (14 Dec: a 10.8 deg turn back on the mat near the edge didn't move the wheels at all)
+EDGE_NEAR = 25               # parallel again and the drop-side corner reads this much over the desk = wheel ~at the edge
+STEP_TRIES = 3               # step-over attempts before giving up
+RETREAT_MAX = 70             # mm backed up to try the step-over again ...
+RETREAT_ANG = 12             # ... at this angle, tail AWAY from the problem (owner 14 Dec: backing up straight kept
+                             # her wheel at the edge - thermos run hung). 70 mm at 12 deg = ~15 mm sideways.
+# Lane keeping along the keyboard wall (14 Dec: 3 runs stopped mid-wall by the edge guard - the blind sideways
+# estimate puts her a few mm closer to the edge than it thinks). The heading target leans KY deg per mm of
+# lane error (max MAX_STEER). Whenever the drop-side corner starts to see the edge while she's ~parallel, the
+# estimate is ANCHORED there (hand test: right corner rises ~2-3 mm before the wheel reaches the edge -> centre
+# ~61.5; the left one only at the wheel line -> ~58.5).
+KY = 0.5                     # 14 Dec bottle run: 0.3 (1 deg for the usual 3.5 mm) didn't get her off the edge in
+MAX_STEER = 3.5              # 400 mm - the right corner read +13..+33 the whole wall
+EDGE_PUSH = 0.06             # deg per mm the drop corner reads above ANCHOR_RISE: lean away harder the more it sees
+ANCHOR_RISE = 12
+ANCHOR_CLEAR = 6             # the anchor re-arms once the reading is back within this of the desk
+# 14 Dec run 127: the LEFT corner anchored right after a missed turn back (3 deg off, reading +18): estimate
+# 70.5 -> 58.5, the keeper then steered her ~12 mm towards the keyboard for the whole wall and she docked 3-5 cm
+# off the fence. Anchoring now: RIGHT corner only (the left one sees the edge only at the wheel line - re-aim it
+# first), only when she's really parallel, only after a few readings in a row, and never a jump > ANCHOR_MAX.
+ANCHOR_SIDES = ("right",)
+ANCHOR_PARALLEL = 1.5        # deg off the lane heading at most
+ANCHOR_N = 3                 # fresh readings in a row above ANCHOR_RISE
+ANCHOR_MAX = 6.0             # mm the estimate may move in one anchor
+ANCHOR_C = {"right": 61.5, "left": 58.5}
+WALL_TRIES = 2               # edge stops along the wall: back up a little (angled), keep going
+WALL_RETREAT, WALL_RETREAT_ANG = 40, 8
 SLIDE_V = 100
 # out
 CLIMB_END_OUT = 340
@@ -72,7 +111,9 @@ HOME_TURN_X = 390           # turn point ON the mat: wheels (reach 58.5) stay > 
 # burst is needed. Positions are counted (fine in dock-only; on the full route x can be cm off).
 MAT_L = 250                 # mat's left end (x) on the 94 mm line (wheel stall at ~249, 10 Dec)
 FEEL_V = 40                 # mm/s creep
-CREEP_TO_X = MAT_L + 53      # 11 Dec owner: creep 5 mm less (was +48; rear caster (41 behind) just down off the mat's end - owner 10 Dec: she paused)
+CREEP_TO_X = MAT_L + 60      # 14 Dec (owner): the slow creep went too far again with the deck + payload - wheels off
+                             # the mat at crawl speed, front caster still on it, wheels in the air -> 7 mm less
+CREEP_TO_X_OLD = MAT_L + 53      # 11 Dec owner: creep 5 mm less (was +48; rear caster (41 behind) just down off the mat's end - owner 10 Dec: she paused)
                             # there (caster stall, counted ~288) = the right spot; 262 was a 2nd, extra creep
                             # (+36 was 'a couple mm' too far, owner 10 Dec -> +39)
                             # (+39: still 4 mm too far - wheels too far back, owner 10 Dec -> +43)
@@ -85,7 +126,10 @@ FENCE_END = 132             # x where the guide's fence arm ends: 132 (v2 / g38 
 # was: BURST_STOP_X = (MAT_L - 41 + FENCE_END + 59) // 2  (200 on the 132 guide) - but on HOME_C (5 mm off the
 # fence line) her rear passes beside the fence's end, so it no longer limits the burst. Runs 2 + 4 (10 Dec) stopped
 # at 204-206 counted with the front caster still on the mat -> go further: front caster ~17 mm past the mat's end.
-BURST_STOP_X = 168          # COUNTED x. 10 Dec: the crawl's contact with the back stop (real 73) read 57 counted ->
+BURST_STOP_X = 155          # 14 Dec (owner): with the deck + sensors + payload she stalled on the mat's end - wheels
+                            # and front caster both - and had to be pushed off -> 13 mm further (caster ~38 mm past
+                            # the mat's end; her rear still passes beside the fence's end on HOME_C) + more speed.
+BURST_STOP_X_OLD = 168      # COUNTED x. 10 Dec: the crawl's contact with the back stop (real 73) read 57 counted ->
                             # here her count is ~16 mm SHORT of reality (wheel slip on the climb counts distance
                             # she didn't cover). 192 counted = ~208 real = front caster on the mat's edge -> it
                             # kept catching. 168 counted = ~184 real: front caster ~25 mm past the mat's end;
@@ -97,7 +141,8 @@ BURST_AIM_X = BURST_STOP_X + BURST_OVERSHOOT
                             # (10 Dec: asked 56, went 62 -> x 223, front caster still on the mat; the 27 mm
                             # overshoot was the settle-and-correct) -> stops ~203: front caster (41 ahead) off
                             # the mat, rear (59 behind) clear of the guide's arm ends (132)
-BURST_V, BURST_A = 300, 1500   # ~190 mm/s as the wheels and then the front caster go over (70 stalled)
+BURST_V, BURST_A = 360, 1500   # 14 Dec: was 300 (stalled with the deck + payload).
+BURST_V_OLD = 300              # ~190 mm/s as the wheels and then the front caster go over (70 stalled)
 # 9 Dec run 2: the U-turn on the bare desk (x 200) put a wheel on the mat's edge -> STUCK stop. The gap
 # between the guide (132) and the mat (~255) is ~123 mm, a pivot needs ~117: no room. Now both 90s are
 # done on the mat at HOME_TURN_X (face the back, sidestep to the guide line, face the right end) and she
@@ -168,6 +213,7 @@ class Trace:
         # sideways tracking: + = towards the keyboard, from heading (0 = along the desk edge, set by the
         # start guide) x distance driven. Turns in place add ~0 (the wheels cancel).
         self.y = 0.0
+        self.xd = 0.0                      # 14 Dec: desk x travelled the same way (heading ~180 on the way back -> -)
         self.lc = (f.encL.pos, f.encR.pos)
 
     def read(self):
@@ -186,6 +232,7 @@ class Trace:
         ds = ((cL - self.lc[0]) + (cR - self.lc[1])) * 0.5 * fifi.MM_PER_COUNT
         self.lc = (cL, cR)
         self.y += ds * math.sin(math.radians(self.f.imu.heading))
+        self.xd += ds * math.cos(math.radians(self.f.imu.heading))
         return a, g
 
     def mark(self, label):
@@ -216,6 +263,19 @@ def centre():
     return START_C + tr.y
 
 
+class Retry(Exception):
+    """Something went wrong but nothing is hanging: back up and try the step-over again.
+    Make it with retry(msg, away): away = which side the problem is on, "edge" or "keyboard".
+    (MicroPython: no Exception.__init__ to call from a subclass - 14 Dec crash - so the field is set after.)"""
+    pass
+
+
+def retry(msg, away="edge"):
+    e = Retry(msg)
+    e.away = away
+    return e
+
+
 def step_over(going_right, x, wall_x, ang, lane=LANE, trim=0):
     """Diagonal onto the lane, length from the tracked position. going_right: the front edge is on her
     right (out-run); otherwise on her left (back-run). Returns the new x."""
@@ -226,9 +286,18 @@ def step_over(going_right, x, wall_x, ang, lane=LANE, trim=0):
     d = min(abs(need) / math.sin(math.radians(ang)), room)
     f.log("sideways: centre ~%.1f mm from the edge, needs %+.1f -> diagonal %.0f mm (room %.0f)"
           % (here, need, d, room))
-    if d - trim > 8:
+    guard_off = False
+    if d - (trim if need > 0 else 0) > 8:
         toward_edge = -1 if going_right else 1        # out: front edge = her right (-); back: her left (+)
         side = toward_edge if need > 0 else -toward_edge
+        # 14 Dec, 2 runs: the edge guard stopped her on this diagonal. Angled ~9 deg at the edge, the corner
+        # spot (out at the nose, ~70 mm ahead of the wheels) leads the wheel by ~11 mm, so it sees the edge
+        # while the wheel is still ~12 mm in (centre ~71) - short of the lane. While she's angled at the
+        # edge the drop-side guard is off (the ROLL stop still runs); back on once she's parallel again.
+        drop = "right" if going_right else "left"
+        guard_off = f.tof is not None and side == toward_edge
+        if guard_off:
+            f.tof.armed[drop] = False
         h0 = f.target                      # the straight heading to come back to
         f.turn(side * ang, 40, 150, tries=0)
         f.pause(300)
@@ -261,7 +330,144 @@ def step_over(going_right, x, wall_x, ang, lane=LANE, trim=0):
             f.log("  turn-back missed by %+.1f deg - one slow fix" % err)
             f.turn(0, 30, 120, tries=0)
             f.pause(300)
+            err = f.target - f.imu.heading
+            if abs(err) > TURN_MISS:
+                raise retry("turn back failed, still %+.1f deg off" % err)
+    if guard_off:
+        f.tof.check(False)                 # fresh readings, now parallel
+        f.log("  %s corner parallel again: %s mm (desk %d) - guard back on" % (drop, f.tof.mm[drop], f.tof.base[drop]))
+        if f.tof.mm[drop] is not None and f.tof.mm[drop] > f.tof.base[drop] + EDGE_NEAR:
+            # the corner sees the edge with her parallel: the wheel is right at it, whatever the estimate says.
+            # Re-anchor the sideways estimate there (wheel outer face 58.5 from her centre + ~1 mm).
+            was = centre()
+            tr.y = 60.0 - START_C
+            raise retry("%s corner sees the edge while parallel (%d mm): centre re-set %.1f -> 60.0"
+                        % (drop, f.tof.mm[drop], was))
+        f.tof.armed[drop] = True
     f.log("sideways after the diagonal: centre ~%.1f mm (aim %.1f)" % (centre(), lane))
+    # 14 Dec: landed 12 mm towards the keyboard and drove on into its slanted corner. Off the lane by this much
+    # towards the keyboard = stop here, before the corner, instead of climbing it.
+    if centre() - lane > LANE_MISS:
+        raise retry("lane missed: centre ~%.1f mm, aim %.1f - would hit the keyboard's corner" % (centre(), lane),
+                    "keyboard")
+    return x
+
+
+def step_over_retry(going_right, x, wall_x, ang, lane=LANE, trim=0):
+    """step_over with recovery (owner, 14 Dec): if it lands off the lane, can't turn back, or the edge guard
+    trips, back up along her heading (sideways progress is kept), square up and try again - up to STEP_TRIES.
+    A hang (ROLL / TILT), stall or I2C trouble still ends the run."""
+    x_start, xd0 = x, tr.xd
+    for attempt in range(1, STEP_TRIES + 1):
+        try:
+            return step_over(going_right, x, wall_x, ang, lane, trim)
+        except (Retry, fifi.SafetyStop) as e:
+            if isinstance(e, fifi.SafetyStop) and not str(e).startswith("EDGE"):
+                raise
+            if attempt == STEP_TRIES:
+                raise fifi.SafetyStop("step-over gave up after %d tries: %s" % (attempt, e))
+            # where is she? the trace keeps her x implicitly; use the counted x from the wheels since x_start
+            tr.mark("RETRY %d" % attempt)
+            f.log("RETRY %d: %s" % (attempt, e))
+            retreat(going_right, getattr(e, "away", "edge"), RETREAT_MAX, RETREAT_ANG)
+            x = x_start + (tr.xd - xd0)        # desk x from the tracked heading + wheels (diagonal + back-up)
+            f.log("  now at x ~%.0f, centre ~%.1f mm - trying again" % (x, centre()))
+    return x
+
+
+def retreat(going_right, away, back, ang):
+    """Back up `back` mm with her TAIL angled `ang` deg away from the problem (nose towards it), so reversing
+    moves her off it sideways, then square up to the lane heading; guards back on. A pivot moves each wheel
+    along its own track, so turning the nose towards the edge doesn't push the drop-side wheel over.
+    away: "edge" (problem = the drop) or "keyboard". Sideways moves are kept in the tracked estimate."""
+    if f.tof is not None:
+        f.tof.armed["left"] = f.tof.armed["right"] = False      # a corner may still be over the edge
+    toward_edge = -1 if going_right else 1                       # heading sign that points her nose at the edge
+    # keyboard side: straight back (swinging her nose at the keyboard's slanted corner could catch it; the
+    # next diagonal does the sideways part - that worked in the 14 Dec thermos run)
+    a = ang * toward_edge if away == "edge" else 0
+    h = f.target                            # the lane heading
+    f.turn(a, 30, 120, tries=1)             # nose towards the problem (target h + a)
+    f.pause(250)
+    mL, mR = f.drive(-back, 80, 200)        # tail first, away from it
+    f.pause(250)
+    f.turn(h - f.target, 30, 120, tries=2)  # square up to the lane heading
+    f.pause(300)
+    if f.tof is not None:
+        f.tof.check(False)
+        f.tof.armed["left"] = f.tof.armed["right"] = True
+    f.log("  backed up %.0f mm at %+.0f deg (away from the %s), squared up: centre ~%.1f"
+          % (abs(mL + mR) / 2, a, away, centre()))
+
+
+def lane_keeper(lane, going_right):
+    """f.steer function for the wall drives: lean towards the lane, lean away harder the more the drop-side
+    corner sees of the edge, and (right corner only) anchor the estimate on the edge once per contact."""
+    s = 1 if going_right else -1           # + heading = her left = away from the edge going out, towards it back
+    drop = "right" if going_right else "left"
+    st = {"latched": False, "n": 0, "last": None}
+    def steer():
+        push = 0.0
+        if f.tof is not None:
+            v = f.tof.mm[drop]
+            if v is not None:
+                rise = v - f.tof.base[drop]
+                fresh = v is not st["last"]
+                st["last"] = v
+                if rise > ANCHOR_RISE:
+                    push = EDGE_PUSH * (rise - ANCHOR_RISE)
+                    if fresh:
+                        st["n"] += 1
+                    if (drop in ANCHOR_SIDES and not st["latched"] and st["n"] >= ANCHOR_N
+                            and abs(f.imu.heading - f.target) < ANCHOR_PARALLEL and centre() > ANCHOR_C[drop]):
+                        st["latched"] = True
+                        jump = centre() - ANCHOR_C[drop]
+                        if jump <= ANCHOR_MAX:
+                            f.lines.append("  anchor: %s corner at the edge (%d mm) -> centre %.1f -> %.1f"
+                                           % (drop, v, centre(), ANCHOR_C[drop]))
+                            tr.y = ANCHOR_C[drop] - START_C
+                        else:
+                            f.lines.append("  anchor skipped: would move the estimate %.1f mm (%d mm)" % (jump, v))
+                elif rise < ANCHOR_CLEAR:
+                    st["latched"] = False
+                    st["n"] = 0
+        off = KY * (lane - centre()) + push      # + = away from the edge (in lane terms)
+        return s * max(-MAX_STEER, min(MAX_STEER, off))
+    return steer
+
+
+def along(x, x_end, v, going_right, lane):
+    """Drive along the keyboard wall from x to x_end (desk x) with lane keeping. An edge stop here = back up
+    a little, angled away from the edge (anchored there first), and carry on - up to WALL_TRIES."""
+    xd0, x0 = tr.xd, x
+    drop = "right" if going_right else "left"
+    f.steer = lane_keeper(lane, going_right)
+    try:
+        for attempt in range(WALL_TRIES + 1):
+            left_mm = abs(x_end - x)
+            if left_mm < 5:
+                break
+            try:
+                f.drive(left_mm, v, 300)
+                x = x0 + (tr.xd - xd0)
+                break
+            except fifi.SafetyStop as e:
+                edge = str(e).startswith("EDGE")
+                if not (edge or str(e).startswith("STUCK")) or attempt == WALL_TRIES:
+                    raise
+                x = x0 + (tr.xd - xd0)
+                tr.mark("WALL RETRY %d" % (attempt + 1))
+                f.log("WALL RETRY %d at x ~%.0f: %s" % (attempt + 1, x, e))
+                f.steer = None
+                if edge:
+                    tr.y = ANCHOR_C[drop] - 2 - START_C    # the wheel is at the edge
+                    retreat(going_right, "edge", WALL_RETREAT, WALL_RETREAT_ANG)
+                else:                                      # nose up on something (14 Dec): straight back, go again
+                    retreat(going_right, "step", WALL_RETREAT, 0)
+                f.steer = lane_keeper(lane, going_right)
+                x = x0 + (tr.xd - xd0)
+    finally:
+        f.steer = None
     return x
 
 
@@ -343,7 +549,9 @@ def dock(x):
 f = fifi.Fifi()
 tr = None
 try:
-    f.start(cal_s=2.0)
+    f.start(cal_s=2.0, tof=TOF)
+    if f.tof is not None:
+        f.tof.armed["front"] = False
     tr = Trace(f, buffer_size())
     if MODE == "dock":
         f.log("DOCK-ONLY: climb, onto the %d mm line at x %d, then home into the guide" % (HOME_C, HOME_TURN_X))
@@ -381,19 +589,16 @@ try:
         x += (mL + mR) / 2
         f.pause(400)
         tr.mark("OUT step-over")
-        x = step_over(True, x, WALL_L, DIAG_OUT)
+        x = step_over_retry(True, x, WALL_L, DIAG_OUT)
         tr.mark("OUT past the corner + wall")
-        mL, mR = f.drive(WALL_L + CORNER_CLEAR - x, 100, 300)
-        x += (mL + mR) / 2
-        mL, mR = f.drive(WALL_R - x, SLIDE_V, 300)
-        x += (mL + mR) / 2
+        x = along(x, WALL_L + CORNER_CLEAR, 100, True, LANE)
+        x = along(x, WALL_R, SLIDE_V, True, LANE)
         f.pause(300)
         # 9 Dec round runs 6-8: leaving the mat on the 65 mm lane, her right (drop-side) wheel came off the
         # mat's ROUNDED right corner first -> yaw towards the drop (-4 to -5 deg), once hanging (run 7). So past
         # the keyboard's right slanted corner, step back onto the straight-part line before leaving the mat.
         tr.mark("OUT to the exit line")
-        mL, mR = f.drive(EXIT_DIAG_X - x, 100, 300)
-        x += (mL + mR) / 2
+        x = along(x, EXIT_DIAG_X, 100, True, LANE)   # 14 Dec: the bottle run's edge stop was here, unguided
         f.pause(300)
         need = EXIT_C - centre()               # > 0: away from the front edge = her LEFT (+) going out
         d = abs(need) / math.sin(math.radians(EXIT_DIAG))
@@ -445,12 +650,10 @@ try:
         x -= (mL + mR) / 2
         f.pause(400)
         tr.mark("BACK step-over")
-        x = step_over(False, x, WALL_R, DIAG_BACK, LANE_BACK, BACK_DIAG_TRIM)
+        x = step_over_retry(False, x, WALL_R, DIAG_BACK, LANE_BACK, BACK_DIAG_TRIM)
         tr.mark("BACK past the corner + wall")
-        mL, mR = f.drive(max(10, x - (WALL_R - CORNER_CLEAR)), 100, 300)
-        x -= (mL + mR) / 2
-        mL, mR = f.drive(x - WALL_L, SLIDE_V, 300)
-        x -= (mL + mR) / 2
+        x = along(x, min(x - 10, WALL_R - CORNER_CLEAR), 100, False, LANE_BACK)
+        x = along(x, WALL_L, SLIDE_V, False, LANE_BACK)
         f.pause(300)
         # ---------------- HOME ----------------
         tr.mark("HOME to the sidestep point")
@@ -469,10 +672,18 @@ try:
         f.pause(400)
     x = dock(x)
     tr.mark("done")
+    if f.tof is not None:
+        f.log("ToF: corner peaks L %d R %d mm (desk L %d R %d), front min %d, I2C errors %d"
+              % (f.tof.peak["left"], f.tof.peak["right"], f.tof.base["left"], f.tof.base["right"],
+                 f.tof.front_min, f.tof.errors))
     f.log("DONE at x %.0f (counted), centre ~%.1f mm, heading %+.1f vs target %+.1f, I2C errors %d"
           % (x, centre(), f.imu.heading, f.target, f.imu.errors))
 except fifi.SafetyStop as e:
     f.log("SAFETY STOP: %s" % e)
+    if f.tof is not None:
+        f.log("ToF: corner peaks L %d R %d mm (desk L %d R %d), last L %s R %s"
+              % (f.tof.peak["left"], f.tof.peak["right"], f.tof.base.get("left", 0), f.tof.base.get("right", 0),
+                 f.tof.mm["left"], f.tof.mm["right"]))
     for _ in range(3):
         f.led.value(1); time.sleep_ms(600); f.led.value(0); time.sleep_ms(400)
 except Exception as e:
