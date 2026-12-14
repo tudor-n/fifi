@@ -471,6 +471,7 @@ liner_y0 = band_y1 + 0.35;              // inner face of each wheel tub
 tub_r0 = wheel_od / 2 + tub_gap;
 tub_r1 = tub_r0 + tub_t;
 tub_scr = [10, 52];                     // screw from the deck into the tub's top tab
+tub_open = 45;                          // 12 Dec (owner): side wall left out from the REAR horizontal up to this angle (arc kept)
 module tub2d(r) {   // arch around the tyre, open down to below the plate
     circle(r = r, $fn = 120);
     translate([-r, -(axle_z - plate_z) - 2]) square([2 * r, axle_z - plate_z + 2]);
@@ -487,6 +488,12 @@ module wheel_tub() {   // left side, robot coordinates
         }
         xz_extrude(liner_y0 + tub_t, y1 + 1) tub2d(tub_r0);
         xz_extrude(liner_y0 - 1, liner_y0 + tub_t + 1) circle(r = hub_r + 1.5);
+        // 12 Dec: no side wall in the REAR-upper sector (rear horizontal .. tub_open deg up); the arc stays.
+        // Seen from outside: left tub 0-45 deg, right tub 135-180 deg - the same rear sector on both.
+        xz_extrude(liner_y0 - 1, liner_y0 + tub_t + 0.01) intersection() {
+            circle(r = tub_r0, $fn = 120);
+            polygon([[0, 0], [-3 * tub_r1, 0], [-3 * tub_r1 * cos(tub_open), 3 * tub_r1 * sin(tub_open)]]);
+        }
         translate([tub_scr[0], tub_scr[1], deck_z - 8]) cylinder(d = m3_tap_d, h = 10);
     }
 }
@@ -520,7 +527,7 @@ module mid_deck_raw() {
             }
             translate([-in_face + shell_gap, spk_y - 4, deck_top - eps]) cube([spk_t + 1.5, 8, spk_z - deck_top - spk_d / 2 + eps]);
             // button tower (12 mm tactile switch on a 14x14 perfboard at the top)
-            translate([btn_xy[0] - 8, btn_xy[1] - 8, deck_top - eps]) difference() {
+            if (use_button) translate([btn_xy[0] - 8, btn_xy[1] - 8, deck_top - eps]) difference() {
                 cube([16, 16, top_z - shell_t - 6 - 3.6 - deck_top]);   // switch sits on top
                 translate([2, 2, 4]) cube([12, 12, 200]);
                 translate([14 - 1, 5, 4]) cube([4, 6, 12]);   // wire exit (towards the middle)
@@ -532,7 +539,7 @@ module mid_deck_raw() {
             // outer-shell screw bosses
             for (b = os_bosses) on_wall(b[0], b[1], deck_top - eps) screw_block(6);
         }
-        // leg screws: M3x16 through the deck and a loose 6 mm spacer into the chassis leg (7 mm bite)
+        // leg screws: M3x18 countersunk through the deck and an 8.4 mm spacer / ToF cap into the chassis leg (6.6 mm bite)
         for (p = deck_legs) translate([p[0], p[1], deck_z - 1]) {
             cylinder(d = m3_d, h = 10); translate([0, 0, deck_t + 1 - 1.8]) cylinder(d1 = m3_d, d2 = 6.4, h = 1.81);
         }
@@ -545,7 +552,7 @@ module mid_deck_raw() {
         // the chassis' old display brackets pass up through the deck
         for (sy = [-1, 1]) mirror([0, sy < 0 ? 1 : 0, 0]) translate([in_face - shell_gap - disp_t - 2.4, disp_w / 2 - 4, deck_z - 1]) cube([30, 8.4, 10]);
         // wire passes: speaker/button (back right), amp/switch (back left)
-        translate([-30.5, -46, deck_z - 1]) cube([6, 6, 10]);
+        translate([-29, -46, deck_z - 1]) cube([6, 6, 10]);   // 12 Dec: +1.5 in x, beside the moved button tower
         translate([-50, 27, deck_z - 1]) cube([8, 8, 10]);
         // bottle sensor pocket under the well floor: 0.6 mm skin left above the TCRT5000
         translate([-6, -3.5, deck_z - 1]) cube([12, 7, 1 + deck_t - 0.6]);
@@ -635,7 +642,7 @@ module cheek_liner(side = 1) mirror([0, side < 0 ? 1 : 0, 0]) {
     translate([57.2, 55.4, cheek[2]]) cube([2.5, 1.4, deck_leg_top - cheek[2]]);
 }
 
-// corner holder (left; print the mirror for the right): cap on the front deck leg = that leg's spacer (clamped by an M3x20 cut to 16 mm, no glue)
+// corner holder (left; print the mirror for the right): cap on the front deck leg = that leg's spacer (clamped by an M3x18 countersunk, no glue)
 module tof_holder(side = 1) {
     leg = [deck_legs[2][0], deck_legs[2][1]];   // (53, 50.5)
     h = deck_z - deck_leg_top;
@@ -651,7 +658,7 @@ module tof_holder(side = 1) {
                 translate([-4, -13, 0]) cube([8, 25.8, 2]);
             }
         }
-        translate([leg[0], leg[1], 0]) cylinder(d = m3_d, h = 100, $fn = 20);   // clearance: an M3x20 cut to 16 mm clamps deck -> cap -> leg (7 mm in the leg)
+        translate([leg[0], leg[1], 0]) cylinder(d = m3_d, h = 100, $fn = 20);   // clearance: an M3x18 countersunk clamps deck -> cap -> leg (6.6 mm in the leg)
         tofc_frame(1) tof_cone();
     }
 }
@@ -773,7 +780,7 @@ module outer_shell() {
         for (q = concat([[0, 0]], [for (i = [0:5]) [4.5 * cos(i * 60), 4.5 * sin(i * 60)]], [for (i = [0:11]) [9 * cos(i * 30 + 15), 9 * sin(i * 30 + 15)]]))
             translate([-foot / 2 - 1, spk_y + q[0], spk_z + q[1]]) rotate([0, 90, 0]) cylinder(d = 2.2, h = shell_t + 2, $fn = 12);
         // button
-        translate([btn_xy[0], btn_xy[1], top_z - 10]) cylinder(d = 9, h = 20);
+        if (use_button) translate([btn_xy[0], btn_xy[1], top_z - 10]) cylinder(d = 9, h = 20);
         // screw holes (the front chassis tabs are behind the nose now: unused)
         for (t = os_tabs) if (t[0] != "F") on_wall(t[0], t[1], plate_top + 3) translate([-shell_t - 1, 0, 0]) rotate([0, 90, 0]) cylinder(d = m17_clear, h = shell_t + 2, $fn = 16);
         for (t = os_bosses) on_wall(t[0], t[1], deck_top + 3) translate([-shell_t - 1, 0, 0]) rotate([0, 90, 0]) cylinder(d = m17_clear, h = shell_t + 2, $fn = 16);
@@ -782,7 +789,7 @@ module outer_shell() {
 
 // button cap (print 1): sits in the top hole, presses the tactile switch
 module button_cap() {
-    translate([btn_xy[0], btn_xy[1], top_z - shell_t - 6]) { cylinder(d = 8.4, h = 6 + 1); cylinder(d = 12, h = 1.5); }
+    if (use_button) translate([btn_xy[0], btn_xy[1], top_z - shell_t - 6]) { cylinder(d = 8.4, h = 6 + 1); cylinder(d = 12, h = 1.5); }
 }
 
 // switch test coupon: 4 holes in a plate as thin as the panel; pick the one the switch snaps into
@@ -816,7 +823,7 @@ module eyes() {   // two ovals on the screen, for the look
 }
 module speaker() { color("dimgray") translate([-in_face + shell_gap + 0.2, spk_y, spk_z]) rotate([0, 90, 0]) cylinder(d = spk_d, h = spk_t); }
 module amp_board() { color("darkred") translate([amp_xy[0] - amp_l / 2, amp_xy[1] - amp_l / 2, deck_top + 2]) cube([amp_l, amp_l, 1.6]); }
-module button_switch() { color("black") translate([btn_xy[0] - 6, btn_xy[1] - 6, top_z - shell_t - 6 - 3.6]) cube([12, 12, 3.6]); }
+module button_switch() { if (use_button) color("black") translate([btn_xy[0] - 6, btn_xy[1] - 6, top_z - shell_t - 6 - 3.6]) cube([12, 12, 3.6]); }
 module tcrt_module() { color("navy") translate([-tcrt_w / 2, -tcrt_l / 2, deck_z - tcrt_h]) cube([tcrt_w, tcrt_l, tcrt_h - 0.3]); }
 module bottle() { color([0.7, 0.9, 0.75, 0.45]) translate([0, 0, deck_top + 0.2]) cylinder(d = bottle_d, h = bottle_h); }
 module under_plate_parts() {   // dock contacts (v2)

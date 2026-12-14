@@ -403,8 +403,9 @@ class Fifi:
             self._halt()
             raise
 
-    def _follow_loop(self, prof, kind, head_target=None, settle=SETTLE_COUNTS, until=None):
-        """prof.at(t) -> (s, v): kind 'drive' (both wheels s) or 'turn' (left -s, right +s).
+    def _follow_loop(self, prof, kind, head_target=None, settle=SETTLE_COUNTS, until=None, radius=None):
+        """prof.at(t) -> (s, v): kind 'drive' (both wheels s), 'turn' (left -s, right +s) or 'arc'
+        (s along a circle of `radius` mm for her centre, + = curving left; head_target = heading at the start).
         Returns (moved_L_mm, moved_R_mm, max position error in counts)."""
         L0, R0 = self.encL.pos, self.encR.pos
         iL = iR = 0.0
@@ -436,6 +437,15 @@ class Fifi:
                 if head_target is not None and not self.bench:
                     # heading > target = turned left -> push left wheel ahead, right back
                     off = HEAD_K * (TRACK / 2) * math.radians(self.imu.heading - head_target)
+                    xL += off
+                    xR -= off
+            elif kind == "arc":
+                kL = (radius - TRACK / 2) / radius
+                kR = (radius + TRACK / 2) / radius
+                xL, xR, vL, vR = s * kL, s * kR, v * kL, v * kR
+                if head_target is not None and not self.bench:
+                    # the heading the arc should have reached by now; same correction as a straight
+                    off = HEAD_K * (TRACK / 2) * math.radians(self.imu.heading - (head_target + math.degrees(s / radius)))
                     xL += off
                     xR -= off
             else:
@@ -644,6 +654,16 @@ class Fifi:
         mL, mR, emax = self._follow(Trap(mm, speed, acc), "drive", self.target, until=until, settle=settle)
         self.log("drive %+d mm: wheels L %+.0f R %+.0f mm, heading change %+.1f deg, max err %d counts"
                  % (mm, mL, mR, self.imu.heading - h0, emax))
+        return mL, mR
+
+    def arc(self, mm, radius, speed=150, acc=300):
+        """Drive mm along a circle (radius of her centre's path, + = curving left / CCW, - = right).
+        The heading target turns with it (mm / radius), so the gyro keeps the curve round."""
+        h0 = self.imu.heading
+        mL, mR, emax = self._follow(Trap(mm, speed, acc), "arc", self.target, radius=radius)
+        self.target += math.degrees(mm / radius)
+        self.log("arc %+d mm on r %d: wheels L %+.0f R %+.0f mm, heading change %+.1f deg (planned %+.1f), max err %d counts"
+                 % (mm, radius, mL, mR, self.imu.heading - h0, math.degrees(mm / radius), emax))
         return mL, mR
 
     def turn(self, deg, rate=90, acc=180, tries=3):

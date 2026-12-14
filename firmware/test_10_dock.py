@@ -36,6 +36,7 @@ LANE = 65.0
 DASH_V, DASH_A = 420, 700
 DIAG_OUT = 10                # proven on the out-run
 DIAG_BACK = 12               # 88 -> 65 mm in the room before the keyboard
+BACK_DIAG_TRIM = 10          # mm: 11 Dec, owner: on the way back the diagonal towards the edge drives less (5, then 10: wheel still on the edge)
 LANE_BACK = 66.5             # back-run aim: middle of 63 (wheel on the edge) .. 70.5 (wheel on the wall).
                              # 9 Dec homing: aimed 65, landed 63.5 / 63.2 -> tipped once. (Out stays 65:
                              # 66 caught the keyboard's left slanted corner going out.)
@@ -71,7 +72,7 @@ HOME_TURN_X = 390           # turn point ON the mat: wheels (reach 58.5) stay > 
 # burst is needed. Positions are counted (fine in dock-only; on the full route x can be cm off).
 MAT_L = 250                 # mat's left end (x) on the 94 mm line (wheel stall at ~249, 10 Dec)
 FEEL_V = 40                 # mm/s creep
-CREEP_TO_X = MAT_L + 48     # rear caster (41 behind) just down off the mat's end - owner 10 Dec: she paused
+CREEP_TO_X = MAT_L + 53      # 11 Dec owner: creep 5 mm less (was +48; rear caster (41 behind) just down off the mat's end - owner 10 Dec: she paused)
                             # there (caster stall, counted ~288) = the right spot; 262 was a 2nd, extra creep
                             # (+36 was 'a couple mm' too far, owner 10 Dec -> +39)
                             # (+39: still 4 mm too far - wheels too far back, owner 10 Dec -> +43)
@@ -106,6 +107,13 @@ CRAWL_V, CRAWL_A = 50, 300  # mm/s, mm/s^2 for the last ~20 mm into the stop (a 
                             # (30 / 100 didn't break her free from standstill within 0.4 s, 10 Dec)
 CONTACT_STEPS = 25          # control steps (~10 ms) with no count on a wheel = it's against the stop
 START_STEPS = 60            # ~0.6 s (profile ~25 mm ahead) and a wheel still hasn't turned 2 counts = touching
+# 11 Dec route run: the 70 mm/s reverse already put her right-rear corner on the guide; in the crawl that wheel
+# SLIPPED (62 mm counted) while the left crept 15 mm, so neither wheel ever 'stalled' - she pivoted 11 deg on
+# the corner and ended ~1 cm off the fence. Wheel counts lie when a wheel slips; the gyro doesn't: a straight
+# reverse that twists, or wheels that drift apart, means a corner is on the guide -> stop.
+TWIST_REV = 3.0             # deg: heading change that ends the 70 mm/s reverse (natural wobble there ~1-2 deg)
+TWIST_CRAWL = 2.0           # deg: same for the crawl
+SPLIT_COUNTS = 6            # counts (~8 mm): left and right travel differing this much in the crawl = one side held
                             # (from rest the first count comes at ~0.17 s; the false 'contact' was at 0.25 s)
 
 
@@ -208,7 +216,7 @@ def centre():
     return START_C + tr.y
 
 
-def step_over(going_right, x, wall_x, ang, lane=LANE):
+def step_over(going_right, x, wall_x, ang, lane=LANE, trim=0):
     """Diagonal onto the lane, length from the tracked position. going_right: the front edge is on her
     right (out-run); otherwise on her left (back-run). Returns the new x."""
     here = centre()
@@ -218,7 +226,7 @@ def step_over(going_right, x, wall_x, ang, lane=LANE):
     d = min(abs(need) / math.sin(math.radians(ang)), room)
     f.log("sideways: centre ~%.1f mm from the edge, needs %+.1f -> diagonal %.0f mm (room %.0f)"
           % (here, need, d, room))
-    if d > 8:
+    if d - trim > 8:
         toward_edge = -1 if going_right else 1        # out: front edge = her right (-); back: her left (+)
         side = toward_edge if need > 0 else -toward_edge
         h0 = f.target                      # the straight heading to come back to
@@ -236,6 +244,9 @@ def step_over(going_right, x, wall_x, ang, lane=LANE):
             f.log("  turned %+.1f (asked %+d): diagonal re-sized to %.0f mm" % (got, side * ang, d))
         else:
             a = math.radians(ang)
+        if need > 0 and trim:
+            d -= trim
+            f.log("  diagonal trimmed by %d mm -> %.0f mm" % (trim, d))
         if d > 3:
             mL, mR = f.drive(d, 150, 300)
             dx = (mL + mR) / 2 * math.cos(a)
@@ -279,9 +290,18 @@ def dock(x):
     # 10 Dec: pushing 6 mm past the stop face, a 1-2 deg skew put one rear corner on the stop first and the
     # other wheel pivoted her 40 deg around it. Now: back in to 20 mm short of the stop, then crawl until
     # either wheel stalls (contact) and stop there.
+    rev_hit = [None]
     if x > X0 + 25:
-        mL, mR = f.drive(-(x - (X0 + 20)), 70, 200)
+        h_r = f.imu.heading
+        def twisted():
+            if abs(f.imu.heading - h_r) > TWIST_REV:
+                rev_hit[0] = "twist %+.1f deg" % (f.imu.heading - h_r)
+                return True
+            return False
+        mL, mR = f.drive(-(x - (X0 + 20)), 70, 200, until=twisted)
         x += (mL + mR) / 2
+        if rev_hit[0]:   # a corner is probably on the guide already; the crawl confirms it (stops within ~2 deg more)
+            f.log("reverse stopped early by %s (L %+.0f R %+.0f mm)" % (rev_hit[0], mL, mR))
         f.pause(200)
     tr.mark("HOME crawl to the stop")
     # 10 Dec: the first version saw "no counts" in the first 0.25 s from standstill and called it contact
@@ -290,8 +310,15 @@ def dock(x):
     L0c, R0c = f.encL.pos, f.encR.pos
     ws = [L0c, R0c, 0, 0, 0]              # last positions, steps since L / R moved, steps in total
     hit = [None]
+    h_c = f.imu.heading
     def touching():
         l, r = f.encL.pos, f.encR.pos
+        if abs(f.imu.heading - h_c) > TWIST_CRAWL:
+            hit[0] = "twist %+.1f deg (one corner on the stop)" % (f.imu.heading - h_c)
+            return True
+        if abs((l - L0c) - (r - R0c)) >= SPLIT_COUNTS:
+            hit[0] = "wheels split L %d R %d counts (one side held)" % (l - L0c, r - R0c)
+            return True
         ws[2] = 0 if l != ws[0] else ws[2] + 1
         ws[3] = 0 if r != ws[1] else ws[3] + 1
         ws[0], ws[1] = l, r
@@ -418,7 +445,7 @@ try:
         x -= (mL + mR) / 2
         f.pause(400)
         tr.mark("BACK step-over")
-        x = step_over(False, x, WALL_R, DIAG_BACK, LANE_BACK)
+        x = step_over(False, x, WALL_R, DIAG_BACK, LANE_BACK, BACK_DIAG_TRIM)
         tr.mark("BACK past the corner + wall")
         mL, mR = f.drive(max(10, x - (WALL_R - CORNER_CLEAR)), 100, 300)
         x -= (mL + mR) / 2

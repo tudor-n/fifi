@@ -1,7 +1,7 @@
 // v4.1 (10 Dec): the 2 corner ToF holders (left + right on one plate), PETG. Printed upside down
 // (the cap/arm top on the bed); tree supports "on build plate only" under the angled pads.
-// Each holder's cap REPLACES the spacer on a FRONT deck leg, no glue: an M3x20 cut to 16 mm goes through the
-// deck and the cap (clearance hole) 7 mm into the leg and clamps it.
+// Each holder's cap REPLACES the spacer on a FRONT deck leg, no glue: an M3x18 countersunk goes through the
+// deck and the 8.4 mm cap (clearance hole) 6.6 mm into the leg and clamps it.
 // Tape (double-sided foam) or hot-glue a GY-VL53L0XV2 to the underside of each pad, chip facing away.
 include <fifi_lib.scad>
 translate([0, 0, deck_z]) rotate([180, 0, 0]) { translate([0, 12, 0]) tof_holder(1); translate([0, -12, 0]) tof_holder(-1); }

@@ -170,9 +170,9 @@ cap_d = 6.3;  cap_cy = -9.7;  cap_z0 = 25;  cap_x1 = 29.6;   // [measured 27 Nov
 shell_t   = 2;      // outer shell wall
 shell_gap = 0.2;    // outer shell inner face to anything inside
 in_face   = foot / 2 - shell_t;          // 57: outer shell inner face
-deck_z    = 52;     // mid deck underside (v4: was 46; the Pico's Dupont plugs reach ~z 50)
+deck_z    = 54.4;   // mid deck underside (v4: was 46; 10 Dec: 52 -> 54.4, owner wants 8.4 mm spacers for more room underneath)
 deck_t    = 3;
-deck_top  = deck_z + deck_t;             // 49
+deck_top  = deck_z + deck_t;             // 57.4
 tub_gap   = 2;      // tyre to wheel tub
 tub_t     = 1.6;
 top_z     = 124;    // outer shell top surface (v4: was 114; the chin under the screen holds the 3 ToF sensors)
@@ -193,7 +193,8 @@ disp_z0  = plate_top + 8;      // display bottom edge: just above the front cast
 well_d   = 84;  well_wall = 2;                 // bottle well (sealed; its floor is the mid deck)
 spk_d    = 26;  spk_t = 6;  spk_y = -15;  spk_z = 80;  // v4: 26 mm speaker on the back wall, right of centre
 amp_l    = 18;  amp_xy = [-30, 47];   // v4: on the deck, back-left, under the switch
-btn_xy   = [-46, -46];                            // button on the top, rear-right corner (v4)
+use_button = false;   // 13 Dec (owner): no physical button in v1 (touchscreen + app only): no shell hole, no deck tower, no cap
+btn_xy   = [-38, -46];                            // button on the top, rear-right (v4; 12 Dec: x -46 -> -38, the tower sat over the rear-right deck-leg screw)
 tcrt_l   = 32;  tcrt_w = 14;  tcrt_h = 8;       // bottle sensor under the well floor
 bottle_d = 65;  bottle_h = 210;
 
