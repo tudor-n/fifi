@@ -1,0 +1,4 @@
+__pycache__/
+*.pyc
+# voice clips: the .pcm files are what goes on her; .wav copies are remade by voice/make_voice.py
+firmware/voice/*.wav
