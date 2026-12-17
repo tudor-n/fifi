@@ -79,21 +79,19 @@ def say(name, vol=1.0):
     vol < 1 scales it (slower: done in chunks)."""
     audio = I2S(0, sck=Pin(17), ws=Pin(18), sd=Pin(19), mode=I2S.TX, bits=16, format=I2S.MONO,
                 rate=RATE, ibuf=8000)
-    buf = bytearray(4096)
-    mv = memoryview(buf)
+    buf = array("h", bytes(4096))   # 2048 samples; read straight into it, scale in place
+    mv = memoryview(buf)            # slices count SAMPLES. (17 Dec bug: array("h", memoryview_of_bytes) copies
+    v = int(max(0.0, vol) * 256)    # byte-by-byte -> every byte a sample: half speed, an octave low, "muffled")
     try:
         with open("voice/%s.pcm" % name, "rb") as fh:
             while True:
-                n = fh.readinto(buf)
-                if not n:
+                m = fh.readinto(buf) // 2
+                if not m:
                     break
-                if vol < 1.0:
-                    a = array("h", mv[:n])
-                    for i in range(len(a)):
-                        a[i] = int(a[i] * vol)
-                    audio.write(a)
-                else:
-                    audio.write(mv[:n])
+                if v < 256:
+                    for i in range(m):
+                        buf[i] = (buf[i] * v) >> 8
+                audio.write(mv[:m])
         audio.write(bytes(8000 + 3200))  # flush the 8000-byte buffer before deinit (17 Dec: words cut off)
     finally:
         audio.deinit()

@@ -31,6 +31,9 @@ X0 = 73
 # The lane IS that close, so on the route the guard only stops when the wheel is AT the edge (hand test: right
 # 124 flush, left 63 flush / 162 5 mm over). Steering away from the edge with it = next step.
 fifi.EDGE_RISE = {"left": 40, "right": 70}
+FRONT_GUARD = True           # 17 Dec (owner: "so she doesn't just drive into walls"): front obstacle stop ON, except on
+                             # the mat climbs/descents (front_mat drives) - every logged route run's front minimum was
+                             # 5-8 mm there (nose dips at the mat). Stops the run (SAFETY STOP: OBSTACLE).
 TOF = True                   # 14 Dec: ToF EDGE guards on (corners only; front off until it's tested - the laptop /
                              # keyboard could sit < 6 cm ahead at the homing sidestep). Stop = wheel at the edge.
 GUIDE_FENCE = 35             # mm, the corner guide's fence offset from the front edge (v2 print = 35)
@@ -268,6 +271,21 @@ class Retry(Exception):
     Make it with retry(msg, away): away = which side the problem is on, "edge" or "keyboard".
     (MicroPython: no Exception.__init__ to call from a subclass - 14 Dec crash - so the field is set after.)"""
     pass
+
+
+def front_mat(mm, v, a):
+    """A forward drive over the mat's edge (climb on / drive off): front guard off for it - the mat itself
+    reads as an obstacle. Logs what the front saw meanwhile."""
+    if f.tof is None:
+        return f.drive(mm, v, a)
+    f.tof.armed["front"] = False
+    m0, f.tof.front_min = f.tof.front_min, 9999
+    try:
+        return f.drive(mm, v, a)
+    finally:
+        f.log("  (front guard off over the mat's edge: closest %d mm)" % f.tof.front_min)
+        f.tof.front_min = min(m0, 9999)
+        f.tof.armed["front"] = FRONT_GUARD
 
 
 def retry(msg, away="edge"):
@@ -551,7 +569,7 @@ tr = None
 try:
     f.start(cal_s=2.0, tof=TOF)
     if f.tof is not None:
-        f.tof.armed["front"] = False
+        f.tof.armed["front"] = FRONT_GUARD
     tr = Trace(f, buffer_size())
     if MODE == "dock":
         f.log("DOCK-ONLY: climb, onto the %d mm line at x %d, then home into the guide" % (HOME_C, HOME_TURN_X))
@@ -562,7 +580,7 @@ try:
         # dock-only test (10 Dec): from the guide straight onto the mat, onto the guide line, then dock.
         # The full route's way back is the weak stretch (~7 mm lane, blind); this tests the docking alone.
         tr.mark("DOCK-ONLY climb")
-        mL, mR = f.drive(CLIMB_END_OUT - x, DASH_V, DASH_A)   # the proven climb
+        mL, mR = front_mat(CLIMB_END_OUT - x, DASH_V, DASH_A)   # the proven climb
         x += (mL + mR) / 2
         f.pause(400)
         mL, mR = f.drive(HOME_TURN_X - x, 100, 300)
@@ -585,7 +603,7 @@ try:
         # edge, too close to the drop. Logs agree: the climb drifts her 4-10 mm towards the edge (centre 94 ->
         # 84-90 at the step-over; the two failures were the 84s). An aimed climb pushed her into the guide's
         # fence (see CLIMB_AIM) -> the fix is a wider guide fence (START_C follows GUIDE_FENCE).
-        mL, mR = f.drive(CLIMB_END_OUT - x, DASH_V, DASH_A)
+        mL, mR = front_mat(CLIMB_END_OUT - x, DASH_V, DASH_A)
         x += (mL + mR) / 2
         f.pause(400)
         tr.mark("OUT step-over")
@@ -615,7 +633,7 @@ try:
         tr.mark("OUT off the mat to the turn point")
         # 9 Dec round runs 2 + 4: at 150 mm/s she got stuck getting OFF the mat's right end (nose-up 3-4 deg
         # for 0.6 s -> stuck stop; the mat's end edge probably curls up a little). Momentum, as for the climb.
-        mL, mR = f.drive(TURN_X - x, OFF_V, DASH_A)
+        mL, mR = front_mat(TURN_X - x, OFF_V, DASH_A)
         x += (mL + mR) / 2
         f.pause(400)
         f.log("OUT done at x %.0f, centre ~%.1f mm" % (x, centre()))
@@ -645,7 +663,7 @@ try:
         # both climbs drift her to her RIGHT (out 4-10 mm, back 10-13 mm: 87.5 -> 97-100, so the step-over ran
         # out of room and landed at 70 = touching the wall). Aim left here too (= towards the front edge now).
         f.target += CLIMB_AIM
-        mL, mR = f.drive(x - CLIMB_END_BACK, DASH_V, DASH_A)
+        mL, mR = front_mat(x - CLIMB_END_BACK, DASH_V, DASH_A)
         f.target -= CLIMB_AIM
         x -= (mL + mR) / 2
         f.pause(400)
