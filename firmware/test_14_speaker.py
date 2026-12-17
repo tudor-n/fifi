@@ -13,7 +13,8 @@ FREQ = 440
 VOLUME = 0.08        # of full scale: quiet
 SECONDS = 0.6
 
-n = RATE // FREQ * 8                     # whole periods, so the buffer loops without a click
+n = RATE // 10                           # 0.1 s = 44 whole periods of 440 Hz: loops without a click
+                                         # (was RATE // FREQ * 8 = 7.92 periods -> ~55 Hz buzz, 17 Dec)
 buf = bytearray(2 * n)
 for i in range(n):
     struct.pack_into("<h", buf, 2 * i, int(32767 * VOLUME * math.sin(2 * math.pi * FREQ * i / RATE)))
