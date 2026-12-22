@@ -7,6 +7,8 @@
   start                  leave the updater and run main.py (she may move, depending on main.py!)
   body-rollback          previous Pico files (then: start)
   ls | get FILE | log    files on the Pico / copy one here / the display's log
+  face NAME              idle happy driving turn-left turn-right edge lift arrived love startled low boop-left
+                         boop-right asleep | tour | trip | menu status delivery debug | close | themes | theme NAME
 Options: --host IP, --force (ignore a low battery), --dry (body: only show what would change)"""
 import argparse, ast, hashlib, hmac, http.client, json, os, re, socket, struct, subprocess, sys, time
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
@@ -251,6 +253,7 @@ def main():
     elif a.cmd == "start": start(f)
     elif a.cmd == "ls": ls(f)
     elif a.cmd == "get" and a.args: get(f, a.args[0])
+    elif a.cmd == "face" and a.args: f.tries("POST", "/face", " ".join(a.args).encode()); print("ok")
     elif a.cmd == "log": sys.stdout.write(f.tries("GET", "/log").decode(errors="replace"))
     else: p.print_help(); return 2
 

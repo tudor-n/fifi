@@ -337,3 +337,13 @@ Measured, for the CAD batch later: charger 31.2 x 21.9 mm (32.6 with USB-C) - fi
 - `fifi/cad/`: the CAD, STLs, README and renders.
 - `fifi/Claude outputs/`: older renders (v1/v2 era).
 - `fifi/CONTEXT.md`: this file.
+
+### 22 Dec, evening: the owner's face + touch design is on the display
+- Source: claude.ai Design artifact "fifi — face & companion app" (FaceLive, TouchScreens, Rules). `head/main/face.c` (faces, theme "appy"
+  = the design's default), `screens.c` (tap = wink, double-tap = Where to?, swipe up = status, swipe left/right = trip, 3 fingers 2 s = debug).
+- **Choosing a place only plays a trip on her face, marked "demo". No command drives motors; the Pico has no code for it yet.**
+- **Themes:** swipe up, then the Theme tab (all 5 of the design, incl. System); saved in the display's flash (`store.c`).
+- From the PC: `tools/fifi.py face menu | tour | driving | theme fifi ...`. On the PC without her: `head/sim/run.sh OUTDIR`.
+- Freeze fixed: the unpowered Pico jammed the I2C wires it shares with the touch chip, and the stock touch driver waited forever inside the
+  drawing task. `touch.c` now reads it in its own task, 20 ms at most. The two I2C wires stay unplugged until the new Pico is in.
+- Not done from the design: IMU level eyes, squash on braking, 5 % light at night, real trips, phone app.

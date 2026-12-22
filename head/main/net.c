@@ -24,7 +24,10 @@
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "face.h"
 #include "link.h"
+#include "screens.h"
+#include "bsp/esp-bsp.h"
 #include "mbedtls/md.h"
 #include "mbedtls/sha256.h"
 #include "mdns.h"
@@ -190,9 +193,9 @@ static esp_err_t h_status(httpd_req_t *r)
     body_t b = link_body();
     snprintf(s, sizeof s,
              "{\"app\":\"%s\",\"slot\":\"%s\",\"trial\":%s,\"up_s\":%lld,\"reset\":%d,\"ip\":\"%s\",\"rssi\":%d,"
-             "\"heap\":%u,\"body\":{\"answers\":%s,\"online\":%s,\"state\":%d,\"mv\":%d,\"reads_ok\":%u,\"reads_bad\":%u,\"resent\":%u}}",
+             "\"theme\":\"%s\",\"heap\":%u,\"body\":{\"answers\":%s,\"online\":%s,\"state\":%d,\"mv\":%d,\"reads_ok\":%u,\"reads_bad\":%u,\"resent\":%u}}",
              sha, esp_ota_get_running_partition()->label, pending ? "true" : "false",
-             esp_timer_get_time() / 1000000, (int)esp_reset_reason(), ip, ap.rssi, (unsigned)esp_get_free_internal_heap_size(),
+             esp_timer_get_time() / 1000000, (int)esp_reset_reason(), ip, ap.rssi, theme_name(), (unsigned)esp_get_free_internal_heap_size(),
              b.answers ? "true" : "false", b.online ? "true" : "false", b.state, b.mv, b.ok, b.bad, b.resent);
     httpd_resp_set_type(r, "application/json");
     return httpd_resp_sendstr(r, s);
@@ -289,6 +292,16 @@ static esp_err_t h_enter(httpd_req_t *r)
     if (!link_enter_updater()) return fail(r, "409 Conflict", "the Pico didn't go into its updater (motors on, or no boot.py / updater.py?)");
     return httpd_resp_sendstr(r, "ok");
 }
+static esp_err_t h_face(httpd_req_t *r)           // a face or a screen, see screens_command
+{
+    uint8_t *b = body_in(r);
+    if (!b) return ESP_FAIL;
+    b[r->content_len] = 0;
+    bool ok = false, got = bsp_display_lock(1000);
+    if (got) { ok = screens_command((char *)b); bsp_display_unlock(); }
+    free(b);
+    return ok ? httpd_resp_sendstr(r, "ok") : fail(r, "400 Bad Request", got ? "no such face or screen" : "the display is busy or stuck");
+}
 static esp_err_t h_body(httpd_req_t *r)
 {
     uint8_t *b = body_in(r);
@@ -351,6 +364,7 @@ void net_start(void)
         {"/log", HTTP_GET, h_log, NULL},                {"/ota", HTTP_POST, h_ota, NULL},
         {"/ota/confirm", HTTP_POST, h_confirm, NULL},   {"/ota/rollback", HTTP_POST, h_rollback, NULL},
         {"/body/enter", HTTP_POST, h_enter, NULL},      {"/body", HTTP_POST, h_body, NULL},
+        {"/face", HTTP_POST, h_face, NULL},
     };
     for (size_t i = 0; i < sizeof u / sizeof u[0]; i++) ESP_ERROR_CHECK(httpd_register_uri_handler(s, &u[i]));
 }

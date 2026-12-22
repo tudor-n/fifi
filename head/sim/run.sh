@@ -1,0 +1,36 @@
+#!/bin/sh
+# Pictures + touch checks of the display's screens on the PC. ./run.sh OUTDIR (build files: /tmp/fifi_sim or $SIM_BUILD)
+set -e
+cd "$(dirname "$0")"; L=../managed_components/lvgl__lvgl; B=${SIM_BUILD:-/tmp/fifi_sim}; O=${1:?where to put the pictures}
+mkdir -p "$B/inc" "$O"
+cat > "$B/inc/lv_conf.h" <<E
+#pragma once
+#define LV_CONF_H
+#define LV_COLOR_DEPTH 16
+#define LV_USE_STDLIB_MALLOC LV_STDLIB_CLIB
+#define LV_USE_STDLIB_STRING LV_STDLIB_CLIB
+#define LV_USE_STDLIB_SPRINTF LV_STDLIB_CLIB
+#define LV_DEF_REFR_PERIOD 20
+#define LV_USE_LOG 1
+#define LV_LOG_PRINTF 1
+#define LV_BUILD_EXAMPLES 0
+#define LV_BUILD_DEMOS 0
+E
+echo '#pragma once
+#include <stdint.h>
+int64_t esp_timer_get_time(void);' > "$B/inc/esp_timer.h"
+echo '#pragma once
+#include <stdint.h>
+uint32_t esp_random(void);' > "$B/inc/esp_random.h"
+echo '#pragma once
+#include <stdlib.h>
+#define heap_caps_calloc(n, s, c) calloc(n, s)
+#define heap_caps_get_free_size(c) 58000' > "$B/inc/esp_heap_caps.h"
+echo '#pragma once
+#define ESP_LOGI(...) (void)TAG' > "$B/inc/esp_log.h"
+echo '#pragma once
+#define esp_app_get_elf_sha256(b, n) snprintf(b, n, "a1b2c3d4")' > "$B/inc/esp_app_desc.h"
+F="-O1 -g -fsanitize=address,undefined -DLV_CONF_INCLUDE_SIMPLE -DLV_LVGL_H_INCLUDE_SIMPLE -I$B/inc -I$L"
+find $L/src -name '*.c' | xargs -P 12 -I{} sh -c 'o='"$B"'/o_$(echo {} | tr / _).o; [ -f $o ] || gcc -O1 -w -DLV_CONF_INCLUDE_SIMPLE -I'"$B/inc"' -I'"$L"' -c {} -o $o'
+gcc $F -Wall -Wno-unused-parameter sim.c ../main/face.c ../main/screens.c ../main/fonts/*.c "$B"/*.o -lm -lpthread -o "$B/sim"
+"$B/sim" "$O"
