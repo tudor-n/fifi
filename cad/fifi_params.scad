@@ -182,6 +182,14 @@ top_r     = 8;      // rounding of the outer shell's top edges
 os_tabs   = [["B", 31], ["B", -31], ["F", 31], ["F", -31], ["L", -45], ["R", 38]];   // on the chassis
 os_bosses = [["L", 40], ["R", 40], ["B", 0], ["B", -15], ["L", -12], ["R", -12]];   // on the mid deck
 m17_pilot = 1.4;    // M1.7 self-tapping pilot
+// GY-VL53L0XV2 ears (owner's calipers 17 Dec): 2 holes 2.91 mm, 19.7 mm centre-centre along the 25 mm side,
+// centred across; board 1.16 mm thick. Screwed on with M1.7x5 through a top-hat washer into a boss on the pad.
+tof_ear_d   = 2.91;
+tof_ear_cc  = 19.7;
+tof_board_t = 1.16;
+tof_boss    = [4.6, 4.0];     // (future reprint only) boss under each ear: diameter, pad thickness there
+tofw        = [5.0, 2.0, 2.7, 0.9, 1.8];   // top-hat washer: flange d, flange t, sleeve d (in the 2.91 ear), sleeve length (< board), bore
+                                           // flange 2.0: M1.7x5 = 2.0 + 1.16 board + ~1.8 into the 2 mm pad (no poke-through)
 m17_clear = 2.0;
 // mid-deck legs (6x6 columns): three on the chassis, one on the front shelf
 deck_legs = [[-52, 50], [-53, -45], [53, 50.5], [53, -50.5]];
@@ -208,7 +216,7 @@ shell_x1  = foot / 2 + nose_ext;   // 73: shell front outer face
 skirt_z   = plate_z;               // where no plate is under it, the shell wall comes down to the belly line
 
 // display, from Waveshare's outline drawing (glass 84.2 sq, PCB 74.5 x 76.5); numbers below are for the board UPRIGHT
-dsp_flip   = true;       // mounted upside down (rotate the UI 180 in software): terminal block at the top, clear of the Pico; USB-C on the robot's right
+dsp_flip   = true;       // terminal at the top; that IS the panel's own upright (22 Dec: no UI rotation), only the print on its back is upside down: terminal block at the top, clear of the Pico; USB-C on the robot's right
 dsp_g      = 84.2;       // touch glass, square
 dsp_lcd    = [81.6, 82.4];  // LCD module back (y, z), centred on the glass
 dsp_t      = 5;          // [nominal, NOT needed] glass front -> LCD back; the clamp frame takes 3.6..7
@@ -219,7 +227,7 @@ dsp_act_dz = [6.3, 7.7]; // active area margins: bottom, top
 dsp_z0     = 31;         // glass bottom edge
 dsp_rec    = 0.8;        // glass sits in a pocket this deep in the front wall's inner face
 dsp_x1     = shell_x1 - shell_t + dsp_rec;   // 71.8: glass front
-term_dz    = [14.6, 23.9];  // green terminal block (bottom-wiring plug), above the glass bottom
+term_dz    = [-2, 23.9];   // 22 Dec, from the owner's photos: the plug reaches ~2 mm PAST the glass edge (was [14.6, 23.9]).  // green terminal block (bottom-wiring plug), above the glass bottom
 term_w     = 41;  term_h = 11;   // plug length; height off the PCB's back
 usbc_dz    = 31;         // USB-C centre above the glass bottom, on the +y (robot-left) edge
 
@@ -227,6 +235,7 @@ usbc_dz    = 31;         // USB-C centre above the glass bottom, on the +y (robo
 cf_t       = 2.5;        // frame thickness
 cf_s       = 3.5;        // ears sit this far behind the frame's front face
 cf_ear     = 7;
+cf_rib     = [-22, 32];  cf_rib_h = 5;   // (2 still pushed it, owner 22 Dec) touch ribbon along the glass' bottom edge: y from..to (owner's photos), height kept free
 cf_boss_d  = 6.5;
 cf_boss_x0 = shell_x1 - 7.7;   // boss back ends (fixed); with dsp_t 3.6..7 the ears never touch them
 cf_pts     = [[17, dsp_z0 - 5], [-17, dsp_z0 - 5], [51, dsp_z0 + 80], [-51, dsp_z0 + 80]];   // [y, z] of the 4 screws
@@ -239,7 +248,12 @@ tof_front_ang = 13;
 tof_pad       = [26, 16];         // pad face (along y, along the tilted direction)
 
 // round rocker switch, snaps into the shell's left wall near the back
-sw2_x     = -40;  sw2_z = 74;
+// AS BUILT 22 Dec (owner): glued to the back-left deck leg, BELOW the deck, sticking ~14 mm out past the leg = ~8 mm past
+// the shell. The shell gets a slot open at the bottom, so it slides down around the switch (no snap-in any more).
+sw2_x     = -foot / 2 + 17.35;  sw2_z = 35.9;   // measured: from the chassis' back edge / from the table
+sw2_rim   = 23;                                 // widest, over the 2 rim points (22.97)
+sw2_slot  = sw2_rim + 2;                        // slot width
+sw2_out   = 14;                                 // face past the leg's outer side
 sw2_hole  = 20.2;    // panel hole; check with print_switch_test (holes 19.6 / 20.0 / 20.4 / 20.8)
 sw2_panel = 1.6;     // wall thinned to this around the hole so the clips lock
 sw2_body_d = 20;  sw2_body_l = 22;   // body + terminals behind the panel [nominal]

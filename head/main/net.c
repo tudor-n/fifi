@@ -1,0 +1,356 @@
+// WiFi + updates over WiFi.
+//   GET  /status                 open, read-only
+//   GET  /nonce                  one-time number for the next signed request
+//   GET  /log                    signed: the last 16 KB of log
+//   POST /ota                    signed: new display firmware into the spare slot, then restart
+//   POST /ota/confirm            signed: keep it. Without this within CONFIRM_S, or after a crash: back to the old one
+//   POST /ota/rollback           signed
+//   POST /body/enter             signed: restart the Pico into its updater
+//   POST /body                   signed: [len][request]... passed on to the Pico -> [len][answer]...
+// Signature: X-Auth = HMAC-SHA256(key, nonce \n uri \n sha256(body)); X-Sha = sha256(body). Hex, lower case.
+#include "net.h"
+#include <stdio.h>
+#include <string.h>
+#include "esp_app_desc.h"
+#include "esp_event.h"
+#include "esp_heap_caps.h"
+#include "esp_http_server.h"
+#include "esp_log.h"
+#include "esp_netif.h"
+#include "esp_ota_ops.h"
+#include "esp_random.h"
+#include "esp_system.h"
+#include "esp_timer.h"
+#include "esp_wifi.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "link.h"
+#include "mbedtls/md.h"
+#include "mbedtls/sha256.h"
+#include "mdns.h"
+#include "nvs_flash.h"
+#include "secrets.h"
+
+#define CONFIRM_S 180
+#define BODY_MAX 8192
+static const char *TAG = "net";
+static const struct { const char *ssid, *pass; } nets[] = WIFI_NETWORKS;
+#define N_NETS (sizeof nets / sizeof nets[0])
+
+// ---- log ring ----
+#define LOG_N 16384
+static char *ring;
+static size_t ring_w;
+static portMUX_TYPE ring_mux = portMUX_INITIALIZER_UNLOCKED;
+static vprintf_like_t old_vprintf;
+static int log_tee(const char *fmt, va_list ap)
+{
+    char s[200];
+    va_list c;
+    va_copy(c, ap);
+    int n = vsnprintf(s, sizeof s, fmt, c);
+    va_end(c);
+    if (n > (int)sizeof s - 1) n = sizeof s - 1;
+    portENTER_CRITICAL(&ring_mux);
+    for (int i = 0; i < n; i++) ring[ring_w++ % LOG_N] = s[i];
+    portEXIT_CRITICAL(&ring_mux);
+    return old_vprintf(fmt, ap);
+}
+
+// ---- trial period of a new firmware ----
+static bool pending;
+static esp_timer_handle_t confirm_t;
+static void not_confirmed(void *a)
+{
+    ESP_LOGE(TAG, "new firmware not confirmed: back to the old one");
+    esp_ota_mark_app_invalid_rollback_and_reboot();
+}
+void net_early(void)
+{
+    ring = heap_caps_calloc(1, LOG_N, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (ring) old_vprintf = esp_log_set_vprintf(log_tee);
+    esp_ota_img_states_t st;
+    pending = esp_ota_get_state_partition(esp_ota_get_running_partition(), &st) == ESP_OK && st == ESP_OTA_IMG_PENDING_VERIFY;
+    if (pending) {
+        const esp_timer_create_args_t a = {.callback = not_confirmed, .name = "confirm"};
+        ESP_ERROR_CHECK(esp_timer_create(&a, &confirm_t));
+        ESP_ERROR_CHECK(esp_timer_start_once(confirm_t, CONFIRM_S * 1000000LL));
+        ESP_LOGW(TAG, "new firmware on trial, %d s to confirm", CONFIRM_S);
+    }
+}
+
+// ---- WiFi: keeps trying forever, all known networks in turn ----
+static esp_timer_handle_t retry_t, calm_t;
+static unsigned net_i, fails;
+static char ip[16] = "-";
+static void join(void *a)
+{
+    wifi_config_t c = {0};
+    strncpy((char *)c.sta.ssid, nets[net_i].ssid, sizeof c.sta.ssid);
+    strncpy((char *)c.sta.password, nets[net_i].pass, sizeof c.sta.password);
+    c.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
+    c.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
+    c.sta.pmf_cfg.capable = true;
+    esp_wifi_set_config(WIFI_IF_STA, &c);
+    esp_wifi_connect();
+}
+static void on_event(void *a, esp_event_base_t base, int32_t id, void *data)
+{
+    if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) join(NULL);
+    else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
+        strcpy(ip, "-");
+        if (++fails % 3 == 0) net_i = (net_i + 1) % N_NETS;
+        ESP_LOGW(TAG, "WiFi lost / not joined, reason %d, try %u", ((wifi_event_sta_disconnected_t *)data)->reason, fails);
+        esp_timer_stop(retry_t);
+        esp_timer_start_once(retry_t, (fails < 5 ? 1 : 10) * 1000000LL);
+    } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
+        fails = 0;
+        snprintf(ip, sizeof ip, IPSTR, IP2STR(&((ip_event_got_ip_t *)data)->ip_info.ip));
+        ESP_LOGI(TAG, "WiFi up, %s = http://fifi.local", ip);
+    }
+}
+static void calm(void *a) { esp_wifi_set_ps(WIFI_PS_MIN_MODEM); }
+
+// ---- signed requests ----
+static char nonce[33];
+static void hex(const uint8_t *b, int n, char *o) { for (int i = 0; i < n; i++) sprintf(o + 2 * i, "%02x", b[i]); }
+static esp_err_t fail(httpd_req_t *r, const char *status, const char *msg)
+{
+    ESP_LOGW(TAG, "%s: %s", r->uri, msg);
+    httpd_resp_set_status(r, status);
+    httpd_resp_set_hdr(r, "Connection", "close");
+    httpd_resp_sendstr(r, msg);
+    return ESP_FAIL;                    // also closes the socket, so an unread body can't be taken for a request
+}
+static bool signed_ok(httpd_req_t *r, char sha[65])
+{
+    char got[65] = "", want[65], msg[256];
+    uint8_t mac[32];
+    if (!nonce[0] || httpd_req_get_hdr_value_str(r, "X-Sha", sha, 65) != ESP_OK ||
+        httpd_req_get_hdr_value_str(r, "X-Auth", got, 65) != ESP_OK || strlen(got) != 64) return false;
+    int n = snprintf(msg, sizeof msg, "%s\n%s\n%s", nonce, r->uri, sha);
+    nonce[0] = 0;                       // one use
+    if (n >= (int)sizeof msg) return false;
+    mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), (const uint8_t *)FIFI_KEY, strlen(FIFI_KEY),
+                    (const uint8_t *)msg, n, mac);
+    hex(mac, 32, want);
+    uint8_t d = 0;
+    for (int i = 0; i < 64; i++) d |= want[i] ^ got[i];
+    if (d) return false;
+    esp_wifi_set_ps(WIFI_PS_NONE);      // quick answers while the PC is working with her
+    esp_timer_stop(calm_t);
+    esp_timer_start_once(calm_t, 60 * 1000000LL);
+    return true;
+}
+static int recv_some(httpd_req_t *r, char *b, int n)
+{
+    for (int i = 0; i < 4; i++) {
+        int k = httpd_req_recv(r, b, n);
+        if (k != HTTPD_SOCK_ERR_TIMEOUT) return k;
+    }
+    return -1;
+}
+// whole body into memory + checked; NULL = already answered
+static uint8_t *body_in(httpd_req_t *r)
+{
+    char sha[65] = "", is[65];
+    uint8_t h[32];
+    if (!signed_ok(r, sha)) { fail(r, "403 Forbidden", "bad signature"); return NULL; }
+    if (r->content_len > BODY_MAX) { fail(r, "413 Payload Too Large", "too long"); return NULL; }
+    uint8_t *b = malloc(r->content_len + 1);
+    if (!b) { fail(r, "500 Internal Server Error", "no memory"); return NULL; }
+    for (size_t p = 0; p < r->content_len;) {
+        int k = recv_some(r, (char *)b + p, r->content_len - p);
+        if (k <= 0) { free(b); fail(r, "400 Bad Request", "body cut off"); return NULL; }
+        p += k;
+    }
+    mbedtls_sha256(b, r->content_len, h, 0);
+    hex(h, 32, is);
+    if (strcmp(sha, is)) { free(b); fail(r, "400 Bad Request", "body damaged"); return NULL; }
+    return b;
+}
+static void restart(void *a) { esp_restart(); }
+static void restart_soon(void)
+{
+    static esp_timer_handle_t t;
+    const esp_timer_create_args_t a = {.callback = restart, .name = "restart"};
+    if (!t) esp_timer_create(&a, &t);
+    esp_timer_start_once(t, 700000);
+}
+static bool moving(void) { body_t b = link_body(); return b.online && (b.state == ST_GESTURE || b.state == ST_ROUTE); }
+
+// ---- handlers ----
+static esp_err_t h_status(httpd_req_t *r)
+{
+    char s[512], sha[17];
+    const esp_app_desc_t *d = esp_app_get_description();
+    hex(d->app_elf_sha256, 8, sha);
+    wifi_ap_record_t ap = {0};
+    esp_wifi_sta_get_ap_info(&ap);
+    body_t b = link_body();
+    snprintf(s, sizeof s,
+             "{\"app\":\"%s\",\"slot\":\"%s\",\"trial\":%s,\"up_s\":%lld,\"reset\":%d,\"ip\":\"%s\",\"rssi\":%d,"
+             "\"heap\":%u,\"body\":{\"answers\":%s,\"online\":%s,\"state\":%d,\"mv\":%d,\"reads_ok\":%u,\"reads_bad\":%u,\"resent\":%u}}",
+             sha, esp_ota_get_running_partition()->label, pending ? "true" : "false",
+             esp_timer_get_time() / 1000000, (int)esp_reset_reason(), ip, ap.rssi, (unsigned)esp_get_free_internal_heap_size(),
+             b.answers ? "true" : "false", b.online ? "true" : "false", b.state, b.mv, b.ok, b.bad, b.resent);
+    httpd_resp_set_type(r, "application/json");
+    return httpd_resp_sendstr(r, s);
+}
+static esp_err_t h_nonce(httpd_req_t *r)
+{
+    uint8_t b[16];
+    esp_fill_random(b, 16);
+    hex(b, 16, nonce);
+    return httpd_resp_sendstr(r, nonce);
+}
+static esp_err_t h_log(httpd_req_t *r)
+{
+    uint8_t *b = body_in(r);
+    if (!b) return ESP_FAIL;
+    free(b);
+    char *c = ring ? heap_caps_malloc(LOG_N, MALLOC_CAP_SPIRAM) : NULL;
+    if (!c) return fail(r, "500 Internal Server Error", "no memory");
+    size_t w = ring_w, n = w < LOG_N ? w : LOG_N;
+    for (size_t i = 0; i < n; i++) c[i] = ring[(w - n + i) % LOG_N];
+    esp_err_t e = httpd_resp_send(r, c, n);
+    free(c);
+    return e;
+}
+static esp_err_t h_ota(httpd_req_t *r)
+{
+    char sha[65] = "", is[65];
+    if (!signed_ok(r, sha)) return fail(r, "403 Forbidden", "bad signature");
+    if (pending) return fail(r, "409 Conflict", "the running firmware isn't confirmed yet");
+    if (moving()) return fail(r, "409 Conflict", "she's moving");
+    const esp_partition_t *p = esp_ota_get_next_update_partition(NULL);
+    if (!p || r->content_len < 1024 || r->content_len > p->size) return fail(r, "400 Bad Request", "wrong size");
+    esp_ota_handle_t h;
+    char *b = heap_caps_malloc(4096, MALLOC_CAP_INTERNAL);
+    if (!b) return fail(r, "500 Internal Server Error", "no memory");
+    if (esp_ota_begin(p, OTA_WITH_SEQUENTIAL_WRITES, &h) != ESP_OK) { free(b); return fail(r, "500 Internal Server Error", "can't start"); }
+    ESP_LOGI(TAG, "receiving %u bytes into %s", (unsigned)r->content_len, p->label);
+    mbedtls_sha256_context c;
+    mbedtls_sha256_init(&c);
+    mbedtls_sha256_starts(&c, 0);
+    const char *err = NULL;
+    for (size_t n = 0; n < r->content_len && !err;) {
+        int k = recv_some(r, b, r->content_len - n < 4096 ? r->content_len - n : 4096);
+        if (k <= 0) { err = "transfer cut off"; break; }
+        mbedtls_sha256_update(&c, (uint8_t *)b, k);
+        if (esp_ota_write(h, b, k) != ESP_OK) err = "flash write failed";
+        n += k;
+    }
+    uint8_t d[32];
+    mbedtls_sha256_finish(&c, d);
+    mbedtls_sha256_free(&c);
+    free(b);
+    hex(d, 32, is);
+    if (!err && strcmp(is, sha)) err = "firmware damaged on the way";
+    if (err) { esp_ota_abort(h); return fail(r, "400 Bad Request", err); }
+    if (esp_ota_end(h) != ESP_OK || esp_ota_set_boot_partition(p) != ESP_OK) return fail(r, "400 Bad Request", "not a valid firmware");
+    ESP_LOGI(TAG, "new firmware in %s, restarting", p->label);
+    httpd_resp_sendstr(r, "ok");
+    restart_soon();
+    return ESP_OK;
+}
+static esp_err_t h_confirm(httpd_req_t *r)
+{
+    uint8_t *b = body_in(r);
+    if (!b) return ESP_FAIL;
+    free(b);
+    if (pending) {
+        if (esp_ota_mark_app_valid_cancel_rollback() != ESP_OK) return fail(r, "500 Internal Server Error", "can't confirm");
+        esp_timer_stop(confirm_t);
+        pending = false;
+        ESP_LOGI(TAG, "firmware confirmed");
+    }
+    return httpd_resp_sendstr(r, "ok");
+}
+static void rollback(void *a) { esp_ota_mark_app_invalid_rollback_and_reboot(); }
+static esp_err_t h_rollback(httpd_req_t *r)
+{
+    uint8_t *b = body_in(r);
+    if (!b) return ESP_FAIL;
+    free(b);
+    if (!esp_ota_check_rollback_is_possible()) return fail(r, "409 Conflict", "no older firmware");
+    httpd_resp_sendstr(r, "ok");
+    static esp_timer_handle_t t;
+    const esp_timer_create_args_t a = {.callback = rollback, .name = "rollback"};
+    if (!t) esp_timer_create(&a, &t);
+    return esp_timer_start_once(t, 700000);
+}
+static esp_err_t h_enter(httpd_req_t *r)
+{
+    uint8_t *b = body_in(r);
+    if (!b) return ESP_FAIL;
+    free(b);
+    if (moving()) return fail(r, "409 Conflict", "she's moving");
+    if (!link_enter_updater()) return fail(r, "409 Conflict", "the Pico didn't go into its updater (motors on, or no boot.py / updater.py?)");
+    return httpd_resp_sendstr(r, "ok");
+}
+static esp_err_t h_body(httpd_req_t *r)
+{
+    uint8_t *b = body_in(r);
+    if (!b) return ESP_FAIL;
+    uint8_t *o = malloc(BODY_MAX * 2);          // an answer can be longer than its request
+    if (!o) { free(b); return fail(r, "500 Internal Server Error", "no memory"); }
+    size_t n = 0;
+    bool ok = true;
+    for (size_t p = 0; p < r->content_len && ok;) {
+        uint8_t len = b[p];
+        ok = len > 0 && len <= LINK_REQ && p + 1 + len <= r->content_len && n + 1 + LINK_ANS <= BODY_MAX * 2;
+        int k = ok ? link_rpc(b + p + 1, len, o + n + 1) : -1;
+        if (k < 0) { ok = false; break; }
+        o[n] = k;
+        n += 1 + k;
+        p += 1 + len;
+        if (o[n - k] != 0) break;               // the Pico said no: stop here, the PC reads why
+    }
+    free(b);
+    httpd_resp_set_type(r, "application/octet-stream");
+    if (!ok) httpd_resp_set_hdr(r, "X-Link", "lost");
+    esp_err_t e = httpd_resp_send(r, (char *)o, n);
+    free(o);
+    return e;
+}
+
+void net_start(void)
+{
+    esp_err_t e = nvs_flash_init();
+    if (e == ESP_ERR_NVS_NO_FREE_PAGES || e == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        nvs_flash_erase();
+        e = nvs_flash_init();
+    }
+    ESP_ERROR_CHECK(e);
+    ESP_ERROR_CHECK(esp_netif_init());
+    ESP_ERROR_CHECK(esp_event_loop_create_default());
+    esp_netif_set_hostname(esp_netif_create_default_wifi_sta(), "fifi");
+    const esp_timer_create_args_t a = {.callback = join, .name = "join"}, c = {.callback = calm, .name = "calm"};
+    ESP_ERROR_CHECK(esp_timer_create(&a, &retry_t));
+    ESP_ERROR_CHECK(esp_timer_create(&c, &calm_t));
+    wifi_init_config_t w = WIFI_INIT_CONFIG_DEFAULT();
+    ESP_ERROR_CHECK(esp_wifi_init(&w));
+    esp_wifi_set_storage(WIFI_STORAGE_RAM);
+    esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_event, NULL);
+    esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_event, NULL);
+    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
+    ESP_ERROR_CHECK(esp_wifi_start());
+    ESP_ERROR_CHECK(mdns_init());
+    mdns_hostname_set("fifi");
+    mdns_service_add(NULL, "_http", "_tcp", 80, NULL, 0);
+
+    httpd_config_t h = HTTPD_DEFAULT_CONFIG();
+    h.stack_size = 8192;
+    h.max_uri_handlers = 10;
+    h.lru_purge_enable = true;
+    httpd_handle_t s;
+    ESP_ERROR_CHECK(httpd_start(&s, &h));
+    const httpd_uri_t u[] = {
+        {"/status", HTTP_GET, h_status, NULL},          {"/nonce", HTTP_GET, h_nonce, NULL},
+        {"/log", HTTP_GET, h_log, NULL},                {"/ota", HTTP_POST, h_ota, NULL},
+        {"/ota/confirm", HTTP_POST, h_confirm, NULL},   {"/ota/rollback", HTTP_POST, h_rollback, NULL},
+        {"/body/enter", HTTP_POST, h_enter, NULL},      {"/body", HTTP_POST, h_body, NULL},
+    };
+    for (size_t i = 0; i < sizeof u / sizeof u[0]; i++) ESP_ERROR_CHECK(httpd_register_uri_handler(s, &u[i]));
+}

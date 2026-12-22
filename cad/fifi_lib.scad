@@ -449,10 +449,10 @@ module charger_board() {
 
 module imu_board() { color("mediumpurple") translate([-imu_l / 2, -imu_w / 2, plate_top + 5]) cube([imu_l, imu_w, 1.6]); }
 module bms_board() { color("darkgreen") translate([-27.3, -bms_l / 2, plate_top + 0.5]) cube([bms_w, bms_l, bms_h]); }
-module rocker_switch() {   // v4: round rocker in the shell's left wall
-    translate([sw2_x, in_face + shell_t - sw2_panel, sw2_z]) rotate([90, 0, 0]) {
+module rocker_switch() {   // 22 Dec: round rocker glued to the back-left deck leg, facing left (as built)
+    translate([sw2_x, deck_legs[0][1] + 3 + sw2_out, sw2_z]) rotate([90, 0, 0]) {
+        color("red") cylinder(d = sw2_rim, h = 2.2);
         color("black") cylinder(d = sw2_body_d, h = sw2_body_l);
-        color("red") translate([0, 0, -sw2_panel - 2.2]) cylinder(d = 23.5, h = 2.2);   // bezel outside
     }
 }
 module vitamins() {
@@ -583,6 +583,17 @@ module shell_box(o, z0, z1, r) {
 module plate_zone() { translate([0, 0, skirt_z - 2]) linear_extrude(plate_top - skirt_z + 2.3) offset(0.3) plate2d(); }
 
 // ---------- v4.1 ToF sensors on the chassis
+// 17 Dec: boards screwed on (M1.7x5 + top-hat washer per ear) instead of taped. AS BUILT the holders stay as
+// printed (the mid deck can't come off: stripped screw) -> 1.4 mm pilots drilled by hand through the 2 mm pads,
+// marked through the board's ears; the thick washer flange eats the screw length. tof_ear_bosses/pilots = for a
+// future reprint only (not in the holders now). Board frame: pad at z 0..2 behind
+// the board, board at z < 0 (chip looks -Z), ears at y = +/- tof_ear_cc/2 on the centre line.
+module tof_ear_bosses() for (sy = [-1, 1]) translate([0, sy * tof_ear_cc / 2, 0]) cylinder(d = tof_boss[0], h = tof_boss[1], $fn = 24);
+module tof_ear_pilots() for (sy = [-1, 1]) translate([0, sy * tof_ear_cc / 2, -1]) cylinder(d = m17_pilot, h = tof_boss[1] + 2, $fn = 12);
+module tof_washer() difference() {   // print flange down
+    union() { cylinder(d = tofw[0], h = tofw[1], $fn = 32); cylinder(d = tofw[2], h = tofw[1] + tofw[3], $fn = 24); }
+    translate([0, 0, -1]) cylinder(d = tofw[4], h = 5, $fn = 16);
+}
 // board frame: local XY = board plane, -Z = where the chip looks, Y = the board's 25 mm side, X = its 12 mm side
 module tofc_frame(side = 1) {
     mirror([0, side < 0 ? 1 : 0, 0]) translate(tofc_c)
@@ -633,6 +644,7 @@ module tof_mask() {
         translate([-mask[1] / 2, -mask[0] / 2, -mask[2] - mask[3]]) cube([mask[1], mask[0], mask[2] + mask[3]]);
         translate([-mask[1] / 2 + 1, -mask[0] / 2 + 1, -mask[3]]) cube([mask[1] - 2, mask[0] - 2, mask[3] + 1]);   // rim only round the edge
         translate([-mask[4][1] / 2, -mask[4][0] / 2, -5]) cube([mask[4][1], mask[4][0], 10]);                       // chip opening
+        for (sy = [-1, 1]) translate([0, sy * tof_ear_cc / 2, -5]) cylinder(d = tofw[0] + 0.8, h = 10, $fn = 24);  // 17 Dec: room for the washers + screw heads
     }
 }
 module tof_masks() { for (sd = [-1, 1]) tofc_frame(sd) translate([0, 0, -1.6]) tof_mask(); toff_frame() translate([0, 0, -1.6]) tof_mask(); }
@@ -714,6 +726,10 @@ module clamp_frame() {   // world position; print_display_frame.scad lays it fla
     iy = dsp_pcb[0] / 2 + 0.4;  iz0 = dsp_z0 + dsp_pcb_w[0] - 0.4;  iz1 = dsp_z0 + dsp_g - dsp_pcb_w[1] + 0.4;
     difference() {
         union() {
+            // 22 Dec (owner's fit test): the bottom bar sat on the touch ribbon -> it arches over it, pressing only beside it
+            translate([dsp_xmb - cf_rib_h - 3, cf_rib[0] - 4, z0 - 3]) cube([3, cf_rib[1] - cf_rib[0] + 8, iz0 - z0 + 3]);
+            for (p = cf_pts) if (p[1] < dsp_z0) translate([dsp_xmb - cf_rib_h - 3, p[0] - 5, z0 - 5]) cube([xe1 - dsp_xmb + cf_rib_h + 3, 10, 3.5]);   // ties the chin ears to the arch, below the ribbon
+            for (y = [cf_rib[0] - 4, cf_rib[1]]) translate([dsp_xmb - cf_rib_h - 3, y, z0]) cube([cf_rib_h + 3, 4, iz0 - z0]);
             translate([dsp_xmb - cf_t, 0, 0]) difference() {
                 translate([0, -y1, z0]) cube([cf_t, 2 * y1, z1 - z0]);
                 translate([-1, -iy, iz0]) cube([cf_t + 2, 2 * iy, iz1 - iz0]);
@@ -733,13 +749,17 @@ module clamp_frame() {   // world position; print_display_frame.scad lays it fla
             }
         }
         for (p = cf_pts) translate([xe0 - 1, p[0], p[1]]) rotate([0, 90, 0]) cylinder(d = 3.4, h = cf_t + 2, $fn = 20);
+        for (p = cf_pts) translate([xe0 - 12, p[0], p[1]]) rotate([0, 90, 0]) cylinder(d = 6.8, h = 12, $fn = 32);   // screw head + driver
+        translate([dsp_xmb - cf_t - 1, -term_w / 2 - 1.5, iz1 - 3]) cube([cf_t + 1 - 1.4, term_w + 3, 20]);   // 22 Dec: top bar only 1.4 thick behind the green plug (it reaches past the glass edge)
+        translate([dsp_xmb - cf_rib_h, cf_rib[0], z0 - 1.5]) cube([cf_rib_h + 1, cf_rib[1] - cf_rib[0], iz0 - z0 + 1.51]);
+        translate([dsp_xmb - cf_s, cf_rib[0], z0 - 12]) cube([cf_s + 1, cf_rib[1] - cf_rib[0], 12]);   // free space for the ribbon
     }
 }
 
-module switch_cuts() {
-    translate([sw2_x, in_face - 1, sw2_z]) rotate([-90, 0, 0]) {
-        cylinder(d = sw2_hole, h = 10, $fn = 96);
-        cylinder(d = sw2_hole + 8, h = 1 + shell_t - sw2_panel, $fn = 96);   // thin the wall from inside
+module switch_cuts() {   // slot open at the bottom, round top
+    translate([sw2_x, in_face - 8, 0]) {
+        translate([-sw2_slot / 2, 0, 0]) cube([sw2_slot, 20, sw2_z]);
+        translate([0, 0, sw2_z]) rotate([-90, 0, 0]) cylinder(d = sw2_slot, h = 20, $fn = 96);
     }
 }
 
