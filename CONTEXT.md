@@ -347,3 +347,4 @@ Measured, for the CAD batch later: charger 31.2 x 21.9 mm (32.6 with USB-C) - fi
 - Freeze fixed: the unpowered Pico jammed the I2C wires it shares with the touch chip, and the stock touch driver waited forever inside the
   drawing task. `touch.c` now reads it in its own task, 20 ms at most. The two I2C wires stay unplugged until the new Pico is in.
 - Not done from the design: IMU level eyes, squash on braking, 5 % light at night, real trips, phone app.
+- **Pico H swap: `PICO_H_SWAP.md` + `cad/renders/pico_h_wiring.png`** (chip down, rows swapped). CAD: flat it hits the end bracket and the post; raised 4 mm all clear. New bracket with raised pads to be drawn once the USB/debug plug heights are measured.
