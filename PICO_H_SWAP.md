@@ -11,15 +11,31 @@ Map: `cad/renders/pico_h_wiring.png`. It goes in **chip side down**, pins up, US
 
 ## B. New Pico alone, on the PC (no wires)
 1. Measure how far these stick out from the board, chip side: the USB socket, and the small debug plug at the other end (if it has one).
-2. Hold BOOTSEL while plugging in USB: MicroPython 1.29.0, then boot.py, updater.py, voice/ and the deploy.txt files. No main.py that drives.
-   Do this BEFORE mounting: BOOTSEL ends up underneath.
+2. Hold BOOTSEL while plugging in USB, copy MicroPython 1.29.0 (RPI_PICO-20260824-v1.29.0.uf2, micropython.org) onto the drive that appears.
+   Then `tools/new_pico.py`: tests every pin, loads everything except main.py, checks it. **DONE 28 Dec: all pins ok, 14 files loaded + checked, link starts.**
+   Do this BEFORE mounting: BOOTSEL ends up underneath. main.py goes on last, over WiFi (`tools/fifi.py body`).
 3. Pin 36 to 38: about 3.3 V. Unplug.
 
-## C. Mounting
-- Flat, it does not fit: the USB socket hits the white bracket and a chip-side part may hit the post (CAD check, 22 Dec).
-- Raised **4 mm** it clears the bracket, post, caster, deck and display. The M1.7x6 screws are then too short for a loose spacer, so the
-  bracket gets a new small print with raised pads. Final height after measurement B1.
+## C. Mounting (28 Dec: `cad/print_pico_h_mount.stl`, picture `cad/renders/pico_h_mount.png`)
+- Raised 4 mm, chip side down: the micro-USB ends up at the old height. Clear of everything in the CAD, also the new display holder.
+- **USB end:** new bracket instead of the white one, same M3x10 into the front-left post, 2 x M1.7x6 down through the Pico.
+- **Other end:** the small foot stands on the front-right post, peg in its screw hole, flat side towards the white debug plug; 1 x M1.7x6.
 - Tape over the caster screw heads under it: the chip side now faces them.
+
+## Status 28 Dec
+- Old Pico is OUT. Bare, it still beeps 3V3 (36) to GND (38): **the short is in the old Pico**, not in her wiring. Most likely cause (owner): the ~6.7 V from the motor
+  driver's EEP on its GPIO pins. That killed GP10/11/21 by 7 Dec; the weakened chip then failed on 22 Dec. Fits, can't be proven.
+- From the owner's photo before removal (front row, then back): green 22, blue 24, brown 25, grey 29, dark 31, black 38 | yellow 7, purple 6, grey 5, white 4, green 9.
+  Empty in the photo: 8, 21, 23, 26 (XF, A-GND, XR wires already off or elsewhere). The taped white + grey pair = EEP/ULT, stays taped.
+- Not known yet: are the wires labelled; where D-GND sat.
+
+## Pin change, 28 Dec
+**IMU SDA (purple) = pin 34 (GP28), IMU SCL (yellow) = pin 27 (GP21)**; 6 and 7 stay EMPTY (the wires pulled too much). In `firmware/fifi.py` as IMU_SDA / IMU_SCL.
+Right wheel sensors have grey (19) and orange (20) plugs. Current maps: `cad/renders/pico_h_plug.png`, `pico_h_from_to.png`; `pico_h_wiring.png` is the older plan.
+**Motors and amp traded places:** driver IN1-IN4 = pins 22, 24, 25, 32 (GP17, 18, 19, 27); amp BCLK, LRC, DIN, GND = pins 9, 10, 11, 13 (GP6, 7, 8, GND). 12, 13 and 23 stay EMPTY: the amp's GND comes from a GND splitter (owner, 28 Dec), like its 5 V, so the "13 amp GND" in the diagrams is not used.
+**Distance sensors (edge test, 28 Dec):** pin 21 = her LEFT corner, pin 26 = RIGHT corner, pin 29 = FRONT. Front and left were swapped; fixed in software, no wire moved.
+Wherever the sections below give other pins for the IMU, driver, amp or distance sensors, these ones win.
+The new Pico was loaded BEFORE these changes. `updater.py` changed too (USB only): `tools/new_pico.py --wired`, with NO red (39) and NO orange (36) connected.
 
 ## D. Wires off the old Pico, meter checks (black probe on the charger's GND pad)
 Switch off, everything unplugged:

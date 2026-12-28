@@ -1,5 +1,13 @@
 # fifi CAD — latest version: v4 deck + case (OpenSCAD)
 
+**Shell = only a cover (28 Dec 2026, latest; `renders/shell_cover.png`).** Fits her as built: display stuck on the FRONT of the two holder halves, no frame, clamps level with the tower tops.
+- **Where the display is** (`ab_*` in `fifi_params.scad`): glass front x 74.0 (15 mm ahead of the plate), bottom edge z 35.4 +/-0.8. From the holder (3 mm higher than drawn) + Waveshare's 3D model: glass 0.7 thick with the tape on its border, the LCD body sits inside the holder's opening.
+- **Shell:** nose 4 mm longer (front face x 77, footprint 136 x 118, turn radius ~94), 4 mm taller (top z 128), front wall smooth inside with 1 mm in front of the glass, no screen pocket, no frame posts. A collar under the lid closes the gap to the deck's well. Screws, switch slot, USB-C, speaker holes unchanged. Front sensor opening 14.6 x 13.6.
+- **No chin cover any more** (`_old/`): its screw posts would hit the glass when the shell slides on; the front wall now goes down to z 10 itself.
+- **Print:** `print_outer_shell_smooth_A1.3mf` (settings inside, already sliced), first `print_shell_test_smooth_A1.3mf`. Both come from `make_shell_3mf.py`: 0.12 mm layers, solid 5-line walls, outer wall 40 mm/s everywhere, seam on her back, 210 C, supports ONLY under the screen's bottom edge (a support marker; the automatic ones skip it).
+- `dsp_x1`, `cf_boss_x0`, `deck_well_z`, `old_top_r` are FIXED: the printed holder and deck are drawn from them (re-exports identical to the printed STLs). `render_v4*.scad` / `concept_chin.scad` still show the old shell design.
+
+
 **v4 deck + case (8 Dec 2026, latest):** phase 2's mid deck and outer shell redone for the real display (Waveshare ESP32-S3-Touch-LCD-4, touch) and the as-built phase 1. **Chassis unchanged, no reprint.**
 - **Nose:** the shell runs 10 mm past the plate's front edge (footprint 128 × 118, height 124). The as-built Pico sits where the v3 display was.
 - **Display** (from Waveshare's drawing: glass 84.2 sq, PCB 74.5 × 76.5, terminal block low, USB-C on the robot's left): glass in a 0.8 mm pocket behind a chamfered bezel; `print_display_frame` presses the LCD back's border and screws to 4 bosses on the front wall with 4 × M3×10. The ears float clear of the bosses, so **any module thickness from ~3.6 to 7 mm clamps without measuring** (`dsp_t` is only for the renders). Use the **bottom-wiring** terminal plug (wires leave downwards, towards the Pico).
@@ -83,7 +91,7 @@ All PETG unless noted. No supports needed in the orientation given, except one s
 | `print_wheel_tub` + `print_wheel_tub_R` | 1 + 1 | v4 (6 mm taller). Liner face down |
 | `print_mid_deck` | 1 | v4. Deck side down, about 70 mm tall. Natural (translucent) PETG lets the bottle sensor see through the 0.6 mm skin under the well; otherwise use a microswitch there |
 | `print_deck_spacers` | 2 | 10 Dec: 8.4 mm. Loose on the REAR deck legs (the front legs get the ToF holders' caps); M3×18 countersunk through the deck into the legs |
-| `print_outer_shell` | 1 | v4. **Matte PLA**, top on the bed, 114 mm tall. Supports only if your slicer asks for the display window's top edge (a 72 mm bridge) |
+| `print_outer_shell` | 1 | 28 Dec, cover only. PLA, top on the bed, 118 mm tall. Use `print_outer_shell_smooth_A1.3mf` (settings + support marker inside) |
 | `print_display_frame` | 1 | v4. PETG, the screen side on the bed; tree supports "on build plate only" under the 4 ears |
 | `print_switch_test` | 1 | v4. 2-minute print: push the switch into each hole, use the one that snaps and holds (`sw2_hole`) |
 | `print_tof_holders` | 1 (both) | v4.1. PETG, upside down as placed; tree supports on build plate only |

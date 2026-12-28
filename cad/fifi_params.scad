@@ -175,8 +175,11 @@ deck_t    = 3;
 deck_top  = deck_z + deck_t;             // 57.4
 tub_gap   = 2;      // tyre to wheel tub
 tub_t     = 1.6;
-top_z     = 124;    // outer shell top surface (v4: was 114; the chin under the screen holds the 3 ToF sensors)
-top_r     = 8;      // rounding of the outer shell's top edges
+top_z     = 128;    // outer shell top surface (28 Dec: was 124; the display sits 3 mm higher on the towers, its green plug reaches z ~122)
+deck_well_z = 124;  // FIXED: what the printed mid deck was cut to (its well rim ends at z 121.8); the shell's collar closes the gap above it
+top_r     = 8;      // rounding of the outer shell's top edges ...
+top_ch    = 2;      // ... only down to 45 deg, then a 2 mm 45-deg chamfer: printed upside down, a full round starts almost flat in the air and comes out rough
+old_top_r = 8;      // FIXED: the rounding the printed mid deck was cut to
 // outer-shell screw points (M1.7 x 6 micro screws, horizontal through the wall)
 // [wall, position along the wall]  wall: "F" front +x, "B" back -x, "L" left +y, "R" right -y
 os_tabs   = [["B", 31], ["B", -31], ["F", 31], ["F", -31], ["L", -45], ["R", 38]];   // on the chassis
@@ -211,8 +214,8 @@ bottle_d = 65;  bottle_h = 210;
 //  The as-built Pico sits where the v3 display was, so the shell runs nose_ext past the
 //  plate's front edge and carries the display, its clamp frame and the 3 ToF sensors.
 // =====================================================================
-nose_ext  = 14;                    // shell front face 14 mm past the plate (x 59 -> 73): clears the as-built Pico's Dupont plugs
-shell_x1  = foot / 2 + nose_ext;   // 73: shell front outer face
+nose_ext  = 18;                    // 28 Dec: was 14. Shell front face 18 mm past the plate (x 59 -> 77): its inside is 1 mm in front of the glass (ab_glass_x)
+shell_x1  = foot / 2 + nose_ext;   // 77: shell front outer face
 skirt_z   = plate_z;               // where no plate is under it, the shell wall comes down to the belly line
 
 // display, from Waveshare's outline drawing (glass 84.2 sq, PCB 74.5 x 76.5); numbers below are for the board UPRIGHT
@@ -226,7 +229,7 @@ dsp_act    = [71.86, 70.18];
 dsp_act_dz = [6.3, 7.7]; // active area margins: bottom, top
 dsp_z0     = 31;         // glass bottom edge
 dsp_rec    = 0.8;        // glass sits in a pocket this deep in the front wall's inner face
-dsp_x1     = shell_x1 - shell_t + dsp_rec;   // 71.8: glass front
+dsp_x1     = 71.8;       // FIXED: glass front in the old in-shell design; the printed holder halves are drawn from it (real glass: ab_glass_x)
 term_dz    = [-2, 23.9];   // 22 Dec, from the owner's photos: the plug reaches ~2 mm PAST the glass edge (was [14.6, 23.9]).  // green terminal block (bottom-wiring plug), above the glass bottom
 term_w     = 41;  term_h = 11;   // plug length; height off the PCB's back
 usbc_dz    = 31;         // USB-C centre above the glass bottom, on the +y (robot-left) edge
@@ -237,13 +240,13 @@ cf_s       = 3.5;        // ears sit this far behind the frame's front face
 cf_ear     = 7;
 cf_rib     = [-22, 32];  cf_rib_h = 5;   // (2 still pushed it, owner 22 Dec) touch ribbon along the glass' bottom edge: y from..to (owner's photos), height kept free
 cf_boss_d  = 6.5;
-cf_boss_x0 = shell_x1 - 7.7;   // boss back ends (fixed); with dsp_t 3.6..7 the ears never touch them
+cf_boss_x0 = 65.3;             // FIXED (printed holder halves). boss back ends; with dsp_t 3.6..7 the ears never touch them
 cf_pts     = [[17, dsp_z0 - 5], [-17, dsp_z0 - 5], [51, dsp_z0 + 80], [-51, dsp_z0 + 80]];   // [y, z] of the 4 screws
 
 // ToF sensors (VL53L0X boards, taped / hot-glued onto angled pads in the chin, chip over a window)
-tof_cliff_c   = [shell_x1 - 6.5, 34, 24];   // chip centre [x, |y|, z]; looks 35 deg below horizontal, forward
+tof_cliff_c   = [66.5, 34, 24];   // chip centre [x, |y|, z]; looks 35 deg below horizontal, forward
 tof_cliff_ang = 35;
-tof_front_c   = [shell_x1 - 4, 0, 21];      // looks 13 deg up (lower edge of its cone stays level)
+tof_front_c   = [69, 0, 21];      // looks 13 deg up (lower edge of its cone stays level)
 tof_front_ang = 13;
 tof_pad       = [26, 16];         // pad face (along y, along the tilted direction)
 
@@ -287,3 +290,19 @@ chin_r    = 4;              // chin cover's front-bottom edge radius
 chin_t    = 1.6;
 chin_scr  = 25;             // |y| of the 2 M3x10 that hold the chin cover (from below)
 mask      = [22, 12, 0.8, 1.2, [8, 8]];   // opening: chip 4.4 x 2.4 + its 25 deg cone at 2 mm, either way round   // ToF mask: outer (Y, X), face thickness, rim height, chip opening (Y, X)
+// =====================================================================
+//  AS BUILT (owner, 28 Dec): display stuck on the FRONT of the two holder halves with the factory tape on its back (no
+//  print_display_frame); the halves' clamps are level with the tops of the chassis' two towers.
+//  Display depths from Waveshare's own 3D model (Esp32-s3-touch-lcd-4_asm.stp): the glass is 0.7 thick and carries the tape on its
+//  border; the LCD body (75.4 x 76.9) hangs behind it INSIDE the holder's 79.2 opening; PCB back 8.0 behind the glass front.
+// =====================================================================
+ab_tower_z = disp_z0 + disp_w;              // 107: tower tops (same in the printed STL)
+ab_dz      = ab_tower_z - 104;              // 3: the halves sit this much higher than drawn (their clamps end at z 104 in display_holder.scad)
+ab_glass_t = 0.7;  ab_tape = 0.3;           // glass [Waveshare], tape [estimate]
+ab_glass_x = dsp_x1 + 1.2 + ab_glass_t + ab_tape;   // 74.0: glass front = holder lip (73.0) + tape + glass
+ab_lift    = 1.4;                           // glass above centre in the holder: the touch ribbon needs > 0.7, the LCD's top edge < 2.2
+ab_glass_z = dsp_z0 + ab_dz + ab_lift;      // 35.4: glass bottom edge, +/-0.8
+ab_lcd     = [75.4, 2.6, 79.5];             // LCD body: width; bottom and top edge above the glass bottom
+ab_pcb_d   = 8.0;                           // PCB back behind the glass front
+win_y      = dsp_act[0] / 2 + 1.6;          // window half width: picture + play of the hand-placed display (it can sit +/-1.9 sideways)
+win_z      = [ab_glass_z + dsp_act_w[0] - 1.2, ab_glass_z + dsp_g - dsp_act_w[1] + 1.2];   // window bottom, top

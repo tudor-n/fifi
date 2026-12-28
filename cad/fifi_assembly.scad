@@ -1,5 +1,5 @@
 // fifi - full layout. Toggle the flags to show or hide groups.
-include <fifi_lib.scad>
+include <display_holder.scad>
 
 show_chassis = true;
 show_wheels  = true;
@@ -25,7 +25,7 @@ module scene() {
     if (show_tubs)    color("slategray") { wheel_tub(); mirror([0, 1, 0]) wheel_tub(); }
     if (show_deck)    color("lightsteelblue") { mid_deck(); deck_spacers(); }
     if (show_phase2)  { color([0.85, 0.3, 0.55]) { tof_holders(); tof_front_clip(); } color("gold") pico_end_bracket(); }
-    if (show_phase2)  { phase2_vitamins(); color("white") button_cap(); color([0.3, 0.3, 0.32]) clamp_frame(); }
+    if (show_phase2)  { phase2_vitamins(); color("white") button_cap(); color([0.3, 0.3, 0.32]) holders_ab(); }
     if (show_bottle)  bottle();
     if (show_outer)   color([0.93, 0.92, 0.88, outer_alpha]) outer_shell();
 }
