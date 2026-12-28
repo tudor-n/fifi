@@ -29,9 +29,9 @@ MIN_VBAT = 6.6         # Pico reading
 STEP_TIMEOUT_MS = 4000
 
 eep = Pin(20, Pin.OUT, value=0)   # DRV EEP (sleep, low = asleep) on GP20 since 7 Dec - GP10 is shorted to GND
-fault = Pin(21, Pin.IN, Pin.PULL_UP)   # ULT on GP21 since 7 Dec (GP11 shorted to GND)
+fault = Pin(10, Pin.IN, Pin.PULL_UP)   # ULT on GP21 since 7 Dec (GP11 shorted to GND)
 pwm = {}
-for gp in (6, 7, 8, 9):
+for gp in (17, 18, 19, 27):
     p = PWM(Pin(gp))
     p.freq(FREQ)
     p.duty_u16(0)
@@ -83,7 +83,7 @@ class Enc:
 
 L = Enc("LEFT ", 12, 13)
 R = Enc("RIGHT", 14, 15)
-WHEELS = {"L": (L, 6, 7), "R": (R, 9, 8)}     # (encoder, fwd pin, back pin) - map from 28 Nov
+WHEELS = {"L": (L, 17, 18), "R": (R, 27, 19)}     # (encoder, fwd pin, back pin) - map from 28 Nov
 
 
 def stop():

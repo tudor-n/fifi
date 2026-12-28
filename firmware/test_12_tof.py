@@ -11,12 +11,12 @@ import time
 from machine import I2C, SoftI2C, Pin
 from vl53l0x import VL53L0X, DEFAULT_ADDR, OUT_OF_RANGE
 
-SENSORS = [("front", 16, 0x30), ("left", 22, 0x31), ("right", 20, 0x32)]   # name, XSHUT GP, new address. AS BUILT 14 Dec: the GP20 (pin 26) sensor is in her RIGHT corner, GP22 (pin 29) in her LEFT
+SENSORS = [("front", 22, 0x30), ("left", 16, 0x31), ("right", 20, 0x32)]   # name, XSHUT GP, new address. AS BUILT 28 Dec: pin 29 = front, pin 21 = LEFT, pin 26 = RIGHT corner
 IMU = 0x68
 SECONDS = 30
 
 i2c = SoftI2C(sda=Pin(0), scl=Pin(1), freq=400000)        # ToF bus
-imu_bus = I2C(0, sda=Pin(4), scl=Pin(5), freq=400000)  # IMU only
+imu_bus = I2C(0, sda=Pin(28), scl=Pin(21), freq=400000)  # IMU only
 xshut = {name: Pin(gp, Pin.OUT, value=0) for name, gp, _ in SENSORS}   # low = off, and back to 0x29 on wake
 time.sleep_ms(50)
 

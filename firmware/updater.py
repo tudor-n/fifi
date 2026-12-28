@@ -21,8 +21,8 @@ PROTECTED = ("boot.py", "updater.py")
 UP, BAK = "/_up", "/_bak"
 _SCRATCH = 0x4005800C            # watchdog scratch 0: survives machine.reset(), cleared by a power cycle
 _FLAG = 0x0F1F1
-_D6, _D7 = 0x40050048, 0x4005004A   # PWM slice 3 + 4 compare registers = duty of GP6/7 and GP8/9 (the motors).
-_D8, _D9 = 0x4005005C, 0x4005005E   # Ready-made: adding to numbers this big needs memory = dies in a hard interrupt.
+_D6, _D7 = 0x4005000E, 0x40050020   # PWM compare registers = duty of the motor pins GP17, GP18, GP19, GP27 (28 Dec; were GP6-9).
+_D8, _D9 = 0x40050022, 0x40050072   # Ready-made: adding to numbers this big needs memory = dies in a hard interrupt.
 
 mem = bytearray(256)
 link = None

@@ -20,7 +20,7 @@ MM_PER_COUNT = math.pi * WHEEL_D / CPR    # ~1.37 mm
 # ---- motors (direction map: bench test 28 Nov) ----
 MAX_DUTY = 0.80                           # 2S pack on 6 V motors: never above 80 %
 FREQ = 20000
-L_FWD, L_BACK, R_FWD, R_BACK = 6, 7, 9, 8
+L_FWD, L_BACK, R_FWD, R_BACK = 17, 18, 27, 19
 DUTY_MIN = 0.18                           # below this the motors don't turn: output 0, keep direction
 
 # ---- control, per wheel (duty units) ----
@@ -87,7 +87,7 @@ IMU_ADDR = 0x68
 # Hand calibration on a bare desk edge (wheel outer face to the edge): RIGHT corner flat ~35 until ~2-3 mm
 # before the wheel reaches the edge, 124 flush, 407 5 mm over; LEFT corner flat ~52, 63 flush, 162 5 mm over.
 # Two keyboard runs (incl. the mat climb) never went 25 above baseline. Opt-in: start(tof=True).
-TOF_XSHUT = {"front": 16, "left": 22, "right": 20}   # AS BUILT: the GP20 (pin 26) sensor is in her RIGHT corner
+TOF_XSHUT = {"front": 22, "left": 16, "right": 20}   # AS BUILT, 28 Dec edge test: pin 29 = front, pin 21 = LEFT, pin 26 = RIGHT corner
 TOF_ADDR = {"front": 0x30, "left": 0x31, "right": 0x32}
 EDGE_RISE = {"left": 25, "right": 25}     # mm above the start-up baseline = the desk ends under that spot
 EDGE_N = 2                                # consecutive readings (~40 ms)
@@ -99,6 +99,10 @@ GYRO_SCALE = 1.0                          # true rate / gyro rate; MPU-6500 sens
 
 class SafetyStop(Exception):
     pass
+
+
+hook = None            # remote.Remote while the head is in charge: tick() in every step (touch = pause, phone = stop), turning()
+SOFT_STOP = 1000       # mm/s^2, a touch while moving (bottle-safe)
 
 
 class Tofs:
@@ -273,9 +277,13 @@ def _ff(v):
     return (FF_STATIC if v > 0 else -FF_STATIC) + FF_V * v
 
 
+MOTOR_PINS = (17, 18, 19, 27)  # IN1..IN4 = pins 22 24 25 32 since 28 Dec (traded with the amp, now GP6/7/8). updater.py watches their PWM registers too
+IMU_SDA, IMU_SCL = 28, 21     # pins 34 / 27 since the Pico H (28 Dec): 6 / 7 (GP4/5) moved to the far row, the wires were too short
+
+
 class Imu:
     def __init__(self):
-        self.i2c = I2C(0, sda=Pin(4), scl=Pin(5), freq=400000)
+        self.i2c = I2C(0, sda=Pin(IMU_SDA), scl=Pin(IMU_SCL), freq=400000)
         self.i2c.writeto_mem(IMU_ADDR, 0x6B, b"\x00")      # wake
         time.sleep_ms(100)
         self.i2c.writeto_mem(IMU_ADDR, 0x1B, b"\x08")      # gyro +/-500 deg/s
@@ -391,7 +399,7 @@ class Fifi:
         # The board's pull-up keeps the driver always awake; stopping = all motor inputs low / brake.
         # Fault detection is done in software instead (stall + position-error checks below).
         self.pwm = {}
-        for gp in (6, 7, 8, 9):
+        for gp in MOTOR_PINS:
             p = PWM(Pin(gp))
             p.freq(FREQ)
             p.duty_u16(0)
@@ -538,13 +546,25 @@ class Fifi:
         nudge_pos = None
         emax = 0
         n = 0
+        tp = 0.0                              # time in the profile: stands still while she's touched (28 Dec)
+        warp = 1.0
+        v = 0.0
         while True:
             now = time.ticks_ms()
             t = time.ticks_diff(now, t0) / 1000
             dt = time.ticks_diff(now, tl) / 1000
             tl = now
             rate, tilt = self.imu.update()
-            s, v = prof.at(t)
+            if hook is not None:
+                go = hook.tick(self, v if kind != "turn" else 0, warp == 0)
+                if go != warp:
+                    r = dt * SOFT_STOP / max(60, abs(prof.at(tp)[1]))
+                    warp = min(1.0, warp + r) if go else max(0.0, warp - r)
+                if time.ticks_diff(time.ticks_ms(), now) > 100:   # she said "fi?": that time doesn't count
+                    now = tl = self.imu.t = time.ticks_ms()
+            tp += dt * warp
+            s, v = prof.at(tp)
+            v *= warp
             if kind == "drive":
                 xL = xR = s
                 vL = vR = v
@@ -574,7 +594,9 @@ class Fifi:
 
             cL = _ff(vL) + KP * eL + KI * iL
             cR = _ff(vR) + KP * eR + KI * iR
-            if t >= prof.T:                   # end: small errors give duties too low to move
+            if warp == 0:
+                cL = cR = iL = iR = 0.0
+            elif tp >= prof.T:                # end: small errors give duties too low to move
                 pos = (self.encL.pos, self.encR.pos)
                 if nudge_t is None or pos != nudge_pos:
                     nudge_t, nudge_pos = t, pos
@@ -640,10 +662,10 @@ class Fifi:
                     low_since = None
 
             # ---- early end: the caller's sensor condition (e.g. "rear caster dropped off the mat") ----
-            if until is not None and until():
+            if until is not None and warp == 1 and until():
                 break
             # ---- end: hold the final position briefly, then brake ----
-            if t >= prof.T:
+            if tp >= prof.T and warp:
                 if settle_t is None:
                     settle_t = t
                 if (abs(eL) <= settle and abs(eR) <= settle) or t - settle_t > settle_s:
@@ -670,12 +692,17 @@ class Fifi:
         gs = [0.0, 0.0, 0.0]
         while time.ticks_diff(time.ticks_ms(), t0) < ms:
             self.imu.update()                 # keep integrating (catches a real push)
+            if hook is not None:
+                hook.tick(self, 0, True)
             if time.ticks_diff(time.ticks_ms(), t0) >= ZUPT_SKIP_MS:
                 g = self.imu.last[1]
                 for i in range(3):
                     gs[i] += g[i]
                 n += 1
             time.sleep_ms(10)
+        while hook is not None and not hook.tick(self, 0, True):     # touched: wait for the next touch
+            time.sleep_ms(10)
+            self.imu.t = time.ticks_ms()
         if n >= 8:
             for i in range(3):
                 self.imu.bias[i] += ZUPT_K * (gs[i] / n - self.imu.bias[i])
@@ -787,6 +814,8 @@ class Fifi:
     def turn(self, deg, rate=90, acc=180, tries=3):
         """Turn in place by deg (+ = left / CCW) relative to the heading TARGET, so drift left over
         from the last straight is removed too. Encoder-profiled, then corrected with the gyro."""
+        if hook is not None and abs(self.target + deg - self.imu.heading) >= 8:
+            hook.turning(self, self.target + deg - self.imu.heading)
         h0 = self.imu.heading
         self.target += deg
         want = self.target - h0
@@ -833,4 +862,6 @@ class Fifi:
                 ratio = SMALL_TURN_GAIN       # small correction: allow for the gearbox slack
             want = err * max(0.8, min(1.6, ratio))
             time.sleep_ms(200)
+        if hook is not None:
+            hook.turning(self, 0)
         return self.imu.heading - h0

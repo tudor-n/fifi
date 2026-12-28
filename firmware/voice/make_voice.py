@@ -153,6 +153,19 @@ WORDS = {
     "fii_sleepy": lambda: syllable(90, 560, [(0, 470), (0.2, 490), (1, 330)], vib=0.012, vib_hz=4, breath=0.32),
 }
 
+# 28 Dec, the design's face sheet: "fi?" (touched while moving), "fi?!" stutter (cliff / blocked), "fifi-fi!" (arrived)
+WORDS.update({
+    "fi_q": lambda: syllable(55, 290, [(0, 450), (0.4, 500), (1, 710)]),
+    "fi_stut": lambda: np.concatenate([
+        syllable(38, 60, [(0, 600), (1, 620)], glide=False), gap(35),
+        syllable(38, 60, [(0, 620), (1, 640)], glide=False), gap(35),
+        syllable(45, 250, [(0, 640), (0.35, 700), (1, 860)], vib=0.03, vib_hz=8)]),
+    "fifi_fi": lambda: np.concatenate([
+        syllable(48, 95, [(0, 540), (1, 600)]), gap(20),
+        syllable(45, 110, [(0, 640), (1, 680)]), gap(75),
+        syllable(50, 290, [(0, 740), (0.25, 830), (0.6, 780), (1, 600)], vib=0.03, vib_hz=6.5)]),
+})
+
 if __name__ == "__main__":
     import sys
     names = sys.argv[1:] or list(WORDS)

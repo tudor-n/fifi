@@ -1,0 +1,674 @@
+# fifi driven from the phone / her screen (28 Dec). The head passes on: stick frames (RC), a drawn route, the buttons.
+#   Shared memory (head/main/link.h has the same list):
+#   out: 3 state  4 face to show (face_t number, 255 = head decides)  5-6 mV  9 why she stopped (WHY_*)
+#        7 flags: bit 0 distance sensors run, bits 1-7 change when she can't know where she is any more (lifted, restarted)
+#        10-15 x, y [mm], heading [0.1 deg] since switch-on, signed 16 bit  19 speed [4 mm/s], signed
+#        29 front distance [cm, 255 = nothing]  30 / 31 left / right corner: mm above the desk reading (0-199), 200 + n = n mm
+#        nearer than the desk: something stands there
+#   in:  24-28 stick frame: seq, throttle, steering (-100..100, + = forward / right), mode (1 crawl, 2 normal, 255 STOP), check
+#        40-255 route: n, mode, crc32, n x (x forward, y left) in mm, signed 16 bit. mode 1 crawl, 2 normal,
+#               +128 = planned by the head on its map: points are in her own x, y (bytes 10-13), a new one may come while she drives
+#               +64 = the same trip goes on: no "fifi"
+# Safety is all here on the Pico: no new frame for FRAME_MS = she stops; edge under a corner, something in front, lifted,
+# stuck = she stops, whatever the phone says. There is NO sensor at the back: reversing is slow, and only the ROLL stop helps.
+import time
+import math
+import struct
+import os
+import binascii
+import fifi
+import head_link as hl
+from fifi import SafetyStop
+
+IDLE, HAPPY, DRIVING, TURN_L, TURN_R, EDGE, LIFT, ARRIVED, LOVE, STARTLED, LOW, BOOP_L, BOOP_R, ASLEEP = range(14)
+AUTO = 255
+W_NONE, W_LEFT, W_RIGHT, W_FRONT, W_STUCK, W_LIFTED, W_BATTERY, W_SENSOR, W_TOUCH, W_PHONE, W_DONE, W_OTHER, W_HELP, W_LTHING, W_RTHING = range(15)
+
+FRAME_MS = 300                 # no new stick frame for this long = stop (the phone sends one every 50 ms)
+SPEED = {1: 100, 2: 200}       # mm/s: crawl, normal
+TURN = {1: 60, 2: 110}         # deg/s
+REVERSE_MAX = 100              # mm/s, no sensors at the back
+ACC, DEC = 400, 800            # mm/s^2 (the design: soft stop <= 1 m/s^2)
+TURN_ACC = 400                 # deg/s^2
+FRONT_KEEP = 70                # mm: she slows down towards something in front and stops this far from it
+THING_RISE = 12                # mm nearer than the desk under a corner, 3 readings in a row = something stands there
+CLEAR_RISE = 15                # mm over the desk reading: the edge is behind her again
+LEAD_MAX = 12                  # counts: how far the wanted wheel position may run ahead of the wheel
+LOOK_AHEAD = 45                # mm, drawn routes
+NAV, GOES_ON = 128, 64
+BACK_OFF = 70                  # mm further back once the edge is out of sight
+PAUSE_MAX = 60000              # ms: touched and never touched again = the trip ends
+
+
+def why(e):
+    s = str(e)
+    for k, w in (("EDGE: can't", W_HELP), ("EDGE under the left", W_LEFT), ("EDGE under the right", W_RIGHT), ("OBSTACLE at the left", W_LTHING), ("OBSTACLE at the right", W_RTHING), ("OBSTACLE", W_FRONT), ("STALL", W_STUCK),
+                 ("wheel can't", W_STUCK), ("STUCK", W_STUCK), ("turn: wheels", W_LIFTED), ("TILT", W_LIFTED), ("ROLL", W_LIFTED),
+                 ("battery", W_BATTERY), ("ToF", W_SENSOR), ("IMU", W_SENSOR), ("TOUCH", W_TOUCH), ("PHONE", W_PHONE)):
+        if s.startswith(k):
+            return w
+    return W_OTHER
+
+
+def _i8(v):
+    return v - 256 if v > 127 else v
+
+
+def _wrap(a):
+    while a > 180:
+        a -= 360
+    while a < -180:
+        a += 360
+    return a
+
+
+class Cruise:
+    """Both wheels at a speed that may change any time (fifi.drive() needs the whole distance up front).
+    Same wheel control as fifi._follow_loop: the wanted positions run ahead at the wanted speed, feed-forward + PI."""
+
+    def __init__(self, rem, f):
+        self.rem, self.f = rem, f
+        self.v = self.w = 0.0                    # now wanted, after the acceleration limit
+        self.sL = self.sR = 0.0                  # wanted positions, counts from L0 / R0
+        self.iL = self.iR = 0.0
+        self.L0 = self.lL = f.encL.pos
+        self.R0 = self.lR = f.encR.pos
+        f.imu.t = self.t = time.ticks_ms()
+        f.imu.roll = f.imu.pitch = 0.0
+        f.imu.af = list(f.imu.a0)
+        self.head = f.imu.heading                # wanted heading
+        self.front = self.front_raw = 9999
+        self.undo = False                        # going back the way she came: may turn although a corner sees the edge
+        self.edge = rem.edge                     # corner that saw the edge: only reversing until it's clear again
+        self.back = 0.0
+        self.hits = {"left": 0, "right": 0}
+        self.near = {"left": 0, "right": 0}      # readings in a row with something at that corner
+        self.seen = {"front": self.t, "left": self.t, "right": self.t}
+        self.tilt_t = self.roll_t = self.stall_t = self.low_t = None
+        self.braked = self.n = 0
+        self.dist = 0.0
+        self.run = rem.run
+
+    def still(self):
+        return self.v == 0 and self.w == 0
+
+    def _sensors(self, now):
+        tof = self.f.tof
+        for n in tof.poll():
+            d = tof.mm[n]
+            self.seen[n] = now
+            if n == "front":
+                if d < 5:
+                    continue
+                self.front = max(d, self.front_raw)       # two readings must agree that something is there
+                self.front_raw = d
+                continue
+            rise = d - tof.base[n]
+            self.hits[n] = self.hits[n] + 1 if rise > 25 else 0
+            self.near[n] = self.near[n] + 1 if rise < -THING_RISE else 0
+            if self.edge is None and not self.undo and self.hits[n] >= 2 and (self.v > 0 or self.w):
+                self.edge = self.rem.edge = n
+                self.back = 0.0
+                raise SafetyStop("EDGE under the %s corner: %d mm (desk read %d)" % (n, d, tof.base[n]))
+        if self.edge is not None:
+            l, r = tof.mm["left"], tof.mm["right"]
+            if l < tof.base["left"] + CLEAR_RISE and r < tof.base["right"] + CLEAR_RISE:
+                self.edge = self.rem.edge = None
+            elif self.back > 120 and l < 90 and r < 90 and not self.undo:   # not an edge: another surface. Measure from here
+                tof.base["left"], tof.base["right"] = l, r
+                self.edge = self.rem.edge = None
+        if not self.still():
+            for n, t in self.seen.items():
+                if time.ticks_diff(now, t) > 400:
+                    raise SafetyStop("ToF %s stopped answering" % n)
+
+    def thing(self):
+        """Corner with something standing at it, or None."""
+        return "left" if self.near["left"] >= 3 else "right" if self.near["right"] >= 3 else None
+
+    def step(self, vt, wt):
+        """One 10 ms step towards vt [mm/s] and wt [deg/s, + = left]. Raises SafetyStop (motors: caller brakes)."""
+        f = self.f
+        now = time.ticks_ms()
+        dt = min(0.05, time.ticks_diff(now, self.t) / 1000)
+        self.t = now
+        rate, tilt = f.imu.update()
+        # where she is
+        l, r = f.encL.pos, f.encR.pos
+        moved = l != self.lL or r != self.lR
+        self.lL, self.lR = l, r
+        h = f.imu.heading
+        self.rem.odo(f)
+        ds = self.rem.run - self.run
+        self.run = self.rem.run
+        self.dist += abs(ds)
+        if self.edge is not None:
+            self.back -= ds
+        self._sensors(now)
+        # what is allowed
+        if self.edge is not None and not self.undo:
+            vt, wt = min(0, vt), 0
+        if vt > 0:
+            room = self.front - FRONT_KEEP
+            vt = min(vt, math.sqrt(1000 * room)) if room > 0 else 0
+            if vt < 25 or self.thing():
+                vt = 0
+        vt = max(vt, -REVERSE_MAX)
+        a = (DEC if abs(vt) < abs(self.v) or vt * self.v < 0 else ACC) * dt
+        self.v = min(vt, self.v + a) if vt > self.v else max(vt, self.v - a)
+        a = TURN_ACC * dt
+        self.w = min(wt, self.w + a) if wt > self.w else max(wt, self.w - a)
+        # wheels
+        if self.still():
+            if self.braked < 20:
+                self.braked += 1
+                for p in f.pwm.values():
+                    p.duty_u16(65535)
+            else:
+                f.stop()
+            self.iL = self.iR = 0.0
+            self.L0, self.R0, self.sL, self.sR = l, r, 0.0, 0.0
+            self.head = h
+            self.stall_t = None
+            return
+        self.braked = 0
+        self.head = max(h - 10, min(h + 10, self.head + self.w * dt))
+        turn = math.radians(self.w) * fifi.TRACK / 2
+        fix = 2.0 * math.radians(self.head - h) * fifi.TRACK / 2       # mm/s per mm of heading error at the wheel
+        vL, vR = self.v - turn, self.v + turn
+        k = dt / fifi.MM_PER_COUNT
+        self.sL += (vL - fix) * k
+        self.sR += (vR + fix) * k
+        uL = self._wheel(vL, l - self.L0, "L", dt)
+        uR = self._wheel(vR, r - self.R0, "R", dt)
+        uL = f._motor(fifi.L_FWD, fifi.L_BACK, f.encL, uL)
+        uR = f._motor(fifi.R_FWD, fifi.R_BACK, f.encR, uR)
+        self._safety(now, tilt, max(abs(uL), abs(uR)), moved)
+
+    def _wheel(self, v, pos, side, dt):
+        s, i = (self.sL, self.iL) if side == "L" else (self.sR, self.iR)
+        s = max(pos - LEAD_MAX, min(pos + LEAD_MAX, s))
+        e = s - pos
+        lim = fifi.I_MAX / fifi.KI
+        i = max(-lim, min(lim, i + e * dt))
+        if side == "L":
+            self.sL, self.iL = s, i
+        else:
+            self.sR, self.iR = s, i
+        if abs(v) < 5:
+            return 0.0
+        u = fifi._ff(v) + fifi.KP * e + fifi.KI * i
+        return max(0.0, u) if v > 0 else min(0.0, u)     # never against her direction: the wheel sensors can't see which way
+
+    def _safety(self, now, tilt, duty, moved):
+        f = self.f
+        for bad, name, hold, msg in ((tilt > fifi.MAX_TILT_G, "tilt_t", 250, "TILT / lifted"),
+                                     (abs(f.imu.roll) > fifi.MAX_ROLL_G, "roll_t", 60, "ROLL: hanging off an edge?"),
+                                     (duty > fifi.STALL_DUTY and not moved, "stall_t", 600, "STALL: the wheels don't turn")):
+            t = getattr(self, name)
+            if not bad:
+                setattr(self, name, None)
+            elif t is None:
+                setattr(self, name, now)
+            elif time.ticks_diff(now, t) > hold:
+                raise SafetyStop(msg)
+        self.n += 1
+        if self.n % 20 == 0:
+            if f.vbat() > fifi.MIN_VBAT_LOAD:
+                self.low_t = None
+            elif self.low_t is None:
+                self.low_t = now
+            elif time.ticks_diff(now, self.low_t) > 1000:
+                raise SafetyStop("battery sagging")
+
+
+class Remote:
+    def __init__(self, say):
+        self.link = hl.HeadLink()
+        self.m = self.link.mem
+        self.say = say                           # say(clip name)
+        self.fseq = self.m[24]
+        self.x = self.y = self.h = 0.0
+        self.run = 0.0                           # mm driven, backwards counts down. Whoever calls odo(), nothing gets lost
+        self.of = None                           # the wheel sensors odo() counted last
+        self.oL = self.oR = 0
+        self.oh = 0.0
+        self.crumbs = []                         # the last ~70 cm: x, y, heading. The only way back she knows is clear
+        self.epoch = os.urandom(1)[0] & 127
+        self.newpath = None
+        self.go = True                           # False = touched while moving: she waits for another touch
+        self.go_t = self.beat_t = self.batt_t = self.touched = time.ticks_ms()
+        self.asked = False
+        self.edge = None                         # stays between two drives: she's still standing at that edge
+        self.lows = 0
+        self.speed = 0
+        self.set(hl.BOOT)
+
+    # ---- what the head sees ----
+    def set(self, state, face=AUTO, why=None):
+        self.state = state
+        m = self.m
+        if why is not None:
+            m[9] = why
+        m[4] = face
+        m[3] = state
+        m[2] = (m[2] + 1) & 255
+
+    def face(self, n):
+        self.m[4] = n
+
+    def odo(self, f):
+        """Where she is now, from the wheels + gyro."""
+        l, r, h = f.encL.pos, f.encR.pos, f.imu.heading
+        if self.of is not f.encL:                # other sensor objects (the keyboard route makes its own)
+            self.of, self.oL, self.oR, self.oh = f.encL, l, r, h
+        ds = ((l - self.oL) + (r - self.oR)) / 2 * fifi.MM_PER_COUNT
+        dh = h - self.oh
+        self.oL, self.oR, self.oh = l, r, h
+        a = math.radians(self.h + dh / 2)
+        self.run += ds
+        self.x += ds * math.cos(a)
+        self.y += ds * math.sin(a)
+        self.h = _wrap(self.h + dh)
+        c = self.crumbs
+        if not c or abs(self.x - c[-1][0]) + abs(self.y - c[-1][1]) > 10 or abs(_wrap(self.h - c[-1][2])) > 8:
+            c.append((self.x, self.y, self.h))
+            if len(c) > 90:
+                c.pop(0)
+
+    def lost(self):
+        """She was lifted or pushed: x, y, heading don't fit the room any more."""
+        self.epoch = (self.epoch + 1) & 127
+        self.edge = None
+        self.crumbs = []
+
+    def beat(self, f=None, v=0, force=False):
+        now = time.ticks_ms()
+        if not force and time.ticks_diff(now, self.beat_t) < 50:
+            return
+        self.beat_t = now
+        m = self.m
+        c = lambda q: max(-32000, min(32000, int(q)))
+        struct.pack_into("<hhh", m, 10, c(self.x), c(self.y), c(self.h * 10))
+        m[19] = max(-127, min(127, int(v / 4))) & 255
+        t = f.tof if f is not None else None
+        if t is not None and t.base:
+            d = t.mm["front"]
+            m[29] = 255 if d is None or d >= 2500 else d // 10
+            for i, n in ((30, "left"), (31, "right")):
+                q = (t.mm[n] or t.base[n]) - t.base[n]
+                m[i] = min(199, q) if q >= 0 else 200 + min(55, -q)
+        m[7] = (1 if t is not None else 0) | self.epoch << 1
+        m[2] = (m[2] + 1) & 255
+
+    def volts(self, f):
+        """Battery to the head every 3 s; True = just went low."""
+        now = time.ticks_ms()
+        if time.ticks_diff(now, self.batt_t) < 3000:
+            return False
+        self.batt_t = now
+        v = f.vbat()
+        struct.pack_into("<H", self.m, 5, int(v * 1048))
+        self.lows = self.lows + 1 if v < fifi.MIN_VBAT_REST else 0
+        return self.lows == 3
+
+    # ---- what the head wants ----
+    def frame(self):
+        """New stick frame -> (throttle, steering, mode), else None."""
+        m = self.m
+        if m[24] == self.fseq:
+            return None
+        b = bytes(m[24:29])
+        if b[0] ^ b[1] ^ b[2] ^ b[3] ^ 0x5A != b[4]:
+            return None                          # half written: next time
+        self.fseq = b[0]
+        return _i8(b[1]), _i8(b[2]), b[3]
+
+    def route(self):
+        """The drawn route in the shared memory -> (points, mode), None = damaged."""
+        m = self.m
+        n = m[40]
+        if not 2 <= n <= 52 or binascii.crc32(m[46:46 + 4 * n], binascii.crc32(m[40:42])) != struct.unpack_from("<I", m, 42)[0]:
+            return None
+        p = struct.unpack_from("<%dh" % (2 * n), m, 46)
+        return [(p[2 * i], p[2 * i + 1]) for i in range(n)], m[41]
+
+    def poll(self, f):
+        """While she listens: ("rc",) / ("tap",) / ("go", n) / ("path", points, mode) / ("low",) or None."""
+        self.beat(f)
+        if self.volts(f):
+            return ("low",)
+        fr = self.frame()
+        if fr and fr[2] in SPEED and (fr[0] or fr[1]):
+            self.first = fr
+            return ("rc",)
+        c = self.link.command()
+        if c is None:
+            return None
+        if c[0] == hl.CMD_TOUCH:
+            self.touched = time.ticks_ms()
+        elif c[0] == hl.CMD_TAP:
+            return ("tap",)
+        elif c[0] == hl.CMD_GO:
+            return ("go", c[1])
+        elif c[0] == hl.CMD_PATH:
+            r = self.route()
+            if r:
+                return ("path",) + r
+        return None
+
+    # ---- hook for fifi.py: called in every step of drive() / turn() / pause() ----
+    def tick(self, f, v=0, stopped=False):
+        """1 = go on, 0 = touched: ease to a stop and wait. SafetyStop = the phone's Stop, or nobody touched her again."""
+        self.odo(f)
+        self.beat(f, v)
+        now = time.ticks_ms()
+        fr = self.frame()
+        if fr and fr[2] == 255:
+            raise SafetyStop("PHONE: stop")
+        c = self.link.command()
+        if c and c[0] == hl.CMD_PAUSE:
+            self.go = not self.go
+            self.go_t = now
+            self.asked = False
+            if self.go:
+                self.face(self.was)
+        elif c and c[0] == hl.CMD_STOP:
+            raise SafetyStop("PHONE: stop")
+        elif c and c[0] == hl.CMD_PATH:
+            self.newpath = self.route()
+        if self.go:
+            return 1
+        if not self.asked:
+            if self.m[4] != IDLE:
+                self.was = self.m[4]
+                self.face(IDLE)                  # she looks at you
+            if stopped:
+                self.asked = True
+                f.stop()
+                self.say("fi_q")
+        if time.ticks_diff(now, self.go_t) > PAUSE_MAX:
+            raise SafetyStop("TOUCH: stopped by hand")
+        return 0
+
+    def turning(self, f, deg):
+        """Eyes first, wheels 150 ms later. Her left is the right side of her screen."""
+        if deg:
+            self.was_t = self.m[4]
+            self.face(TURN_R if deg > 0 else TURN_L)
+            t = time.ticks_ms()
+            while time.ticks_diff(time.ticks_ms(), t) < 150:
+                f.imu.update()
+                time.sleep_ms(10)
+        elif self.m[4] in (TURN_L, TURN_R):
+            self.face(self.was_t)
+
+    def begin(self):
+        self.go, self.asked, self.was = True, False, AUTO
+        self.newpath = None
+
+    # ---- RC ----
+    def rc(self, f):
+        """Drives with the sticks until nobody steers any more. Returns why she stopped (W_*)."""
+        thr, st, mode = self.first
+        self.set(hl.DRIVE, AUTO, W_NONE)
+        c = Cruise(self, f)
+        last = quiet = time.ticks_ms()
+        neutral = False                          # after a stop both sticks must be let go first
+        told = False                             # said "fi?!" about what's in front: once, until it's gone or the stick is let go
+        end = W_NONE
+        steps = work = worst = 0                 # how long a step takes: must stay under ~20 ms
+        while True:
+            t0 = time.ticks_ms()
+            fr = self.frame()
+            if fr:
+                thr, st, mode = fr
+                last = t0
+                if mode == 255:
+                    neutral = True
+                elif not thr and not st:
+                    neutral = False
+            q = self.link.command()
+            if q and q[0] in (hl.CMD_PAUSE, hl.CMD_STOP):          # touched
+                neutral = True
+                self.m[9] = W_TOUCH
+                if not c.still():
+                    self.halt(c, "fi_q", IDLE)
+            if mode not in SPEED or time.ticks_diff(t0, last) > FRAME_MS:
+                thr = st = 0
+            vt, wt = (0, 0) if neutral else self.sticks(thr, st, mode)
+            try:
+                c.step(vt, wt)
+            except SafetyStop as e:
+                f._halt()
+                end = why(e)
+                f.log("RC stop: %s" % e)
+                self.set(hl.DRIVE, STARTLED, end)
+                self.beat(f, 0, True)            # the head puts it on its map
+                self.say("fii_sleepy" if end == W_BATTERY else "fi_stut")
+                if end not in (W_LEFT, W_RIGHT):
+                    break
+                neutral = True                   # an edge: she stays in control, only backwards works
+                c.v = c.w = 0.0
+                f.imu.t = time.ticks_ms()
+                last = quiet = time.ticks_ms()
+                continue
+            if thr or st:
+                quiet = t0                       # still held (also when it's not allowed): keep listening here
+                if (vt or wt) and c.edge is None and not told and self.m[4] != AUTO:
+                    self.face(AUTO)
+            side = c.thing()
+            if vt <= 0 or (c.front > FRONT_KEEP + 60 and not side):
+                told = False
+            if vt > 0 and c.v == 0 and c.edge is None:
+                self.m[9] = W_LTHING if side == "left" else W_RTHING if side else W_FRONT
+                if not told and c.still() and c.braked >= 20 and (side or c.front < FRONT_KEEP + 10):
+                    told = True
+                    self.face(STARTLED)
+                    self.beat(f, 0, True)
+                    self.say("fi_stut")
+                    c.t = f.imu.t = t0 = last = quiet = time.ticks_ms()       # don't count the time she talked
+                    for n in c.seen:
+                        c.seen[n] = c.t
+            elif c.v and c.edge is None:
+                self.m[9] = W_NONE
+            self.beat(f, c.v)
+            if c.still() and time.ticks_diff(t0, quiet) > 1500:
+                end = W_NONE
+                break
+            dt = time.ticks_diff(time.ticks_ms(), t0)
+            steps += 1
+            work += dt
+            worst = max(worst, dt)
+            time.sleep_ms(max(0, 10 - dt))
+        f.stop()
+        f.log("RC: %d mm, %d steps, %.1f ms each (worst %d)" % (c.dist, steps, work / max(1, steps), worst))
+        return end
+
+    def sticks(self, thr, st, mode):
+        if mode not in SPEED:
+            return 0, 0
+        out = []
+        for s, lo, hi in ((thr, 35, SPEED[mode]), (st, 12, TURN[mode])):
+            a = min(100, abs(s))
+            q = lo + (hi - lo) * (a - 6) / 94 if a > 6 else 0
+            out.append(q if s > 0 else -q)
+        return out[0], -out[1]                   # stick right = turns right = heading goes down
+
+    def halt(self, c, clip, face):
+        """Soft stop, then a sound."""
+        self.face(face)
+        while not c.still():
+            c.step(0, 0)
+            time.sleep_ms(8)
+        for _ in range(25):                      # let the brake hold
+            c.step(0, 0)
+            time.sleep_ms(8)
+        self.c_t = c.t
+        self.say(clip)
+        c.t = c.f.imu.t = time.ticks_ms()
+        for n in c.seen:
+            c.seen[n] = c.t
+
+    # ---- back the way she came ----
+    def back_off(self, f):
+        """Away from an edge or from what she's stuck on: exactly the way she came (the only ground behind her she knows)."""
+        way = self.crumbs
+        self.crumbs = []
+        c = Cruise(self, f)
+        c.undo = True
+        far = BACK_OFF if c.edge else 40         # from a thing or stuck: just enough to turn
+        from_edge = c.edge is not None
+        back = 0.0                               # mm since the edge is out of sight
+        t = time.ticks_ms()
+        self.go = True
+        while way and time.ticks_diff(time.ticks_ms(), t) < 8000:
+            t0 = time.ticks_ms()
+            if not self.tick(f, c.v, c.still()):
+                raise SafetyStop("TOUCH: stopped by hand")
+            q = way[-1]
+            dx, dy, a = q[0] - self.x, q[1] - self.y, math.radians(self.h)
+            behind = -(dx * math.cos(a) + dy * math.sin(a))
+            dh = _wrap(q[2] - self.h)
+            if behind < 3 and abs(dh) < 7:
+                way.pop()
+                continue
+            if behind > 3:
+                side = dy * math.cos(a) - dx * math.sin(a)      # the old track is this much to her left: lean over to it
+                vt, wt = -60, max(-30, min(30, 3 * (dh - max(-15, min(15, side)))))
+            else:
+                vt, wt = 0, max(18, min(50, 3 * abs(dh))) * (1 if dh > 0 else -1)
+            d = c.dist
+            c.step(vt, wt)
+            if not from_edge and max(c.hits.values()) >= 2:       # going back brought an edge under a corner: not one mm more
+                n, d = "left" if c.hits["left"] >= 2 else "right", c.dist
+                self.beat(f, c.v, True)                      # for the map
+                while not c.still():
+                    c.step(0, 0)
+                    time.sleep_ms(8)
+                t = time.ticks_ms()
+                while c.dist - d < min(20, back) + 5 and c.hits[n] and c.front > FRONT_KEEP - 25 and time.ticks_diff(time.ticks_ms(), t) < 1500:
+                    c.step(40, 0)                            # a little forward again: there it was still desk
+                    time.sleep_ms(8)
+                f.log("going back: edge under the %s corner, a bit forward again" % n)
+                break
+            if c.edge is None:
+                back += c.dist - d
+                if back > far:
+                    break
+            time.sleep_ms(max(0, 10 - time.ticks_diff(time.ticks_ms(), t0)))
+        while not c.still():
+            c.step(0, 0)
+            time.sleep_ms(8)
+        f.brake(150)
+        self.crumbs = way
+        f.log("backed off %d mm (%d wanted) to %d,%d, edge %s" % (c.dist, far, self.x, self.y, c.edge or "clear"))
+
+    # ---- a route: drawn on the phone, or planned by the head ----
+    def _legs(self, pts, mode):
+        p = [pts[0]]
+        for q in pts[1:]:
+            if abs(q[0] - p[-1][0]) + abs(q[1] - p[-1][1]) >= 3:
+                p.append(q)
+        return SPEED.get(mode & 15, 100), p, [math.sqrt((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2) for a, b in zip(p, p[1:])]
+
+    def path(self, f, pts, mode):
+        """Follows points [mm, x forward, y left, from where she stands; mode + NAV: her own x, y]. SafetyStop when something's wrong."""
+        if self.edge is not None:                # still at the edge from before
+            self.back_off(f)
+            if self.edge is not None:
+                raise SafetyStop("EDGE: can't back off, %s corner" % self.edge)
+        if mode & NAV:
+            x0 = y0 = h0 = 0
+        else:
+            x0, y0, h0 = self.x, self.y, self.h
+        co, si = math.cos(math.radians(h0)), math.sin(math.radians(h0))
+        vmax, p, seg = self._legs(pts, mode)
+        if not seg:
+            return
+        self.begin()
+        c = Cruise(self, f)
+        # wanted against real: pushing something, she'd count wheel slip as way
+        want_v = want_w = 0.0
+        win, at = time.ticks_ms(), (self.x, self.y, self.h)
+        i, pivot, wait = 0, True, None
+        try:
+            while True:
+                t0 = time.ticks_ms()
+                go = self.tick(f, c.v, c.still())
+                if time.ticks_diff(time.ticks_ms(), t0) > 100:      # she just asked "fi?": don't count that time
+                    c.t = f.imu.t = t0 = time.ticks_ms()
+                    for n in c.seen:
+                        c.seen[n] = t0
+                if self.newpath and mode & NAV:             # the head found a better way: straight on with that one
+                    vmax, p, seg = self._legs(*self.newpath)
+                    self.newpath = None
+                    i = 0
+                    if not seg:
+                        raise SafetyStop("PHONE: empty route")
+                now = (self.x, self.y, self.h)
+                want_v += abs(c.v) * 0.01
+                want_w += abs(c.w) * 0.01
+                if not go:
+                    win = t0
+                if time.ticks_diff(t0, win) > 1200 or not go:
+                    did, turned = math.sqrt((now[0] - at[0]) ** 2 + (now[1] - at[1]) ** 2), abs(_wrap(now[2] - at[2]))
+                    if go and ((want_v > 40 and did < 0.35 * want_v) or (want_v < 5 and want_w > 20 and turned < 0.3 * want_w)):
+                        raise SafetyStop("STUCK: wanted %d mm %d deg, did %d mm %d deg" % (want_v, want_w, did, turned))
+                    want_v = want_w = 0.0
+                    win, at = t0, now
+                dx, dy = self.x - x0, self.y - y0
+                x, y, h = dx * co + dy * si, dy * co - dx * si, _wrap(self.h - h0)
+                while True:                      # how far along: she never goes back to an earlier piece
+                    a, b = p[i], p[i + 1]
+                    u = ((x - a[0]) * (b[0] - a[0]) + (y - a[1]) * (b[1] - a[1])) / seg[i]
+                    if u < seg[i] - 1 or i == len(seg) - 1:
+                        break
+                    i += 1
+                u = max(0, u)
+                left = seg[i] - u + sum(seg[i + 1:])
+                if left < 4:
+                    break
+                j, w = i, u + LOOK_AHEAD
+                while w > seg[j] and j < len(seg) - 1:
+                    w -= seg[j]
+                    j += 1
+                a, b = p[j], p[j + 1]            # beyond the end it goes on straight: no swerving at the last mm
+                tx = a[0] + (b[0] - a[0]) * w / seg[j]
+                ty = a[1] + (b[1] - a[1]) * w / seg[j]
+                off = _wrap(math.degrees(math.atan2(ty - y, tx - x)) - h)
+                if abs(off) > 55:
+                    pivot = True
+                if pivot and abs(off) < 6:
+                    pivot, wait = False, None
+                    self.face(DRIVING)
+                if not go:
+                    vt = wt = 0
+                elif pivot:
+                    vt = 0
+                    if wait is None and c.still():
+                        wait = t0
+                        self.face(TURN_R if off > 0 else TURN_L)
+                    wt = 0
+                    if wait is not None and time.ticks_diff(t0, wait) > 150:
+                        wt = max(18, min(TURN[1], 2.5 * abs(off))) * (1 if off > 0 else -1)
+                else:
+                    vt = min(vmax * max(0.4, 1 - abs(off) / 70), 35 + 1.6 * left)
+                    wt = math.degrees(2 * vt * math.sin(math.radians(off)) / LOOK_AHEAD)
+                    wt = max(-TURN[2], min(TURN[2], wt))
+                    if c.front < FRONT_KEEP + 10:
+                        raise SafetyStop("OBSTACLE in front: %d mm" % c.front)
+                if c.thing() and go and not c.still():
+                    n = c.thing()
+                    raise SafetyStop("OBSTACLE at the %s corner: %d mm (desk read %d)" % (n, f.tof.mm[n], f.tof.base[n]))
+                c.step(vt, wt)
+                time.sleep_ms(max(0, 10 - time.ticks_diff(time.ticks_ms(), t0)))
+            while not c.still():
+                c.step(0, 0)
+                time.sleep_ms(8)
+            f.brake(150)
+        except BaseException:
+            f._halt()
+            raise
+        f.log("drawn route done: %d mm, ended %.0f mm from the end point" % (
+            sum(seg), math.sqrt((x - p[-1][0]) ** 2 + (y - p[-1][1]) ** 2)))

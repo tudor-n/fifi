@@ -44,6 +44,8 @@ HOME_C = START_C + 5         # the line she comes home on. 10 Dec, 5 dock runs: 
                              # out she passes it; she docks ~4 mm off the fence (the back stop squares her).
 LANE = 65.0
 DASH_V, DASH_A = 420, 700
+# Leave the climb alone: braking at 700 starts just BEFORE the wheels meet the mat, and that is what climbs. Full speed through
+# it or stopping later left the front caster up and the wheels below the step (9 Dec, runs 27-28).
 DIAG_OUT = 10                # proven on the out-run
 DIAG_BACK = 16               # 14 Dec route run: 12 asked, 8.1 got, room only 131 mm (the keyboard's right end) ->
                              # 17 of the 27 mm needed, landed ~79, hit the keyboard's right slanted corner -> roll
@@ -55,6 +57,8 @@ LANE_BACK = 66.5             # back-run aim: middle of 63 (wheel on the edge) ..
                              # 66 caught the keyboard's left slanted corner going out.)
 CORNER_CLEAR = 30
 LANE_MISS = 6                # mm towards the keyboard past the lane aim -> back up and try again
+EDGE_SHY = 4                 # 28 Dec: aimed at 65 she landed at ~58-61 three times (short diagonals roll ~10-14 mm too far):
+                             # after a landing on the edge, aim the next one this much further in
 TURN_MISS = 7                # deg still off after the turn back + its slow fix -> back up and try again
                              # (14 Dec: a 10.8 deg turn back on the mat near the edge didn't move the wheels at all)
 EDGE_NEAR = 25               # parallel again and the drop-side corner reads this much over the desk = wheel ~at the edge
@@ -294,11 +298,13 @@ def retry(msg, away="edge"):
     return e
 
 
-def step_over(going_right, x, wall_x, ang, lane=LANE, trim=0):
+def step_over(going_right, x, wall_x, ang, lane=LANE, trim=0, shy=0):
     """Diagonal onto the lane, length from the tracked position. going_right: the front edge is on her
-    right (out-run); otherwise on her left (back-run). Returns the new x."""
+    right (out-run); otherwise on her left (back-run). Returns the new x. shy = aim this many mm further from the edge."""
     here = centre()
     need = here - lane                     # > 0: move towards the front edge
+    if need > 0:
+        need = max(0, need - shy)
     cos_a = math.cos(math.radians(ang))
     room = (abs(wall_x - x) - 5) / cos_a
     d = min(abs(need) / math.sin(math.radians(ang)), room)
@@ -317,15 +323,20 @@ def step_over(going_right, x, wall_x, ang, lane=LANE, trim=0):
         if guard_off:
             f.tof.armed[drop] = False
         h0 = f.target                      # the straight heading to come back to
+        h1, p1 = f.imu.heading, (f.encL.pos, f.encR.pos)
         f.turn(side * ang, 40, 150, tries=0)
         f.pause(300)
+        # 28 Dec: stuck on the mat's edge (caster up, wheels spinning) she carried on and "drove" the diagonal
+        moved = min(abs(f.encL.pos - p1[0]), abs(f.encR.pos - p1[1])) * fifi.MM_PER_COUNT
+        if abs(side * ang + h0 - h1) > 5 and moved > 3 and abs(f.imu.heading - h1) < 1:
+            raise fifi.SafetyStop("STUCK: wheels turned %.0f mm, she didn't - not up on the mat?" % moved)
         # 9 Dec homing: the turn overshot 16 for 12 and the planned 130 mm diagonal (sized for 12) put her at
         # 61 mm - wheel over the edge. Hold the angle she actually got and size the diagonal for it.
         got = f.imu.heading - h0
         if abs(got) >= 0.5 * ang and got * side > 0:
             f.target = h0 + got
             a = math.radians(abs(got))
-            left = abs(centre() - lane)
+            left = max(0, abs(centre() - lane) - (shy if need > 0 else 0))
             room = (abs(wall_x - x) - 5) / math.cos(a)
             d = min(left / math.sin(a), room)
             f.log("  turned %+.1f (asked %+d): diagonal re-sized to %.0f mm" % (got, side * ang, d))
@@ -376,9 +387,10 @@ def step_over_retry(going_right, x, wall_x, ang, lane=LANE, trim=0):
     trips, back up along her heading (sideways progress is kept), square up and try again - up to STEP_TRIES.
     A hang (ROLL / TILT), stall or I2C trouble still ends the run."""
     x_start, xd0 = x, tr.xd
+    shy = 0
     for attempt in range(1, STEP_TRIES + 1):
         try:
-            return step_over(going_right, x, wall_x, ang, lane, trim)
+            return step_over(going_right, x, wall_x, ang, lane, trim, shy)
         except (Retry, fifi.SafetyStop) as e:
             if isinstance(e, fifi.SafetyStop) and not str(e).startswith("EDGE"):
                 raise
@@ -387,6 +399,8 @@ def step_over_retry(going_right, x, wall_x, ang, lane=LANE, trim=0):
             # where is she? the trace keeps her x implicitly; use the counted x from the wheels since x_start
             tr.mark("RETRY %d" % attempt)
             f.log("RETRY %d: %s" % (attempt, e))
+            if "sees the edge" in str(e) or str(e).startswith("EDGE"):
+                shy = EDGE_SHY
             retreat(going_right, getattr(e, "away", "edge"), RETREAT_MAX, RETREAT_ANG)
             x = x_start + (tr.xd - xd0)        # desk x from the tracked heading + wheels (diagonal + back-up)
             f.log("  now at x ~%.0f, centre ~%.1f mm - trying again" % (x, centre()))
@@ -411,6 +425,10 @@ def retreat(going_right, away, back, ang):
     f.pause(250)
     f.turn(h - f.target, 30, 120, tries=2)  # square up to the lane heading
     f.pause(300)
+    # 28 Dec: she couldn't turn back, tried again still pointing at the drop, and hung her right side over it
+    err = f.target - f.imu.heading
+    if abs(err) > 4:                        # that run: 6.8. Good retries: under 1.5
+        raise fifi.SafetyStop("can't square up, still %+.1f deg off - not trying again next to the drop" % err)
     if f.tof is not None:
         f.tof.check(False)
         f.tof.armed["left"] = f.tof.armed["right"] = True

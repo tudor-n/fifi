@@ -28,7 +28,7 @@ FREQ = 20000
 MIN_VBAT = 6.6        # Pico reading (reads ~5 % low)
 
 eep = Pin(20, Pin.OUT, value=0)   # DRV EEP (sleep, low = asleep) on GP20 since 7 Dec - GP10 is shorted to GND
-fault = Pin(21, Pin.IN, Pin.PULL_UP)   # ULT on GP21 since 7 Dec (GP11 shorted to GND)
+fault = Pin(10, Pin.IN, Pin.PULL_UP)   # ULT on GP21 since 7 Dec (GP11 shorted to GND)
 
 
 class Wheel:
@@ -91,7 +91,7 @@ if MODE == "hand":
 
 elif MODE == "motor":
     pwm = {}
-    for gp in (6, 7, 8, 9):
+    for gp in (17, 18, 19, 27):
         p = PWM(Pin(gp))
         p.freq(FREQ)
         p.duty_u16(0)
@@ -108,7 +108,7 @@ elif MODE == "motor":
         stop()
 
     # (wheel, fwd pin, back pin) - direction map from 28 Nov
-    STEPS = [(L, 6, 7, +1), (L, 6, 7, -1), (R, 9, 8, +1), (R, 9, 8, -1)]
+    STEPS = [(L, 17, 18, +1), (L, 17, 18, -1), (R, 27, 19, +1), (R, 27, 19, -1)]
     try:
         print("\n=== edge-count test, MOTORS (wheels off the table) ===")
         v = vbat()

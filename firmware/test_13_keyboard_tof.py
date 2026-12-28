@@ -5,7 +5,7 @@
 #   mpremote run firmware/test_13_keyboard_tof.py      (USB in is fine; she stops at x 934)
 #   mpremote fs cp :tof_run.csv tof_run.csv
 # START: in the FL corner guide, as for test 7/10 (facing the right end).
-# ToF bus: SoftI2C SDA GP0, SCL GP1; XSHUT front GP16, left GP20, right GP22. Going out, the desk's FRONT
+# ToF bus: SoftI2C SDA GP0, SCL GP1; XSHUT front GP22, left GP16, right GP20 (28 Dec). Going out, the desk's FRONT
 # EDGE is on her RIGHT: the right corner spot (~4 mm outside her side) runs along the drop.
 import fifi
 import time
@@ -28,7 +28,7 @@ fifi.HEAD_K = 1.5
 
 # ---- ToF sensors, continuous ranging (20 ms budget: ~50 readings/s each)
 NAMES = ("front", "left", "right")
-SENS = [("front", 16, 0x30), ("left", 22, 0x31), ("right", 20, 0x32)]   # AS BUILT 14 Dec: GP20 sensor sits in her RIGHT corner
+SENS = [("front", 22, 0x30), ("left", 16, 0x31), ("right", 20, 0x32)]   # AS BUILT 28 Dec: pin 29 front, 21 LEFT, 26 RIGHT
 tbus = SoftI2C(sda=Pin(0), scl=Pin(1), freq=400000)
 xs = [Pin(g, Pin.OUT, value=0) for _, g, _ in SENS]
 time.sleep_ms(20)

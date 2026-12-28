@@ -1,4 +1,7 @@
 // WiFi + updates over WiFi.
+//   GET  /                       the phone page (web/page.html), open to everybody on this WiFi
+//   GET  /ws                     its WebSocket: driving, drawn routes, her state. Only from her own page (Origin)
+//   GET  /font, /font2           the page's letters
 //   GET  /status                 open, read-only
 //   GET  /nonce                  one-time number for the next signed request
 //   GET  /log                    signed: the last 16 KB of log
@@ -10,6 +13,7 @@
 // Signature: X-Auth = HMAC-SHA256(key, nonce \n uri \n sha256(body)); X-Sha = sha256(body). Hex, lower case.
 #include "net.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "esp_app_desc.h"
 #include "esp_event.h"
@@ -26,6 +30,7 @@
 #include "freertos/task.h"
 #include "face.h"
 #include "link.h"
+#include "map.h"
 #include "screens.h"
 #include "bsp/esp-bsp.h"
 #include "mbedtls/md.h"
@@ -180,7 +185,7 @@ static void restart_soon(void)
     if (!t) esp_timer_create(&a, &t);
     esp_timer_start_once(t, 700000);
 }
-static bool moving(void) { body_t b = link_body(); return b.online && (b.state == ST_GESTURE || b.state == ST_ROUTE); }
+static bool moving(void) { return link_moving(link_body()); }
 
 // ---- handlers ----
 static esp_err_t h_status(httpd_req_t *r)
@@ -328,6 +333,103 @@ static esp_err_t h_body(httpd_req_t *r)
     return e;
 }
 
+// ---- the phone page ----
+extern const uint8_t page_a[] asm("_binary_page_html_gz_start"), page_z[] asm("_binary_page_html_gz_end");
+extern const uint8_t inter_a[] asm("_binary_inter_woff2_start"), inter_z[] asm("_binary_inter_woff2_end");
+extern const uint8_t grot_a[] asm("_binary_grotesk_woff_start"), grot_z[] asm("_binary_grotesk_woff_end");
+static esp_err_t h_page(httpd_req_t *r)
+{
+    httpd_resp_set_type(r, "text/html; charset=utf-8");
+    httpd_resp_set_hdr(r, "Content-Encoding", "gzip");
+    httpd_resp_set_hdr(r, "Cache-Control", "no-cache");
+    httpd_resp_set_hdr(r, "X-Frame-Options", "DENY");          // no other page may put her buttons inside itself
+    return httpd_resp_send(r, (const char *)page_a, page_z - page_a);
+}
+static esp_err_t h_font(httpd_req_t *r)
+{
+    bool two = r->uri[5] == '2';
+    httpd_resp_set_type(r, two ? "font/woff" : "font/woff2");
+    httpd_resp_set_hdr(r, "Cache-Control", "max-age=31536000");
+    return two ? httpd_resp_send(r, (const char *)grot_a, grot_z - grot_a) : httpd_resp_send(r, (const char *)inter_a, inter_z - inter_a);
+}
+// Only her own page may open the WebSocket: a website you visit could otherwise drive her through your browser.
+static esp_err_t ws_check(httpd_req_t *r)
+{
+    char host[48] = "", origin[64] = "", want[64];
+    httpd_req_get_hdr_value_str(r, "Host", host, sizeof host);
+    httpd_req_get_hdr_value_str(r, "Origin", origin, sizeof origin);
+    snprintf(want, sizeof want, "http://%s", host);
+    if ((!strcmp(host, ip) || !strcmp(host, "fifi.local")) && !strcmp(origin, want)) return ESP_OK;
+    ESP_LOGW(TAG, "WebSocket refused: host %s, origin %s", host, origin);
+    return ESP_FAIL;
+}
+#define WS_MAX 800
+static esp_err_t h_ws(httpd_req_t *r)
+{
+    static char s[WS_MAX + 1];                      // one server task: one at a time
+    static int driver = -1;                         // the phone that has the sticks
+    static int64_t driver_at, awake;
+    static int16_t xy[ROUTE_MAX][2];
+    if (r->method == HTTP_GET) return ESP_OK;       // just connected
+    httpd_ws_frame_t f = {0};
+    if (httpd_ws_recv_frame(r, &f, 0) != ESP_OK || f.len > WS_MAX) return ESP_FAIL;
+    f.payload = (uint8_t *)s;
+    if (f.len && httpd_ws_recv_frame(r, &f, WS_MAX) != ESP_OK) return ESP_FAIL;
+    if (f.type != HTTPD_WS_TYPE_TEXT) return ESP_OK;
+    s[f.len] = 0;
+    int64_t now = esp_timer_get_time();
+    if (now - awake > 10000000) {                   // quick answers while a phone is there
+        awake = now;
+        esp_wifi_set_ps(WIFI_PS_NONE);
+        esp_timer_stop(calm_t);
+        esp_timer_start_once(calm_t, 60 * 1000000LL);
+    }
+    // "p" = just tell me; "d,throttle,steering,mode"; "s" = stop; "r,mode,x,y,x,y,..." in mm, from where she stands;
+    // "g,mode,x,y" = find your own way there (map); "a,0|1|2" = map_place(); "m" = the map, please (binary answer)
+    int me = httpd_req_to_sockfd(r);
+    bool mine = driver == me || now - driver_at > 1500000, refused = false;
+    int a, b, c;
+    if (s[0] == 'm') {
+        static uint8_t *o;
+        if (!o) o = heap_caps_malloc(MAP_PACK_MAX, MALLOC_CAP_SPIRAM);
+        if (!o) return ESP_FAIL;
+        httpd_ws_frame_t m = {.type = HTTPD_WS_TYPE_BINARY, .payload = o, .len = map_pack(o)};
+        return httpd_ws_send_frame(r, &m);
+    }
+    if (s[0] == 's') { map_stop(); link_drive(0, 0, 255); link_send(CMD_STOP, 0); }       // anybody may stop her
+    else if (s[0] == 'd' && sscanf(s, "d,%d,%d,%d", &a, &b, &c) == 3 && abs(a) <= 100 && abs(b) <= 100 && (c == 1 || c == 2)) {
+        if (mine) {
+            if (a || b || driver == me) { driver = me; driver_at = now; }
+            link_drive(a, b, c);
+        }
+    } else if (s[0] == 'r' && (s[2] == '1' || s[2] == '2')) {
+        int n = 0;
+        char *q = s + 3;
+        while (*q == ',' && n < ROUTE_MAX) {
+            long x = strtol(q + 1, &q, 10);
+            if (*q != ',') break;
+            long y = strtol(q + 1, &q, 10);
+            if (labs(x) > 10000 || labs(y) > 10000) break;
+            xy[n][0] = x; xy[n++][1] = y;
+        }
+        map_stop();
+        map_blind(false);
+        refused = !mine || *q || moving() || !link_path(xy, n, s[2] - '0');
+    } else if (s[0] == 'g' && sscanf(s, "g,%d,%d,%d", &c, &a, &b) == 3 && (c == 1 || c == 2) && abs(a) < 5000 && abs(b) < 5000)
+        refused = !mine || moving() || !map_go(a, b, c);
+    else if (s[0] == 'a' && s[2] >= '0' && s[2] <= '2' && !moving()) map_place(s[2] - '0');
+    body_t k = link_body();
+    map_info_t i = map_info();
+    int n = snprintf(s, sizeof s,
+                     "{\"on\":%d,\"st\":%d,\"f\":%d,\"mv\":%d,\"pc\":%d,\"x\":%d,\"y\":%d,\"h\":%d,\"v\":%d,\"fr\":%d,\"l\":%d,\"r\":%d,"
+                     "\"why\":%d,\"tof\":%d,\"busy\":%d,\"no\":%d,\"th\":\"%s\","
+                     "\"lost\":%d,\"nav\":%d,\"tr\":%d,\"bx\":%d,\"by\":%d,\"ver\":%u}",
+                     k.online, k.state, face_now(), k.mv, k.mv > 3000 ? screens_percent(k.mv) : -1, i.x, i.y, i.h, k.speed, k.front, k.left, k.right,
+                     k.why, k.flags & 1, !mine, refused, theme_name(), i.lost, i.nav, i.tries, i.bx, i.by, i.ver);
+    httpd_ws_frame_t o = {.type = HTTPD_WS_TYPE_TEXT, .payload = (uint8_t *)s, .len = n};
+    return httpd_ws_send_frame(r, &o);
+}
+
 void net_start(void)
 {
     esp_err_t e = nvs_flash_init();
@@ -355,7 +457,7 @@ void net_start(void)
 
     httpd_config_t h = HTTPD_DEFAULT_CONFIG();
     h.stack_size = 8192;
-    h.max_uri_handlers = 10;
+    h.max_uri_handlers = 16;
     h.lru_purge_enable = true;
     httpd_handle_t s;
     ESP_ERROR_CHECK(httpd_start(&s, &h));
@@ -366,5 +468,12 @@ void net_start(void)
         {"/body/enter", HTTP_POST, h_enter, NULL},      {"/body", HTTP_POST, h_body, NULL},
         {"/face", HTTP_POST, h_face, NULL},
     };
+    const httpd_uri_t page[] = {
+        {.uri = "/", .method = HTTP_GET, .handler = h_page},
+        {.uri = "/font", .method = HTTP_GET, .handler = h_font},
+        {.uri = "/font2", .method = HTTP_GET, .handler = h_font},
+        {.uri = "/ws", .method = HTTP_GET, .handler = h_ws, .is_websocket = true, .ws_pre_handshake_cb = ws_check},
+    };
+    for (size_t i = 0; i < sizeof page / sizeof page[0]; i++) ESP_ERROR_CHECK(httpd_register_uri_handler(s, &page[i]));
     for (size_t i = 0; i < sizeof u / sizeof u[0]; i++) ESP_ERROR_CHECK(httpd_register_uri_handler(s, &u[i]));
 }

@@ -6,3 +6,7 @@ sounds.py = sounds.py
 test_10_dock.py = test_10_dock.py
 vl53l0x.py = vl53l0x.py
 head_link.py = head_link.py
+remote.py = remote.py
+voice/fi_q.pcm = voice/fi_q.pcm
+voice/fi_stut.pcm = voice/fi_stut.pcm
+voice/fifi_fi.pcm = voice/fifi_fi.pcm

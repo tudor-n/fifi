@@ -4,10 +4,10 @@
 #include <string.h>
 #include "esp_app_desc.h"
 #include "esp_heap_caps.h"
-#include "esp_log.h"
 #include "esp_timer.h"
 #include "face.h"
 #include "link.h"
+#include "map.h"
 #include "store.h"
 #include "touch.h"
 #include "lvgl_private.h"          // clip area, for the countdown ring
@@ -23,10 +23,9 @@ LV_FONT_DECLARE(inter_20)
 LV_FONT_DECLARE(inter_15)
 LV_FONT_DECLARE(mono_17)
 
-static const char *TAG = "screens";
-typedef enum { S_NONE, S_MENU, S_STATUS, S_THEME, S_DELIVERY, S_DEBUG } sheet_t;
-static const struct { const char *name, *time; bool left; } PLACE[3] = {
-    {"My seat", "20 s", true}, {"Desk 2 front", "55 s", false}, {"Arm desk", "1 min", false}};
+typedef enum { S_NONE, S_MENU, S_STATUS, S_THEME, S_BUBBLE, S_DELIVERY, S_DEBUG } sheet_t;
+static const struct { const char *name, *note; uint8_t route; } PLACE[] = {{"Keyboard route", "from her corner", 1}};    // CMD_GO number
+#define PLACES (int)(sizeof PLACE / sizeof PLACE[0])
 
 static lv_obj_t *root, *sheet, *badge;
 static sheet_t open_;
@@ -108,13 +107,63 @@ static void open_menu(void)
 {
     new_sheet(S_MENU, FACE_MENU);
     brand(NULL);
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < PLACES; i++) {
         lv_obj_t *b = box(sheet, 16, 144 + 104 * i, 448, 96, 16, TH.surface);
         lv_obj_align(label(b, 0, 0, PLACE[i].name, &inter_sb_30, TH.eye, -1), LV_ALIGN_LEFT_MID, 28, 0);
-        lv_obj_align(label(b, 0, 0, PLACE[i].time, &inter_20, TH.muted, 0), LV_ALIGN_RIGHT_MID, -28, 0);
+        lv_obj_align(label(b, 0, 0, PLACE[i].note, &inter_20, TH.muted, 0), LV_ALIGN_RIGHT_MID, -28, 0);
         set_btn(i, b, TH.surface);
     }
 }
+
+// ---- double-tap while the Pico is dead: she asks nicely ----
+#define BUBBLE_MS 5000
+static int bubble_s;                                // size, 256 = full
+static void bubble_draw(lv_event_t *e)
+{
+    lv_layer_t *l = lv_event_get_layer(e);
+    float k = bubble_s / 256.0f, cx = 240, by = 178;    // grows out of the tail's tip
+    if (k < 0.05f) return;
+    lv_draw_rect_dsc_t r;
+    lv_draw_rect_dsc_init(&r);
+    r.bg_color = C(TH.eye);
+    r.radius = (int)(44 * k);
+    lv_area_t a = {(int)(cx - 160 * k), (int)(by - 146 * k), (int)(cx + 160 * k), (int)(by - 30 * k)};
+    lv_draw_rect(l, &r, &a);
+    lv_draw_triangle_dsc_t t;
+    lv_draw_triangle_dsc_init(&t);
+    t.color = C(TH.eye);
+    t.p[0].x = cx - 34 * k; t.p[0].y = by - 32 * k;
+    t.p[1].x = cx + 6 * k;  t.p[1].y = by - 32 * k;
+    t.p[2].x = cx;          t.p[2].y = by;
+    lv_draw_triangle(l, &t);
+    if (k < 0.9f) return;
+    lv_draw_label_dsc_t d;
+    lv_draw_label_dsc_init(&d);
+    d.font = &inter_sb_30; d.color = C(TH.bg); d.align = LV_TEXT_ALIGN_CENTER; d.letter_space = -1;
+    d.text = "don\xE2\x80\x99t forget to\nfi-fi-fix me";
+    int h = 2 * inter_sb_30.line_height, m = (a.y1 + a.y2) / 2;
+    lv_area_t b = {a.x1, m - h / 2, a.x2, m - h / 2 + h};
+    lv_draw_label(l, &d, &b);
+}
+static void bubble_grow(void *o, int32_t v) { bubble_s = v; lv_obj_invalidate(o); }
+static void open_bubble(void)
+{
+    new_sheet(S_BUBBLE, FACE_IDLE);
+    lv_obj_t *o = box(sheet, 0, 0, 480, 186, 0, TH.bg);
+    lv_obj_set_style_bg_opa(o, LV_OPA_TRANSP, 0);
+    lv_obj_add_event_cb(o, bubble_draw, LV_EVENT_DRAW_MAIN, NULL);
+    bubble_s = 0;
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, o);
+    lv_anim_set_exec_cb(&a, bubble_grow);
+    lv_anim_set_values(&a, 0, 256);
+    lv_anim_set_duration(&a, 260);
+    lv_anim_set_path_cb(&a, lv_anim_path_overshoot);
+    lv_anim_start(&a);
+    face_play(FACE_HAPPY, BUBBLE_MS);
+}
+static void close_bubble(void) { close_sheet(); face_play(FACE_IDLE, 0); }
 
 static void ring_draw(lv_event_t *e)                // time left, clockwise from the top left corner
 {
@@ -156,7 +205,7 @@ static void open_delivery(bool demo)
     }
 }
 
-static int percent(int mv)                          // 2 Li-ion cells, resting voltage
+int screens_percent(int mv)                          // 2 Li-ion cells, resting voltage
 {
     static const int V[][2] = {{6400, 0}, {6900, 6}, {7200, 14}, {7400, 32}, {7600, 54}, {7800, 68}, {8000, 82}, {8200, 95}, {8350, 100}};
     if (mv <= V[0][0]) return 0;
@@ -170,7 +219,7 @@ static void fill_status(void)
     body_t b = link_body();
     char s[16];
     bool on = b.online && b.mv > 3000;
-    snprintf(s, sizeof s, "%d", percent(b.mv));
+    snprintf(s, sizeof s, "%d", screens_percent(b.mv));
     set_text(v_pct, on ? s : "\xE2\x80\x93");
     lv_obj_set_style_text_opa(v_sign, on ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
     lv_obj_align_to(v_sign, v_pct, LV_ALIGN_OUT_RIGHT_BOTTOM, 0, -(inter_sb_136.base_line - inter_sb_52.base_line));
@@ -247,12 +296,12 @@ static void open_status(void)
 
 static void fill_debug(void)
 {
-    static const char *ST[] = {"boot", "idle", "gesture", "route", "docked", "stopped", "low battery", "updater"};
+    static const char *ST[] = {"boot", "idle", "gesture", "route", "docked", "stopped", "low battery", "updater", "driven"};
     body_t b = link_body();
     char s[8][40];
     snprintf(s[0], 40, b.online ? "%d.%02d V" : "\xE2\x80\x93", b.mv / 1000, b.mv % 1000 / 10);
-    snprintf(s[1], 40, "%s", b.online ? ST[b.state & 7] : "offline");
-    snprintf(s[2], 40, "not sent yet");
+    snprintf(s[1], 40, "%s", b.online ? b.state < 9 ? ST[b.state] : "?" : "offline");
+    snprintf(s[2], 40, "%d, %d mm \xC2\xB7 %d\xC2\xB0", b.x, b.y, b.h / 10);
     snprintf(s[3], 40, "%u ok \xC2\xB7 %u errors", b.ok, b.bad);
     snprintf(s[4], 40, "%d down \xC2\xB7 %u errors", touch_fingers(), touch_errors());
     snprintf(s[5], 40, "%u KB free", (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024));
@@ -262,7 +311,7 @@ static void fill_debug(void)
     snprintf(s[7], 40, "%s", h);
     for (int i = 0; i < 8; i++) {
         set_text(v_dbg[i], s[i]);
-        lv_obj_set_style_text_color(v_dbg[i], C(i == 1 ? (b.online ? TH.ok : TH.caution) : i == 2 ? TH.caution : TH.eye), 0);
+        lv_obj_set_style_text_color(v_dbg[i], C(i == 1 ? (b.online ? TH.ok : TH.caution) : TH.eye), 0);
     }
 }
 static void open_debug(void)
@@ -279,46 +328,31 @@ static void open_debug(void)
     fill_debug();
 }
 
-// ---- a trip, on her face only ----
+// ---- the tour: every face in turn (from the PC) ----
 typedef struct { face_t f; int ms; } step_t;
 static step_t trip[10];
 static int trip_n, trip_i;
-static int64_t step_t0, paused;
-static bool trip_left, tour;
+static int64_t step_t0;
+static bool tour;
 static void badge_show(bool on) { if (on) lv_obj_remove_flag(badge, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(badge, LV_OBJ_FLAG_HIDDEN); }
-static void trip_end(void) { trip_n = 0; paused = 0; tour = false; badge_show(false); face_set(FACE_IDLE); }
+static void trip_end(void) { trip_n = 0; tour = false; badge_show(false); face_set(FACE_IDLE); }
 static void trip_begin(const step_t *s, int n)
 {
     close_sheet();
     memcpy(trip, s, n * sizeof *s);
-    trip_n = n; trip_i = 0; paused = 0; step_t0 = now_ms(); tour = false;
+    trip_n = n; trip_i = 0; step_t0 = now_ms(); tour = false;
     lv_obj_set_style_text_color(lv_obj_get_child(badge, 0), C(TH.eye), 0);
     lv_obj_set_style_text_color(lv_obj_get_child(badge, 1), C(TH.caution), 0);
     badge_show(true);
     face_set(trip[0].f);
 }
-static void go(bool left)
-{
-    trip_left = left;
-    face_t t = left ? FACE_TURN_L : FACE_TURN_R;
-    const step_t s[] = {{FACE_HAPPY, 1200}, {t, 900}, {FACE_DRIVING, 4000}, {FACE_EDGE, 2500}, {FACE_DRIVING, 1500}, {FACE_ARRIVED, 3200}, {FACE_DELIVERY, 0}};
-    trip_begin(s, 7);
-    ESP_LOGI(TAG, "demo trip");
-}
-static void go_home(void)
-{
-    const step_t s[] = {{trip_left ? FACE_TURN_R : FACE_TURN_L, 900}, {FACE_DRIVING, 4000}, {FACE_ASLEEP, 6000}};
-    trip_begin(s, 3);
-}
 static void trip_tick(int64_t now)
 {
     if (!trip_n) return;
-    if (paused) { if (now - paused > 20000) trip_end(); return; }
     if (trip[trip_i].ms == 0 || now - step_t0 < trip[trip_i].ms) return;
     if (++trip_i >= trip_n) { trip_end(); return; }
     step_t0 = now;
-    if (trip[trip_i].f == FACE_DELIVERY) { badge_show(false); trip_n = 0; face_set(FACE_IDLE); open_delivery(true); }
-    else face_set(trip[trip_i].f);
+    face_set(trip[trip_i].f);
 }
 static void start_tour(void)
 {
@@ -330,11 +364,12 @@ static void start_tour(void)
 }
 
 // ---- touch ----
-static void delivery_choice(int i) { close_sheet(); if (i == 0) face_play(FACE_LOVE, 2400); else go_home(); }
+static void delivery_choice(int i) { close_sheet(); if (i == 0) face_play(FACE_LOVE, 2400); }
+static int64_t tap_at;                              // one tap so far: it goes to the body when no second one follows
 static void on_tap(lv_point_t p, bool twice)
 {
     int h = hit(p);
-    if (open_ == S_MENU) { if (h >= 0) go(PLACE[h].left); else if (p.y < 140) close_sheet(); return; }
+    if (open_ == S_MENU) { if (h >= 0) { close_sheet(); map_stop(); map_blind(true); link_send(CMD_GO, PLACE[h].route); } else if (p.y < 140) close_sheet(); return; }
     if (open_ == S_DELIVERY) { if (h >= 0) delivery_choice(h); return; }
     if ((open_ == S_STATUS || open_ == S_THEME) && p.y < TAB_H && p.x < 320) {
         if (p.x < TAB_X) { if (open_ != S_STATUS) open_status(); }
@@ -343,9 +378,10 @@ static void on_tap(lv_point_t p, bool twice)
     }
     if (open_ == S_THEME && h >= 0) { theme_t t; pick_theme(theme_at(h, &t)); open_theme(); return; }
     if (open_ != S_NONE) return;
-    if (twice) { open_menu(); return; }
+    tap_at = 0;
+    if (twice) { if (link_body().online) open_menu(); else open_bubble(); return; }
     face_play(p.x < 240 ? FACE_BOOP_L : FACE_BOOP_R, 420);
-    link_send(CMD_TAP, 0);
+    tap_at = now_ms();
 }
 static void on_touch(lv_event_t *e)
 {
@@ -359,12 +395,14 @@ static void on_touch(lv_event_t *e)
     switch (lv_event_get_code(e)) {
     case LV_EVENT_PRESSED:
         t0 = now; p0 = p; eaten = false;
-        if (trip_n && !tour) {                      // any touch while moving: she stops and looks at you, again = carry on
+        if (link_moving(link_body())) {             // any touch while moving: she stops and looks at you, again = carry on
             eaten = true;
-            if (paused) { step_t0 += now - paused; paused = 0; face_set(trip[trip_i].f); }
-            else { paused = now; face_set(FACE_IDLE); }
+            tap_at = 0;
+            link_send(CMD_PAUSE, 0);
             break;
         }
+        if (map_info().nav == NAV_GOING) { map_stop(); eaten = true; break; }        // she's thinking about the next way: enough
+        if (link_body().online) link_send(CMD_TOUCH, 0);      // the body feels the knock too: this tells it what it was
         if (trip_n) { trip_end(); eaten = true; break; }
         press(hit(p));
         /* fall through */
@@ -378,6 +416,10 @@ static void on_touch(lv_event_t *e)
         face_look_auto();
         press(-1);
         int dx = p.x - p0.x, dy = p.y - p0.y, ax = LV_ABS(dx), ay = LV_ABS(dy);
+        if (open_ == S_BUBBLE && !eaten) {
+            close_bubble();
+            if (ax + ay < 30) { last_tap = 0; break; }
+        }
         if (eaten || now - t0 > 900) break;
         if (ax + ay < 30 && now - t0 < 450) {
             bool twice = now - last_tap < 380;
@@ -387,8 +429,7 @@ static void on_touch(lv_event_t *e)
             if (dy < 0 && open_ == S_NONE) open_status();
             else if (dy > 0 && (open_ == S_STATUS || open_ == S_THEME || open_ == S_MENU)) close_sheet();
         } else if (ax > 100 && ax > ay * 3 / 2) {
-            if (open_ == S_NONE) go(dx < 0);
-            else if (open_ == S_STATUS && dx < 0) open_theme();
+            if (open_ == S_STATUS && dx < 0) open_theme();
             else if (open_ == S_THEME && dx > 0) open_status();
         }
         break; }
@@ -405,14 +446,26 @@ static void tick(lv_timer_t *t)
     int64_t now = now_ms();
     body_t b = link_body();
     uint8_t st = b.online ? b.state : 254;
-    if (st != last && !trip_n) {
-        if (st == ST_STOPPED) face_play(FACE_STARTLED, 1600);
-        face_set(st == ST_ROUTE ? FACE_DRIVING : st == ST_GESTURE ? FACE_HAPPY : st == ST_LOWBATT ? FACE_LOW :
-                 st == ST_DOCKED || st == ST_UPDATE ? FACE_ASLEEP : FACE_IDLE);
-        if (last != 255 && (st == ST_ROUTE || st == ST_STOPPED || st == ST_LOWBATT)) { touched = now; if (open_ != S_NONE) close_sheet(); }
+    static uint8_t mood = 255;
+    static bool looks;
+    int steer = st == ST_DRIVE ? link_steer() : 0;
+    // driven from the phone: she picks the face herself, the eyes go where she turns (her left = the screen's right)
+    uint8_t want = !b.online ? 255 : b.mood < FACE_COUNT ? b.mood : st == ST_DRIVE ? ((b.left > 15 && b.left < 200) || (b.right > 15 && b.right < 200) ? FACE_EDGE :
+                   b.speed || steer ? FACE_DRIVING : FACE_IDLE) : 255;
+    if ((st != last || want != mood) && !trip_n) {
+        bool brief = want == FACE_STARTLED || (want == FACE_ARRIVED && st != ST_GESTURE);     // then she looks at you again
+        face_set(brief ? FACE_IDLE : want != 255 ? want : st == ST_ROUTE ? FACE_DRIVING : st == ST_GESTURE ? FACE_HAPPY :
+                 st == ST_LOWBATT ? FACE_LOW : st == ST_UPDATE ? FACE_ASLEEP : FACE_IDLE);
+        if (brief) face_play(want, want == FACE_ARRIVED ? 4000 : 2000);
+        else if (last != 255 && want != mood && want != 255) face_play(FACE_IDLE, 0);
+        if (last != 255 && st != last && (link_moving(b) || st == ST_STOPPED || st == ST_LOWBATT)) { touched = now; if (open_ != S_NONE) close_sheet(); }
         last = st;
+        mood = want;
     }
-    face_battery(b.online && b.mv > 3000 ? percent(b.mv) : -1);
+    if (steer) { looks = true; face_look(-steer / 100.0f, 0); }
+    else if (looks) { looks = false; face_look_auto(); }
+    if (tap_at && now - tap_at > 400) { tap_at = 0; if (b.online) link_send(CMD_TAP, 0); }
+    face_battery(b.online && b.mv > 3000 ? screens_percent(b.mv) : -1);
     trip_tick(now);
 
     if (touch_fingers() >= 3) {
@@ -430,10 +483,11 @@ static void tick(lv_timer_t *t)
         lv_obj_invalidate_area(v_ring, &R[side]);
         if (side < 3) lv_obj_invalidate_area(v_ring, &R[side + 1]);
         if (now > deliver_end) delivery_choice(1);
-    } else if (open_ == S_MENU && now - LV_MAX(opened, touched) > 20000) close_sheet();
+    } else if (open_ == S_BUBBLE && now - opened > BUBBLE_MS) close_bubble();
+    else if (open_ == S_MENU && now - LV_MAX(opened, touched) > 20000) close_sheet();
     if (++n % 8 == 0) { if (open_ == S_STATUS) fill_status(); else if (open_ == S_DEBUG) fill_debug(); }
 
-    bool busy = trip_n || open_ == S_DELIVERY || open_ == S_DEBUG || st == ST_ROUTE || st == ST_GESTURE;
+    bool busy = trip_n || open_ == S_DELIVERY || open_ == S_DEBUG || link_moving(b);
     if (busy) touched = now;
     touch_backlight(now - touched > 60000 ? 30 : 100);
 }
@@ -466,10 +520,10 @@ bool screens_command(const char *c)
     if (f >= 0) { trip_end(); close_sheet(); face_set(f); return true; }
     if (!strcmp(c, "auto") || !strcmp(c, "close")) { trip_end(); close_sheet(); }
     else if (!strcmp(c, "tour")) start_tour();
-    else if (!strcmp(c, "trip")) go(true);
     else if (!strcmp(c, "menu")) { trip_end(); open_menu(); }
     else if (!strcmp(c, "status")) { trip_end(); open_status(); }
     else if (!strcmp(c, "themes")) { trip_end(); open_theme(); }
+    else if (!strcmp(c, "bubble")) { trip_end(); open_bubble(); }
     else if (!strcmp(c, "delivery")) { trip_end(); open_delivery(true); }
     else if (!strcmp(c, "debug")) { trip_end(); open_debug(); }
     else return false;

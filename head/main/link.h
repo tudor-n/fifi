@@ -1,14 +1,18 @@
-// body <-> head link: the Pico is an I2C target at 0x42 on this board's bus. Layout: see firmware/head_link.py.
+// body <-> head link: the Pico is an I2C target at 0x42 on this board's bus. Layout: see firmware/head_link.py + remote.py.
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
 
-enum { ST_BOOT, ST_IDLE, ST_GESTURE, ST_ROUTE, ST_DOCKED, ST_STOPPED, ST_LOWBATT, ST_UPDATE };
-enum { CMD_NONE, CMD_TAP, CMD_GO, CMD_STOP, CMD_VOLUME };
+enum { ST_BOOT, ST_IDLE, ST_GESTURE, ST_ROUTE, ST_DOCKED, ST_STOPPED, ST_LOWBATT, ST_UPDATE, ST_DRIVE };
+enum { CMD_NONE, CMD_TAP, CMD_GO, CMD_STOP, CMD_VOLUME, CMD_TOUCH, CMD_PATH, CMD_PAUSE };
 
 typedef struct {
     bool online;            // answered lately and its heartbeat moves
-    uint8_t state, mood, flags;
+    uint8_t state, mood, flags;     // mood = the face she wants (face_t), 255 = pick one
+    uint8_t why;            // why she stopped, remote.py W_* (13 / 14 = a thing at the left / right corner)
+    int16_t x, y, h;        // mm, mm (left = +), 0.1 deg (left = +) since switch-on
+    int speed;              // mm/s
+    uint8_t front, left, right;     // cm (255 = nothing); mm the corners read above the desk
     uint16_t mv;            // battery, real mV
     bool answers;           // the Pico's link hardware answers (also when her program has ended)
     unsigned ok, bad, resent;
@@ -17,6 +21,12 @@ typedef struct {
 void link_start(void);
 body_t link_body(void);
 void link_send(uint8_t cmd, uint8_t arg);   // repeated until the Pico confirms it (or 2 s)
+static inline bool link_moving(body_t b) { return b.online && (b.state == ST_GESTURE || b.state == ST_ROUTE || b.state == ST_DRIVE); }
+// driving: sticks -100..100 (+ = forward / right), mode 1 crawl, 2 normal, 255 stop. Passed on once: when the phone goes quiet, she stops
+void link_drive(int8_t throttle, int8_t steer, uint8_t mode);
+int link_steer(void);                       // the steering just passed on, 0 when it's old
+#define ROUTE_MAX 52
+bool link_path(const int16_t (*xy)[2], int n, uint8_t mode);        // a drawn route: mm forward, mm left
 
 // updates: one request to the Pico's updater.py and its answer (first byte 0 = ok, 1 = error text). -1 = no answer
 #define LINK_REQ 128

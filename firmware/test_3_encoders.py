@@ -13,7 +13,7 @@ from machine import Pin
 import time
 
 Pin(20, Pin.OUT, value=0)                      # DRV8833 asleep (EEP on GP20 since 7 Dec)
-for gp in (6, 7, 8, 9):
+for gp in (17, 18, 19, 27):
     Pin(gp, Pin.OUT, value=0)
 
 # valid quadrature steps: (old_state << 2 | new_state) -> +1 / -1 ; both bits changed -> error

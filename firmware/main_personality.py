@@ -1,6 +1,6 @@
 # fifi PERSONALITY TEST on battery (17 Dec): switch ON with USB out, in her corner guide, hands off ~4 s
 # (LED on, then gyro calibration blinks), she says "fifi", then a short LED blink every 2 s = listening.
-#   1 tap on her body = a gesture + a voice clip;  2 taps = the full keyboard route + dock.  See personality.py.
+#   1 tap = an emote; the keyboard route is a button on her double-tap screen; phone = http://fifi.local.  See personality.py.
 #   mpremote cp firmware/personality.py :personality.py
 #   mpremote cp firmware/main_personality.py :main.py
 # USB in = nothing (bench mode). Back to the plain route:  mpremote cp firmware/main_dock.py :main.py
@@ -30,5 +30,5 @@ else:
         except Exception:
             pass
         from machine import PWM
-        for gp in (6, 7, 8, 9):
+        for gp in (17, 18, 19, 27):
             PWM(Pin(gp)).duty_u16(0)

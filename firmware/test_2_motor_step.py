@@ -1,7 +1,7 @@
 # fifi bring-up 2 (non-interactive): run ONE motor step, for use with mpremote.
 # WHEELS OFF THE TABLE. Battery switch ON (refuses below 6.6 V, i.e. on USB power alone).
 #   mpremote exec "STEP='L1'" run firmware/test_2_motor_step.py
-# STEP: L1 / L2 = LEFT motor (GP6/GP7) direction 1 / 2;  R1 / R2 = RIGHT motor (GP8/GP9) direction 1 / 2.
+# STEP: L1 / L2 = LEFT motor (GP17/GP18) direction 1 / 2;  R1 / R2 = RIGHT motor (GP19/GP27) direction 1 / 2.
 # Ctrl+C stops at any time; the motors always end off and the driver asleep.
 from machine import Pin, PWM, ADC
 import time
@@ -10,7 +10,7 @@ MAX_DUTY = 0.80      # 2S pack on 6 V motors: never above 80 %
 TEST_DUTY = 0.45     # gentle test speed
 SECONDS = 1.5        # never longer than 1.5 s
 FREQ = 20000         # 20 kHz: no whine
-STEPS = {"L1": (6, 7), "L2": (7, 6), "R1": (8, 9), "R2": (9, 8)}
+STEPS = {"L1": (17, 18), "L2": (18, 17), "R1": (19, 27), "R2": (27, 19)}
 
 try:
     STEP                                     # set by mpremote exec before run
@@ -18,9 +18,9 @@ except NameError:
     STEP = None
 
 eep = Pin(20, Pin.OUT, value=0)   # DRV EEP (sleep, low = asleep) on GP20 since 7 Dec - GP10 is shorted to GND
-fault = Pin(21, Pin.IN, Pin.PULL_UP)   # GP21 since 7 Dec (GP11 shorted); ULT: low = fault
+fault = Pin(10, Pin.IN, Pin.PULL_UP)   # GP21 since 7 Dec (GP11 shorted); ULT: low = fault
 pwm = {}
-for gp in (6, 7, 8, 9):                      # IN1, IN2 = LEFT motor; IN3, IN4 = RIGHT motor
+for gp in (17, 18, 19, 27):                      # IN1, IN2 = LEFT motor; IN3, IN4 = RIGHT motor
     p = PWM(Pin(gp))
     p.freq(FREQ)
     p.duty_u16(0)

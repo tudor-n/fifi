@@ -4,12 +4,15 @@
 #   0 magic 0xF1   1 version   2 heartbeat (+1 per update)   3 state   4 mood (255 = head decides)
 #   5-6 battery mV (real, little endian)   7 flags (bit 0 ToF ok, bit 1 USB in)   8 ack = seq of the last command taken
 #   16 command   17 argument   18 seq - the head writes 16+17 first, then a NEW seq
+#   9-15, 19, 24-31, 40-255: driving from the phone, see remote.py
 import struct
 import updater                   # boot.py already runs the link: same memory, so WiFi updates keep working
 
 ADDR = 0x42
-BOOT, IDLE, GESTURE, ROUTE, DOCKED, STOPPED, LOWBATT, UPDATE = range(8)
-CMD_NONE, CMD_TAP, CMD_GO, CMD_STOP, CMD_VOLUME = range(5)
+BOOT, IDLE, GESTURE, ROUTE, DOCKED, STOPPED, LOWBATT, UPDATE, DRIVE = range(9)
+# TOUCH = a finger just landed (ignore the knock), TAP = one tap on the screen, GO 1 = keyboard route, PATH = drawn route,
+# PAUSE = touched while moving (again = carry on)
+CMD_NONE, CMD_TAP, CMD_GO, CMD_STOP, CMD_VOLUME, CMD_TOUCH, CMD_PATH, CMD_PAUSE = range(8)
 
 
 class HeadLink:

@@ -1,0 +1,382 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>fifi</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23181816'/%3E%3Cellipse cx='11' cy='16' rx='3.6' ry='5.6' fill='%23E8E6E6'/%3E%3Cellipse cx='21' cy='16' rx='3.6' ry='5.6' fill='%23E8E6E6'/%3E%3C/svg%3E">
+<!-- fifi's phone page, from the owner's design (sheets PhoneHome, PhoneDrive, PhoneRoute, Rules). Served by her display: head/main/net.c.
+     On the PC: node head/web/mock.mjs  (a pretend fifi) -->
+<style>
+@font-face{font-family:Inter;src:url(/font) format("woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:Grotesk;src:url(/font2) format("woff");font-weight:700;font-display:swap}
+:root{--bg:#181816;--surface:#242626;--ink:#E8E6E6;--muted:#8E8E93;--chip:#C7C5C5;--accent:#E8E6E6;--primary:#E8E6E6;--onPrimary:#181816;--caution:#FFB547;--obstacle:#3A3A38;--stop:#FF6B5B;--onStop:#181816;--ok:#2EC4B6;--display:Inter;--dw:600}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+html,body{height:100%;overflow:hidden;overscroll-behavior:none;background:var(--bg);color:var(--ink);font:400 17px/1.35 Inter,system-ui,sans-serif;letter-spacing:-.01em}
+button{font:inherit;letter-spacing:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+[hidden]{display:none!important}
+.press{transition:transform .16s cubic-bezier(.22,1.15,.36,1),opacity .16s}
+.press:active{transform:scale(.97)}
+.press:disabled{opacity:.4}
+.scr{position:fixed;inset:0;display:flex;flex-direction:column;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(28px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+.head{height:44px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 8px}
+.title{font:var(--dw) 22px var(--display)}
+.link{color:var(--muted);height:44px;padding:0 4px}
+.batt{display:flex;align-items:center;gap:8px;color:var(--muted);font-weight:500}
+.batt i{width:26px;height:13px;border:1.5px solid var(--muted);border-radius:4px;padding:1.5px;position:relative}
+.batt i:after{content:"";position:absolute;right:-4.5px;top:3px;width:2.5px;height:4px;border-radius:1px;background:var(--muted)}
+.batt b{display:block;height:100%;border-radius:1.5px;background:var(--ink)}
+.batt.low,.batt.low i{color:var(--caution);border-color:var(--caution)}.batt.low b{background:var(--caution)}
+.big{font:var(--dw) 40px/1.08 var(--display);letter-spacing:-.025em;text-wrap:balance}
+.sub{color:var(--muted);margin-top:8px;min-height:46px;text-wrap:pretty}
+.words{padding:0 8px;flex:none}
+.bar{display:flex;gap:12px;margin-top:20px;flex:none}
+.pill{height:64px;border-radius:32px;flex:1;background:var(--surface);font-weight:600;font-size:18px}
+.pill.main{background:var(--primary);color:var(--onPrimary)}
+.pill.stop{background:var(--stop);color:var(--onStop)}
+.round{width:64px;height:64px;border-radius:32px;background:var(--surface);flex:none;display:grid;place-items:center}
+svg.i{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.face{display:block;overflow:hidden}
+.face ellipse{transition:cx .22s ease-out,cy .22s ease-out,rx .22s ease-out,ry .22s ease-out}
+.face .bl{transform-box:fill-box;transform-origin:center;animation:bl 5.2s infinite}
+@keyframes bl{0%,95.5%,100%{transform:scaleY(1)}97.3%{transform:scaleY(.07)}}
+#home .face{flex:1;min-height:0;width:100%}
+/* drive: the design's 844 x 390 stage, turned when the phone is upright */
+#drive{position:fixed;inset:0;touch-action:none}
+#stage{position:absolute;left:50%;top:50%;width:844px;height:390px;transform-origin:0 0}
+#stage>*{position:absolute}
+.x{left:24px;top:16px;width:48px;height:48px;border-radius:24px;background:var(--surface);display:grid;place-items:center}
+.x:after{content:"";position:absolute;inset:-10px}
+#dface{left:356px;top:12px;width:132px;height:56px;border-radius:16px;background:var(--surface)}
+.stick{background:var(--surface);touch-action:none}
+.stick:after{content:"";position:absolute;inset:-24px}
+.knob{position:absolute;width:72px;height:72px;border-radius:36px;background:var(--ink);left:50%;top:50%;margin:-36px;transition:transform .18s cubic-bezier(.22,1.15,.36,1)}
+.held .knob{transition:none}
+#thr{left:72px;top:84px;width:92px;height:224px;border-radius:46px}
+#str{left:652px;top:150px;width:168px;height:92px;border-radius:46px}
+.hint{font-size:14px;color:var(--muted);text-align:center}
+#card{left:232px;top:84px;width:380px;height:224px;border-radius:16px;background:var(--surface);overflow:hidden}
+#card canvas{position:absolute;inset:0;width:100%;height:100%}
+#spd{position:absolute;left:20px;top:14px;font:var(--dw) 34px var(--display);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+#spd small{font:400 14px Inter;color:var(--muted);margin-left:5px;letter-spacing:0}
+.chip{height:44px;padding:0 20px;border-radius:22px;background:var(--surface);font-weight:500;font-size:16px;white-space:nowrap;flex:none}
+.chip.on{background:var(--ink);color:var(--bg)}
+#warn{left:636px;top:76px;width:192px;height:64px;font-weight:600;font-size:15px;line-height:1.3;color:var(--caution);text-align:center;display:grid;align-content:center}
+/* draw */
+#map{flex:1;min-height:0;margin:8px 0 12px;border-radius:16px;background:var(--surface);position:relative;overflow:hidden;touch-action:none}
+#map canvas{position:absolute;inset:0;width:100%;height:100%}
+#map .note{position:absolute;left:0;right:0;top:32%;text-align:center;color:var(--muted);padding:0 40px;pointer-events:none}
+.chips{display:flex;gap:8px;overflow-x:auto;margin:0 -16px 16px;padding:0 16px;scrollbar-width:none;flex:none}
+#draw .big{font-size:34px}#draw .sub{min-height:46px}
+@media (max-height:640px){#draw .big{font-size:24px}#draw .sub{min-height:0}.big{font-size:32px}.bar{margin-top:12px}}
+@media (prefers-reduced-motion:reduce){.face .bl{animation:none}}
+</style></head><body>
+
+<main class="scr" id="home">
+  <div class="head"><span class="title">fifi</span><span class="batt" id="batt"><i><b></b></i><span></span></span></div>
+  <svg class="face" viewBox="60 90 360 300" aria-hidden="true"></svg>
+  <div class="words" aria-live="polite"><div class="big" id="hbig">Looking for her</div><div class="sub" id="hsub"></div></div>
+  <div class="bar"><button class="pill press" id="toDraw">Send her</button><button class="pill main press" id="toDrive">Drive</button>
+    <button class="pill stop press" id="hstop" hidden>Stop</button></div>
+</main>
+
+<main id="drive" hidden><div id="stage">
+  <button class="x press" id="dx" aria-label="Close"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  <div id="dface"><svg class="face" viewBox="0 130 480 204" width="132" height="56" aria-hidden="true"></svg></div>
+  <span class="batt" id="dbatt" style="right:32px;top:30px"><i><b></b></i><span></span></span>
+  <div class="stick" id="thr" role="slider" aria-label="Forward and back" aria-valuenow="0"><div class="knob"></div></div>
+  <div class="hint" style="left:48px;top:322px;width:140px">Let go to stop</div>
+  <div id="card"><canvas></canvas><div id="spd"><span>0</span><small>mm/s</small></div></div>
+  <div class="chips" style="left:232px;top:322px;margin:0;padding:0"><button class="chip press on" data-m="1">Crawl</button><button class="chip press" data-m="2">Normal</button></div>
+  <div id="warn" aria-live="polite"></div>
+  <div class="stick" id="str" role="slider" aria-label="Left and right" aria-valuenow="0"><div class="knob"></div></div>
+  <div class="hint" style="left:652px;top:256px;width:168px">Steer</div>
+</div></main>
+
+<main class="scr" id="draw" hidden>
+  <div class="head"><span class="title">Send her</span><button class="link" id="dclose">Close</button></div>
+  <div id="map"><canvas></canvas><div class="note" id="note"></div></div>
+  <div class="chips" id="chips"></div>
+  <div class="words" aria-live="polite"><div class="big" id="rbig"></div><div class="sub" id="rsub"></div></div>
+  <div class="bar">
+    <button class="round press" id="undo" aria-label="Undo"><svg class="i" viewBox="0 0 24 24"><path d="M8 5L4 9l4 4M4 9h10a5 5 0 010 10h-3"/></svg></button>
+    <button class="pill main press" id="run">Run route</button>
+    <button class="round press" id="save" aria-label="Save route"></button></div>
+</main>
+
+<script>
+"use strict";
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const THEMES={
+ "system":{bg:"#000000",surface:"#1C1C1E",ink:"#F5F5F7",muted:"#8E8E93",chip:"#D1D1D6",accent:"#64A8FF",primary:"#F5F5F7",onPrimary:"#000000",caution:"#FFD60A",obstacle:"#3A3A3C",stop:"#C4251C",onStop:"#FFFFFF"},
+ "fifi":{bg:"#0E1116",surface:"#1E252D",ink:"#EAF6F4",muted:"#8E979C",chip:"#C5CCD0",accent:"#2EC4B6",primary:"#2EC4B6",onPrimary:"#0E1116",caution:"#FFB547",obstacle:"#2B343E",stop:"#FF6B5B",onStop:"#0E1116"},
+ "appy":{bg:"#181816",surface:"#242626",ink:"#E8E6E6",muted:"#8E8E93",chip:"#C7C5C5",accent:"#E8E6E6",primary:"#E8E6E6",onPrimary:"#181816",caution:"#FFB547",obstacle:"#3A3A38",stop:"#FF6B5B",onStop:"#181816",ok:"#2EC4B6"}};
+THEMES["fifi-black"]={...THEMES.fifi,bg:"#000000",onPrimary:"#000000",onStop:"#000000"};
+THEMES["appy-mono"]={...THEMES.appy,ok:"#E8E6E6",caution:"#F0808A",stop:"#F0808A"};
+let T=THEMES.appy,theme="appy";
+function setTheme(n){if(n===theme||!THEMES[n])return;theme=n;T={ok:THEMES[n].accent,...THEMES[n]};
+  for(const k in T)document.documentElement.style.setProperty("--"+k,T[k]);
+  const g=n.startsWith("fifi");document.documentElement.style.setProperty("--display",g?"Grotesk":"Inter");document.documentElement.style.setProperty("--dw",g?700:600);redraw=true}
+
+// ---- her face, the same boxes as head/main/face.c ----
+const O=(x,y,w,h,lid,sl)=>({x,y,w,h,lid,sl}),A=(x,y,w,h,st)=>({x,y,w,h,st});
+const two=(e,d)=>[e,{...e,x:e.x+(d||144),sl:-(e.sl||0)}];
+const FACE=[two(O(114,150,108,164)),two(A(108,200,120,68,26)),two(O(114,150,108,164,60,.14)),[O(66,144,112,176),O(216,156,92,152)],[O(172,156,92,152),O(302,144,112,176)],
+ two(O(114,208,108,164,48,0)),two(O(114,96,108,164)),two(O(104,134,128,196)),two(O(114,112,108,164)),two(O(104,168,128,128)),two(O(114,176,108,152,74,-.29)),
+ [A(108,208,120,68,26),O(258,150,108,164)],[O(114,150,108,164),A(252,208,120,68,26)],two({...A(118,224,100,44,16),dn:1})];
+let shown=-1,look=0;
+function drawFace(f,lk){
+  if(!FACE[f])f=0;
+  if(f===shown&&lk===look)return;
+  const kinds=n=>FACE[n]&&FACE[n].map(e=>(e.st?"a":"o")+(e.lid?"l":"")).join();
+  const fresh=kinds(f)!==kinds(shown)||FACE[f].some(e=>e.st||e.lid);shown=f;look=lk;
+  $$("svg.face").forEach((s,n)=>{
+    if(fresh)s.innerHTML=FACE[f].map((e,i)=>{
+      if(e.st){const r=e.w/2-e.st/2,x=e.x+e.st/2,y=e.dn?e.y:e.y+e.h,q=e.h-e.st/2;
+        return `<path d="M${x} ${y}A${r} ${q} 0 0 ${e.dn?0:1} ${x+2*r} ${y}" fill="none" stroke="var(--ink)" stroke-width="${e.st}"/>`}
+      const c=e.lid?`<clipPath id="c${n}${i}"><path d="M${e.x-20} ${e.y+e.lid-(e.w/2+20)*e.sl}L${e.x+e.w+20} ${e.y+e.lid+(e.w/2+20)*e.sl}V600H${e.x-20}Z"/></clipPath>`:"";
+      return `${c}<g ${e.lid?`clip-path="url(#c${n}${i})"`:""}><g class="bl"><ellipse fill="${f===10?"#8E979C":"var(--ink)"}"/></g></g>`}).join("");
+    let k=0;FACE[f].forEach(e=>{if(e.st)return;const q=s.querySelectorAll("ellipse")[k++].style;q.cx=e.x+e.w/2+lk+"px";q.cy=e.y+e.h/2+"px";q.rx=e.w/2+"px";q.ry=e.h/2+"px"})})}
+
+// ---- talking to her ----
+let ws,S=null,heard=0,redraw=true,scr="home",sent=0;
+function connect(){
+  try{ws=new WebSocket(`ws://${location.host}/ws`)}catch(e){setTimeout(connect,1500);return}
+  const me=ws;
+  me.binaryType="arraybuffer";
+  me.onmessage=e=>{heard=performance.now();if(typeof e.data!=="string"){readMap(e.data);return}S=JSON.parse(e.data);update()};
+  me.onclose=()=>{if(ws===me)setTimeout(connect,700)};
+}
+const link=()=>S!==null&&performance.now()-heard<1500;
+const say=m=>{if(ws&&ws.readyState===1&&ws.bufferedAmount<200){ws.send(m);sent=performance.now();return true}return false};
+const BOOT=0,IDLE=1,GESTURE=2,ROUTE=3,DOCKED=4,STOPPED=5,LOW=6,UPDATE=7,DRIVE=8;
+const WHY=["","The desk ends under her left corner","The desk ends under her right corner","Something's in front of her","Her wheels are stuck","She's been lifted or isn't standing level","Her battery is low","One of her sensors isn't answering","You touched her","Stopped from the phone","","Something went wrong","She's stuck at an edge. Pull her back a little","Something's at her left corner","Something's at her right corner"];
+function words(){
+  if(!link())return["No connection","Is she switched on, and is your phone on the same WiFi?"];
+  if(!S.on)return["Body's not answering","Her display works, the rest of her doesn't. Switch her off and on."];
+  const w=WHY[S.why]||"";
+  if(S.nav===1&&S.st!==ROUTE)return[S.tr?"Finding another way":"Finding a way",S.tr?"What she just met is on her map now":""];
+  switch(S.st){
+    case BOOT:return["Waking up","Hands off for a moment"];
+    case GESTURE:return["Being fifi","Touch her to stop"];
+    case ROUTE:return S.f===0&&seenRoute>1500?["You touched her","Tap her screen again and she carries on"]:["On her way","Touch her screen to stop her"];
+    case DRIVE:return["Being driven",w];
+    case STOPPED:return["She stopped",w];
+    case LOW:return["Low battery","Switch her off, then plug her in"];
+    case UPDATE:return["Updating","Give her a minute"]}
+  if(S.why===10)return["She's there","Ready for the next one"];
+  return["Ready when you are",S.why===7||S.why===5?w:""]}
+const free=()=>link()&&S.on&&[IDLE,DOCKED,STOPPED,DRIVE].includes(S.st);
+let seenRoute=0,routeT=0,lastSt=-1;
+function text(el,s){if(el.textContent!==s)el.textContent=s}
+function battery(el){const p=link()&&S.on?S.pc:-1;el.style.visibility=p<0?"hidden":"";el.classList.toggle("low",p<15);el.querySelector("b").style.width=Math.max(8,p)+"%";text(el.lastElementChild,p+"%")}
+function update(){
+  const now=performance.now();
+  if(S){setTheme(S.th);
+    if(S.st!==lastSt){if(S.st===ROUTE)routeT=now;lastSt=S.st}
+    seenRoute=S.st===ROUTE?now-routeT:0;track()}
+  const live=link()&&S.on;
+  drawFace(live?S.f:13,scr==="drive"?-34*steer/100:0);
+  battery($("#batt"));battery($("#dbatt"));
+  const[a,b]=words();text($("#hbig"),a);text($("#hsub"),b);
+  const mv=live&&running();
+  $("#hstop").hidden=!mv;$("#toDraw").hidden=$("#toDrive").hidden=mv;$("#toDraw").disabled=$("#toDrive").disabled=!free();
+  if(scr==="drive")driveText();if(scr==="draw")drawText();
+}
+setInterval(()=>{if(!link())update()},400);
+setInterval(()=>{const n=performance.now();if(S&&S.ver!==mapVer&&scr!=="home"&&n-mapAsked>400){mapAsked=n;say("m")}else if(n-sent>=190)say("p")},50);
+
+// ---- screens ----
+function show(n){scr=n;for(const k of["home","drive","draw"])$("#"+k).hidden=k!==n;redraw=true;fit();update()}
+function open(n){history.pushState(n,"");show(n)}
+addEventListener("popstate",()=>{release();show("home")});
+$("#toDrive").onclick=()=>{trail.length=0;armed=false;setMode(1);open("drive");
+  const r=document.documentElement.requestFullscreen;if(r&&matchMedia("(pointer:coarse)").matches)r.call(document.documentElement).then(()=>screen.orientation.lock("landscape")).catch(()=>{})};
+$("#toDraw").onclick=()=>{open("draw");centre()};
+const back=()=>{if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});history.back()};
+$("#dx").onclick=back;$("#dclose").onclick=back;
+$("#hstop").onclick=()=>say("s");
+
+// ---- drive ----
+let thr=0,steer=0,mode=1,turned=false,sc=1,armed=false;const trail=[];
+function fit(){
+  const W=innerWidth,H=innerHeight;turned=H>W;sc=Math.min((turned?H:W)/844,(turned?W:H)/390);
+  $("#stage").style.transform=(turned?"rotate(90deg) ":"")+`scale(${sc}) translate(-50%,-50%)`;redraw=true}
+addEventListener("resize",fit);
+function setMode(m){mode=m;$$("#drive [data-m]").forEach(b=>b.classList.toggle("on",+b.dataset.m===m))}
+$$("#drive [data-m]").forEach(b=>b.onclick=()=>setMode(+b.dataset.m));
+function stick(el,travel,vert,set){
+  let id=null,x0,y0;const k=el.firstElementChild;
+  const put=v=>{k.style.transform=vert?`translateY(${-v*travel}px)`:`translateX(${v*travel}px)`;el.setAttribute("aria-valuenow",Math.round(v*100));set(v)};
+  const off=()=>{id=null;el.classList.remove("held");put(0);send()};
+  el.onpointerdown=e=>{if(id!==null)return;id=e.pointerId;x0=e.clientX;y0=e.clientY;try{el.setPointerCapture(id)}catch(_){}el.classList.add("held");armed=true;e.preventDefault()};
+  el.onpointermove=e=>{if(e.pointerId!==id)return;let dx=e.clientX-x0,dy=e.clientY-y0;if(turned)[dx,dy]=[dy,-dx];
+    put(Math.max(-1,Math.min(1,(vert?-dy:dx)/sc/travel)))};
+  el.onpointerup=el.onpointercancel=el.onlostpointercapture=e=>{if(e.pointerId===id)off()};
+  return{off,put}}
+const curve=v=>Math.round(100*Math.sign(v)*Math.abs(v)**1.4);
+const s1=stick($("#thr"),70,true,v=>thr=curve(v)),s2=stick($("#str"),46,false,v=>steer=curve(v));
+function send(){if(armed)say(`d,${thr},${steer},${mode}`)}
+function release(){s1.off();s2.off();keys.clear();armed=false}
+setInterval(()=>{if(scr==="drive"&&armed&&!document.hidden)send()},50);
+document.addEventListener("visibilitychange",()=>{if(document.hidden&&scr==="drive")release()});
+addEventListener("blur",()=>{if(scr==="drive")release()});
+const keys=new Set,KEY={ArrowUp:"u",w:"u",ArrowDown:"d",s:"d",ArrowLeft:"l",a:"l",ArrowRight:"r",d:"r"};      // on a computer
+function keyed(e,on){const k=KEY[e.key];if(scr!=="drive"||!k||e.repeat)return;e.preventDefault();on?keys.add(k):keys.delete(k);armed=true;
+  s1.put(keys.has("u")-keys.has("d"));s2.put(.8*(keys.has("r")-keys.has("l")));send()}
+addEventListener("keydown",e=>keyed(e,true));addEventListener("keyup",e=>keyed(e,false));
+function driveText(){
+  const live=link()&&S.on;let w="";
+  if(!live)w=words()[0];
+  else if(S.busy)w="Another phone is driving her";
+  else if(!S.tof)w=WHY[7];
+  else if(S.st===LOW)w="Low battery";
+  else if(S.st===ROUTE||S.st===GESTURE)w="She's busy. Touch her to stop";
+  else if(S.why===1||S.why===2)w=`Edge under her ${S.why===1?"left":"right"} corner. Back up`;
+  else if(S.why===8)w="You touched her. Let go of the sticks";
+  else if(S.why===3)w="Something's right in front. Back up or turn";
+  else if(S.why===13||S.why===14)w=WHY[S.why]+". Back up";
+  else if(S.why&&S.why<8)w=WHY[S.why];
+  else if(thr<0)w="She can't see behind her";
+  else if(S.fr<35)w=`Something ${S.fr} cm in front`;
+  else if(S.lost)w="She's not on her map. See Send her";
+  text($("#warn"),w);text($("#spd span"),live?String(Math.abs(S.v)):"0")}
+function track(){
+  const p=[S.x,S.y],l=trail[trail.length-1];
+  if(!l||Math.hypot(p[0]-l[0],p[1]-l[1])>4){trail.push(p);if(trail.length>1500)trail.shift()}
+  redraw=true}
+function ctxOf(c){const r=devicePixelRatio*(c.closest("#stage")?sc:1),w=c.clientWidth,h=c.clientHeight;
+  if(c.width!==Math.round(w*r)||c.height!==Math.round(h*r)){c.width=Math.round(w*r);c.height=Math.round(h*r)}
+  const g=c.getContext("2d");g.setTransform(r,0,0,r,0,0);g.clearRect(0,0,w,h);g.lineCap=g.lineJoin="round";return[g,w,h]}
+function robot(g,x,y,deg,k){             // from above, 118 mm; deg = her heading, + = left, 0 = up
+  g.save();g.translate(x,y);g.rotate(-deg*Math.PI/180);g.scale(k,k);
+  const b=(s,r,c)=>{g.fillStyle=c;g.beginPath();g.roundRect(-s/2,-s/2,s,s,r);g.fill()};
+  b(118,26,"#DAD8D0");b(98,18,"#4A4A46");g.fillStyle=T.bg;g.beginPath();g.roundRect(-39,-45,78,42,9);g.fill();
+  g.fillStyle=T.ink;for(const i of[-14,14]){g.beginPath();g.ellipse(i,-24,7,11,0,0,7);g.fill()}g.restore()}
+function grid(g,w,h,ox,oy,k,step){g.strokeStyle=T.obstacle;g.lineWidth=1;g.beginPath();
+  for(let x=ox%(step*k);x<w;x+=step*k){g.moveTo(x,0);g.lineTo(x,h)}for(let y=oy%(step*k);y<h;y+=step*k){g.moveTo(0,y);g.lineTo(w,y)}g.stroke()}
+// ---- her map (head/main/map.c): frame = A at 0,0, x the way she looked there, y left, mm ----
+let map=null,mapVer=-1,mapAsked=0,plan=[];
+function readMap(b){
+  const d=new DataView(b);if(d.getUint8(0)!==77)return;
+  const x0=d.getInt16(2,true),y0=d.getInt16(4,true),w=d.getInt16(6,true),h=d.getInt16(8,true),u=new Uint8Array(b,10);let n=10+((w*h+3)>>2);
+  plan=[];const c=d.getUint8(n++);for(let i=0;i<c;i++,n+=4)plan.push([d.getInt16(n,true),d.getInt16(n+2,true)]);
+  mapVer=S?S.ver:-1;map=null;redraw=true;
+  if(!w)return;
+  const cv=document.createElement("canvas");cv.width=w;cv.height=h;const g=cv.getContext("2d");
+  map={cv,x0,y0,th:theme,u,w,h};paintMap()}
+function paintMap(){const g=map.cv.getContext("2d");g.clearRect(0,0,map.w,map.h);map.th=theme;
+  const C=[null,T.ink+"17",T.chip,T.caution];
+  for(let k=0;k<map.w*map.h;k++){const v=map.u[k>>2]>>(k%4*2)&3;if(v){g.fillStyle=C[v];g.fillRect(k%map.w,k/map.w|0,1,1)}}}
+// view v = [x, y, heading] drawn at (hx, hy), heading up, k px per mm
+const seen=(v,k,hx,hy)=>{const c=Math.cos(v[2]*Math.PI/180),s=Math.sin(v[2]*Math.PI/180);
+  return{to:p=>{const dx=p[0]-v[0],dy=p[1]-v[1];return[hx-k*(dy*c-dx*s),hy-k*(dx*c+dy*s)]},
+    from:(x,y)=>{const f=(hy-y)/k,l=(hx-x)/k;return[v[0]+f*c-l*s,v[1]+f*s+l*c]},
+    paint:g=>{if(!map)return;if(map.th!==theme)paintMap();const q=20*k,ox=map.x0*20-v[0],oy=map.y0*20-v[1];
+      g.save();g.imageSmoothingEnabled=false;g.transform(q*s,-q*c,-q*c,-q*s,hx-k*(oy*c-ox*s),hy-k*(ox*c+oy*s));g.drawImage(map.cv,0,0);g.restore()}}};
+function mark(g,[x,y],t,fill,ink,ang){                       // A with an arrow, B without
+  if(ang!==undefined){g.save();g.translate(x,y);g.rotate(ang);g.fillStyle=fill;g.beginPath();g.moveTo(-7,-13);g.lineTo(0,-24);g.lineTo(7,-13);g.fill();g.restore()}
+  g.fillStyle=fill;g.beginPath();g.arc(x,y,14,0,7);g.fill();g.fillStyle=ink;g.font="600 15px Inter";g.textAlign="center";g.textBaseline="middle";g.fillText(t,x,y+.5)}
+const line=(g,V,p,c,t)=>{if(p.length<2)return;g.strokeStyle=c;g.lineWidth=t;g.beginPath();p.forEach((q,i)=>i?g.lineTo(...V.to(q)):g.moveTo(...V.to(q)));g.stroke()};
+let cam=null;
+function drawTrail(){
+  const[g,w,h]=ctxOf($("#card canvas"));if(!S)return;
+  const k=.22;if(!cam||Math.hypot(S.x-cam[0],S.y-cam[1])>1000)cam=[S.x,S.y];          // up = the way A looks
+  cam[0]+=(S.x-cam[0])*.2;cam[1]+=(S.y-cam[1])*.2;
+  const V=seen([cam[0],cam[1],0],k,w/2,h/2+16),[ax,ay]=V.to([0,0]),me=V.to([S.x,S.y]);
+  grid(g,w,h,((ax%22)+22)%22,((ay%22)+22)%22,k,100);V.paint(g);
+  line(g,V,[...trail,[S.x,S.y]],T.ok,7);
+  robot(g,me[0],me[1],S.h/10,k*1.3)}
+
+// ---- send her: to a spot (she finds the way) or along a drawn line. Everything here in the map's frame ----
+let tool="spot",strokes=[],width=1000,rmode=1,sel=null,asked=0,ran=null,drawing=null,B=null,start=null,view=[0,0,0],wipe=0,done=false;
+let saved=[];try{saved=JSON.parse(localStorage.fifiRoutes||"[]")}catch(e){}
+const keep=()=>{try{localStorage.fifiRoutes=JSON.stringify(saved)}catch(e){}};
+const box=()=>$("#map").getBoundingClientRect(),home=()=>[$("#map").clientWidth/2,$("#map").clientHeight*.72],mapK=()=>$("#map").clientWidth/width;
+const V=()=>seen(view,mapK(),...home());
+const pose=()=>S?[S.x,S.y,S.h/10]:[0,0,0];
+function centre(){view=pose();redraw=true}
+const rel=(p,o)=>{const a=o[2]*Math.PI/180,x=p[0]-o[0],y=p[1]-o[1];return[x*Math.cos(a)+y*Math.sin(a),y*Math.cos(a)-x*Math.sin(a)]};
+const abs=(p,o)=>{const a=o[2]*Math.PI/180;return[o[0]+p[0]*Math.cos(a)-p[1]*Math.sin(a),o[1]+p[0]*Math.sin(a)+p[1]*Math.cos(a)]};
+const raw=()=>[(start||pose()).slice(0,2),...strokes.flat()];
+function thin(p,tol){if(p.length<3)return p;let m=0,i=0;const[a,b]=[p[0],p[p.length-1]],L=Math.hypot(b[0]-a[0],b[1]-a[1]);
+  for(let j=1;j<p.length-1;j++){const q=p[j];let d;if(L<1)d=Math.hypot(q[0]-a[0],q[1]-a[1]);
+    else{const u=Math.max(0,Math.min(1,((q[0]-a[0])*(b[0]-a[0])+(q[1]-a[1])*(b[1]-a[1]))/L/L));d=Math.hypot(q[0]-a[0]-u*(b[0]-a[0]),q[1]-a[1]-u*(b[1]-a[1]))}
+    if(d>m){m=d;i=j}}
+  return m<=tol?[a,b]:[...thin(p.slice(0,i+1),tol).slice(0,-1),...thin(p.slice(i),tol)]}
+function points(){const o=pose(),r=raw().map(p=>rel(p,o));let tol=3,p=thin(r,tol);while(p.length>52){tol*=1.3;if(tol>25)return null;p=thin(r,tol)}return p.map(q=>q.map(Math.round))}
+const len=p=>p.slice(1).reduce((s,q,i)=>s+Math.hypot(q[0]-p[i][0],q[1]-p[i][1]),0);
+const running=()=>!!(link()&&S.on&&(S.st===ROUTE||S.nav===1));
+const lost=()=>link()&&S.on&&!!S.lost;
+const at=e=>{const b=box();return V().from(e.clientX-b.left,e.clientY-b.top)};
+function fresh(){ran=null;asked=0;start=null;done=false}
+$("#map").onpointerdown=e=>{if(drawing!==null||running()||lost())return;if(sel!==null){sel=null;strokes=[];chips()}
+  if(ran)strokes=[];fresh();drawing=e.pointerId;$("#map").setPointerCapture(e.pointerId);
+  if(tool==="spot")B=at(e);else strokes.push([at(e)]);redraw=true;drawText()};
+$("#map").onpointermove=e=>{if(e.pointerId!==drawing)return;if(tool==="spot"){B=at(e);redraw=true;return}
+  const s=strokes[strokes.length-1],p=at(e),l=s[s.length-1];if(Math.hypot(p[0]-l[0],p[1]-l[1])*mapK()>3)s.push(p);redraw=true};
+$("#map").onpointerup=$("#map").onpointercancel=e=>{if(e.pointerId!==drawing)return;drawing=null;if(tool==="line"&&len(raw())<30)strokes.pop();redraw=true;drawText()};
+$("#undo").onclick=()=>{if(tool==="spot")B=null;else{strokes.pop();sel=null}fresh();chips();redraw=true;drawText()};
+$("#run").onclick=()=>{
+  if(running()){say("s");return}
+  if(lost()){say("a,1");setTimeout(centre,500);return}
+  start=pose();ran=[start.slice(0,2)];done=false;
+  if(say(tool==="spot"?`g,${rmode},${Math.round(B[0])},${Math.round(B[1])}`:`r,${rmode},`+points().flat().join()))asked=performance.now();drawText()};
+const ICON={save:'<path d="M7 4h10a1 1 0 011 1v15l-6-4.5L6 20V5a1 1 0 011-1z"/>',del:'<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>'};
+$("#save").onclick=()=>{if(sel!==null){saved.splice(sel,1);sel=null;strokes=[]}
+  else{let n=1;while(saved.some(r=>r.n==="Route "+n))n++;const o=start||pose();saved.push({n:"Route "+n,s:strokes.map(s=>s.map(p=>rel(p,o).map(Math.round))),w:width});sel=saved.length-1}
+  keep();chips();redraw=true;drawText()};
+function chips(){const c=$("#chips");c.innerHTML="";
+  const add=(t,on,f,any)=>{const b=document.createElement("button");b.className="chip press"+(on?" on":"");b.textContent=t;b.onclick=()=>{if(!running()||any){f();chips();redraw=true;drawText()}};c.append(b)};
+  const clear=()=>{if(performance.now()-wipe<3000){wipe=0;say("a,0");B=null;strokes=[];sel=null;fresh();trail.length=0;setTimeout(centre,500)}else{wipe=performance.now();setTimeout(chips,3100)}};
+  const wiping=performance.now()-wipe<3000&&wipe>0;
+  if(lost()){add("She hasn't moved",false,()=>{say("a,2");setTimeout(centre,500)});add(wiping?"Sure? The old map goes":"New map from here",wiping,clear);return}
+  const pick=t=>()=>{if(tool!==t){tool=t;fresh();sel=null;strokes=[];B=null}};
+  add("To a spot",tool==="spot",pick("spot"));add("Draw a line",tool==="line",pick("line"));
+  add(rmode===1?"Crawl":"Normal",false,()=>rmode=3-rmode);
+  add(`${width/1000} m wide`,false,()=>width=width===1000?2000:width===2000?4000:1000,true);
+  add("Centre",false,centre,true);
+  if(tool==="line")saved.forEach((r,i)=>add(r.n,sel===i,()=>{fresh();centre();if(sel===i){sel=null;strokes=[]}else{sel=i;const o=pose();strokes=r.s.map(s=>s.map(p=>abs(p,o)));width=r.w}}));
+  add(wiping?"Sure? Tap again":"New map",wiping,clear)}
+const metres=L=>L<995?Math.round(L/10)+" cm":(L/1000).toFixed(1)+" m";
+let wasLost=false;
+function drawText(){
+  const go=running(),wait=asked&&performance.now()-asked<4000&&!go&&!done,spot=tool==="spot",have=spot?!!B:strokes.length>0,wild=!spot&&have&&!go&&!ran&&!points();
+  if(lost()!==wasLost){wasLost=lost();chips()}
+  let a,b;
+  if(go){asked=0;done=true;[a,b]=words()}
+  else if(lost()){a="Where is she?";b="Put her on A, facing the way its arrow points"}
+  else if(wait){a=spot?"Finding a way":"Off she goes";b="Hands off"}
+  else if(asked&&!done){a="She didn't start";b=S&&(S.no||S.busy)?"She's busy, or another phone is driving her":(WHY[S&&S.why]||"Try again")}
+  else if(done&&ran){[a,b]=words();
+    if(spot&&S.nav===3){a="As close as she can get";b="Something's on that spot, or right next to it"}
+    if(spot&&S.nav===4){a="No way there";b="It's blocked all round on her map"}
+    if(spot&&S.nav===5){a="She gave up";b="Too many dead ends. Drive her closer, or pick another spot"}}
+  else if(!have){a="Where to?";b=spot?"Tap a spot. She finds the way and remembers what she meets":"Draw with your finger, starting from her"}
+  else if(wild){a="Too many bends";b="Undo, and draw it a bit simpler"}
+  else if(spot){a=metres(Math.hypot(B[0]-pose()[0],B[1]-pose()[1]))+" away";b=rmode===2?"Normal speed only where she's been before":"She goes round everything on her map"}
+  else{const L=len(raw());a=`${metres(L)}, about ${Math.round(L/(rmode===1?85:150)+3)} s`;b="She follows your line. Hands off once you start"}
+  if(!link()||!S.on)[a,b]=words();
+  text($("#rbig"),a);text($("#rsub"),b);$("#note").hidden=!!map||have;text($("#note"),"Her map is empty. It fills up as she drives");
+  const r=$("#run");text(r,go?"Stop":lost()?"She's on A":spot?"Go there":"Run route");r.classList.toggle("stop",go);
+  r.disabled=!go&&(!free()||S.st===DRIVE||(!lost()&&(!have||wait||wild)));
+  $("#undo").disabled=go||!have||lost();$("#save").hidden=spot||lost();$("#save").disabled=go||!have;
+  const ic=sel!==null?"del":"save";if($("#save").dataset.i!==ic){$("#save").dataset.i=ic;$("#save").innerHTML=`<svg class="i" viewBox="0 0 24 24">${ICON[ic]}</svg>`;$("#save").setAttribute("aria-label",ic==="del"?"Delete route":"Save route")}}
+function drawMap(){
+  if(!B&&!strokes.length&&!ran&&drawing===null)view=pose();          // follows her until something's placed
+  const[g,w,h]=ctxOf($("#map canvas")),k=mapK(),[hx,hy]=home(),v=V(),me=pose();
+  grid(g,w,h,hx,hy,k,width>2000?500:100);v.paint(g);
+  mark(g,v.to([0,0]),"A",T.muted,T.surface,view[2]*Math.PI/180);
+  if(ran&&running()){const l=ran[ran.length-1];if(Math.hypot(me[0]-l[0],me[1]-l[1])>4)ran.push(me.slice(0,2))}
+  if(tool==="line"&&strokes.length){const p=raw(),e=v.to(p[p.length-1]),c=ran?T.muted:T.ok;line(g,v,p,c,ran?5:9);
+    g.fillStyle=c;g.beginPath();g.arc(...e,10,0,7);g.fill();g.fillStyle=T.surface;g.beginPath();g.arc(...e,4.5,0,7);g.fill()}
+  if(tool==="spot"&&B){if(!ran){g.setLineDash([2,12]);line(g,v,[me,B],T.ok,5);g.setLineDash([])}else if(running())line(g,v,plan,T.muted,5)}
+  if(ran)line(g,v,ran,T.ok,9);
+  if(tool==="spot"&&B)mark(g,v.to(B),"B",T.ok,T.surface);
+  robot(g,...v.to(me),me[2]-view[2],Math.max(k,.17))}
+chips();
+(function frame(){if(redraw){redraw=false;if(scr==="drive")drawTrail();if(scr==="draw")drawMap()}requestAnimationFrame(frame)})();
+document.addEventListener("contextmenu",e=>e.preventDefault());document.addEventListener("gesturestart",e=>e.preventDefault());
+history.replaceState("home","");fit();drawFace(13,0);connect();update();
+</script></body></html>

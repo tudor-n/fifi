@@ -1,8 +1,8 @@
 # fifi test 14 (14 Dec): speaker amp check - a short, QUIET 440 Hz beep. No motors. USB in is fine.
 #   mpremote run firmware/test_14_speaker.py
-# MAX98357A on I2S: BCLK GP17 (pin 22), LRC GP18 (pin 24), DIN GP19 (pin 25), GND pin 23,
+# MAX98357A on I2S: BCLK GP6 (pin 9), LRC GP7 (pin 10), DIN GP8 (pin 11), GND pin 13,
 # VIN spliced into wire 1 (buck 5 V). Wiring: cad/renders/amp_wiring.png.
-# RP2040 I2S runs on PIO: ws must be sck + 1 (GP18 = GP17 + 1).
+# RP2040 I2S runs on PIO: ws must be sck + 1 (GP7 = GP6 + 1).
 # Silent: BCLK / LRC swapped (wires 27 / 28), the speaker plug, or no 5 V on VIN (switch on?).
 import math
 import struct
@@ -19,7 +19,7 @@ buf = bytearray(2 * n)
 for i in range(n):
     struct.pack_into("<h", buf, 2 * i, int(32767 * VOLUME * math.sin(2 * math.pi * FREQ * i / RATE)))
 
-audio = I2S(0, sck=Pin(17), ws=Pin(18), sd=Pin(19), mode=I2S.TX, bits=16, format=I2S.MONO,
+audio = I2S(0, sck=Pin(6), ws=Pin(7), sd=Pin(8), mode=I2S.TX, bits=16, format=I2S.MONO,
             rate=RATE, ibuf=4000)
 try:
     for _ in range(int(SECONDS * RATE / n) + 1):

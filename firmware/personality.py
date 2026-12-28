@@ -1,13 +1,14 @@
-# fifi PERSONALITY TEST (17 Dec): she sits in her corner guide and listens for taps on her body (IMU).
-#   1 tap  -> a gesture + a voice clip that fits it (random, never the same twice in a row)
-#   2 taps -> says "fifi", 1.5 s hands-off, then the FULL keyboard route + dock (test_10_dock), then listens again
-#   3+ taps / picked up / not flat / distance sensors not working -> "hmm" chirp, nothing moves
-#   something in front: only gestures that fit; nothing fits -> "uh-oh", stays put (17 Dec owner: no lock-up)
-#   a guard stops a gesture part-way -> "uh-oh", squares up + reverses what she drove (back into the guide).
-#   Only if THAT fails: every tap = "hmm" until she's put back + switched off/on
-# Gestures run with all 3 ToF guards (17 Dec, owner): corner over a drop or something < 6 cm in front
-# (forward moves) -> brake, "uh-oh", stays put.
-# Battery:  main_personality.py as :main.py (needs fifi.py, sounds.py, voice/, test_10_dock.py, vl53l0x.py).
+# fifi's main program (17 Dec, phone + screen buttons 28 Dec). She sits still and listens:
+#   1 tap on her body or her screen -> an emote: a small move + the voice clip that fits it (never the same twice in a row)
+#   "Keyboard route" on her double-tap screen -> says "fifi", hands off 1.5 s, the FULL keyboard route + dock (test_10_dock)
+#   sticks on the phone -> remote.py rc();  a drawn route -> remote.py path()
+#   2+ taps on her body / not flat / distance sensors not working -> "fi?", nothing moves
+#   something in front: only emotes that fit; nothing fits -> "fi?!", stays put (17 Dec owner: no lock-up)
+#   a guard stops an emote part-way -> "fi?!", squares up + reverses what she drove (back into the guide).
+# Any touch while she moves: soft stop, looks at you, "fi?"; touch again = carries on. RC: let go of the sticks first.
+# Emotes run with all 3 ToF guards (17 Dec, owner): corner over a drop or something < 6 cm in front -> brake.
+# Sounds and faces = the owner's design (sheets Main + Rules): her only voice is "fifi", driving itself is silent. See SOUND.
+# Battery:  main_personality.py as :main.py (needs fifi.py, remote.py, head_link.py, sounds.py, voice/, test_10_dock.py, vl53l0x.py).
 # Bench (USB, wheels never move - taps, sounds and which gesture it WOULD do are printed, tap peaks too):
 #   mpremote exec "import personality; personality.run(motors=False)"
 #
@@ -19,9 +20,11 @@ import math
 import random
 import sys
 import gc
-from machine import Pin
+from machine import Pin, Timer
 import fifi
 import sounds
+import remote
+import head_link as hl
 
 # ---- tap detection (MPU-6500 accelerometer) ----
 TAP_G = 0.33          # g: jump away from resting gravity that starts a tap (17 Dec bench: typing next to her <= 0.24,
@@ -40,9 +43,12 @@ OUT = 55              # mm out of the guide before any turn
 EDGE_RISE = {"left": 25, "right": 25}   # gestures: corner guard trips 25 mm over the desk reading (the route sets
                                         # its own, looser 40/70: it drives along the edge on purpose; gestures never)
 VOL = 1.0
+KNOCK_MS = 900        # a finger on her screen also knocks on her body: that's not a tap on the body
+# event -> voice clip (the design's face sheet)
+SOUND = {"boot": "fifi", "leave": "fifi", "arrived": "fifi_fi", "blocked": "fi_stut", "ask": "fi_q", "low": "fii_sleepy"}
 
+HEAD_K = fifi.HEAD_K
 led = Pin(25, Pin.OUT, value=0)
-_tap_log = []
 
 
 def _accel(i2c):
@@ -54,8 +60,9 @@ def _dist(a, b):
     return math.sqrt((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2)
 
 
-def listen(imu, bench):
-    """Blocks until a tap gesture: returns the number of taps (1, 2, 3...), or 0 = handled / picked up."""
+def listen(f, bench, rem):
+    """Blocks until something happens: ("taps", n) (n = 0: handled / picked up) or what the head asks, see Remote.poll()."""
+    imu = f.imu
     i2c = imu.i2c
     i2c.writeto_mem(fifi.IMU_ADDR, 0x1D, bytes([ACC_DLPF_TAP]))
     time.sleep_ms(20)
@@ -73,6 +80,11 @@ def listen(imu, bench):
     beat = time.ticks_ms()
     while True:
         now = time.ticks_ms()
+        if rem is not None:
+            ev = rem.poll(f)
+            if ev:
+                led.value(0)
+                return ev
         try:
             a = _accel(i2c)
         except OSError:
@@ -90,8 +102,8 @@ def listen(imu, bench):
                 led.value(0)
                 if bench:
                     print("  being handled (%.2f g for > %d ms) - ignoring" % (d, HANDLED_MS))
-                _calm(i2c, base)
-                return 0
+                _calm(i2c, base, rem, f)
+                return ("taps", 0)
         else:
             loud_since = None
         if taps:
@@ -109,8 +121,10 @@ def listen(imu, bench):
             led.value(0)
             if bench and bounce:
                 print("  (ignored a %.2f g hit as a bounce)" % bounce)
-            _tap_log.append("%d taps, peak %.2f g" % (len(taps), peak))
-            return len(taps)
+            if rem is not None and time.ticks_diff(now, rem.touched) < KNOCK_MS:
+                taps, peak, bounce = [], 0.0, 0.0      # a finger on the screen: the screen says itself what it was
+                continue
+            return ("taps", len(taps))
         if bench and d > 0.08 and not taps:
             print("  (bump %.2f g, under the %.2f tap level)" % (d, TAP_G))
             time.sleep_ms(60)
@@ -123,9 +137,11 @@ def listen(imu, bench):
         time.sleep_ms(2)
 
 
-def _calm(i2c, base):
-    t = time.ticks_ms()
-    while time.ticks_diff(time.ticks_ms(), t) < QUIET_MS:
+def _calm(i2c, base, rem, f):
+    t = t0 = time.ticks_ms()
+    while time.ticks_diff(time.ticks_ms(), t) < QUIET_MS and time.ticks_diff(time.ticks_ms(), t0) < 10000:
+        if rem is not None:
+            rem.beat(f)
         try:
             if _dist(_accel(i2c), base) > TAP_G / 3:
                 t = time.ticks_ms()
@@ -187,9 +203,10 @@ def g_perk(f):           # "fii" + perks up: a quick hop forward, settles back s
     f.drive(-30, 70, 200)
 
 
-# (name, clip, moves, how far forward it goes in mm)
-GESTURES = [("hello", "fifi", g_hello, 20), ("curious", "fifi_q", g_curious, OUT), ("yay", "fifi_yay", g_yay, OUT),
-            ("giggle", "fififi", g_giggle, 10), ("sleepy", "fii_sleepy", g_sleepy, 25), ("perk", "fii", g_perk, 30)]
+# (name, clip, moves, how far forward it goes in mm, face). Looking to HER right = the left side of her screen.
+GESTURES = [("hello", "fifi", g_hello, 20, remote.HAPPY), ("curious", "fifi_q", g_curious, OUT, remote.IDLE),
+            ("yay", "fifi_yay", g_yay, OUT, remote.HAPPY), ("giggle", "fififi", g_giggle, 10, remote.HAPPY),
+            ("sleepy", "fii_sleepy", g_sleepy, 25, remote.ASLEEP), ("perk", "fii", g_perk, 30, remote.ARRIVED)]
 ROOM_MARGIN = 20      # mm on top of a gesture's reach + the front guard's 60 mm (braking, the guard needs 4 readings)
 
 
@@ -244,6 +261,8 @@ def _tof_restart(f):
     """(Re)start the ToF guards and take the desk readings here. After a route run its own f.off() stopped
     the sensors, so ours would just go blind - always restart after one. False = don't move."""
     try:
+        if f.tof is not None:
+            f.tof.off()
         f.tof = fifi.Tofs()
         f.tof.calibrate()
         f.log("ToF guards on: desk under the corners L %d R %d mm, front %d mm"
@@ -257,7 +276,8 @@ def _tof_restart(f):
 
 def _ready_to_move(f):
     """Fresh heading for this gesture (the IMU wasn't integrated while listening)."""
-    fifi.EDGE_RISE = EDGE_RISE            # the route's import overwrites it
+    fifi.EDGE_RISE = EDGE_RISE            # the route's import overwrites these two
+    fifi.HEAD_K = HEAD_K
     for n in f.tof.hits:
         f.tof.hits[n] = 0
         f.tof.armed[n] = True
@@ -268,24 +288,28 @@ def _ready_to_move(f):
     f.imu.af = list(f.imu.a0)
 
 
+_log = print                              # run() makes it her log file
+
+
 def _say(name):
+    t = time.ticks_ms()
     try:
         sounds.say(name, VOL)
+        _log("said %s, %d ms" % (name, time.ticks_diff(time.ticks_ms(), t)))
     except Exception as e:
-        print("sound error %s: %r" % (name, e))
+        _log("SOUND ERROR %s: %r" % (name, e))
 
 
-def _chirp(name):
-    try:
-        sounds.play(name, VOL)
-    except Exception as e:
-        print("sound error %s: %r" % (name, e))
-
-
-def _route(f):
-    _say("fifi")
+def _route(f, rem):
+    """The keyboard route + dock. True = it got to the end."""
+    rem.set(hl.ROUTE, remote.DRIVING, remote.W_NONE)
+    _say(SOUND["leave"])
     led.value(1)
-    time.sleep_ms(1500)                   # hands off
+    t0 = time.ticks_ms()                  # hands off
+    while time.ticks_diff(time.ticks_ms(), t0) < 1500:
+        rem.beat(f)
+        rem.link.command()
+        time.sleep_ms(20)
     led.value(0)
     try:
         keep_history()
@@ -293,29 +317,54 @@ def _route(f):
         pass
     sys.modules.pop("test_10_dock", None)
     gc.collect()
+    rem.begin()
+    fifi.hook = rem
+    # loading the route and saving its trace take seconds without a tick(): keep the head from thinking she's gone
+    alive = Timer(period=700, mode=Timer.PERIODIC, callback=lambda t: rem.beat())
     try:
         import test_10_dock               # runs the route (own log + trace, safety stops, motors off at the end)
     except Exception as e:
         f.log("route didn't run: %r" % e)
         f.flush_log()
+    finally:
+        fifi.hook = None
+        alive.deinit()
     sys.modules.pop("test_10_dock", None)
     gc.collect()
-    ok = False
+    f.stop()
+    f.encL, f.encR = fifi.Enc(12, 13), fifi.Enc(14, 15)    # the route's own Fifi took the wheel sensors over (28 Dec)
+    ok, end = False, remote.W_OTHER
     try:
         with open("fifi_log.txt") as fl:
             for line in fl:
                 if line.startswith("DONE"):
                     ok = True
-                if "SAFETY STOP" in line or line.startswith("ERROR"):
+                if line.startswith("SAFETY STOP: "):
+                    ok, end = False, remote.why(line[13:])
+                    break
+                if line.startswith("ERROR"):
                     ok = False
                     break
     except OSError:
         pass
-    time.sleep_ms(300)
-    if ok:
-        _say("fifi_yay")
+    _ended(rem, None if ok else end)
+    return ok
+
+
+def _ended(rem, end):
+    """A trip is over: the design's face + sound. end = None: she's there, else why she stopped (remote.W_*)."""
+    if end is None:
+        rem.set(hl.DOCKED, remote.ARRIVED, remote.W_DONE)
+        _say(SOUND["arrived"])
+    elif end in (remote.W_PHONE, remote.W_TOUCH):
+        rem.set(hl.IDLE, remote.IDLE, end)                 # you stopped her: nothing to be startled about
+        _say(SOUND["ask"])
+    elif end == remote.W_BATTERY:
+        rem.set(hl.LOWBATT, remote.LOW, end)
+        _say(SOUND["low"])
     else:
-        _chirp("uhoh")
+        rem.set(hl.STOPPED, remote.STARTLED, end)
+        _say(SOUND["blocked"])
 
 
 def keep_history(keep=5):
@@ -344,10 +393,53 @@ def keep_history(keep=5):
                 pass
 
 
+def _emote(f, rem, last, bench):
+    """One tap: a random emote that fits in front of her. Returns (its name or last, still where she started)."""
+    room = front_room(f)
+    fits = [g for g in GESTURES if g[3] + fifi.FRONT_STOP + ROOM_MARGIN < room]
+    choices = [g for g in fits if g[0] != last] or fits
+    if not choices:
+        # 17 Dec (owner): something in front -> only gestures that fit; none fit -> stays put (no lock)
+        f.log("tap: front %d mm - no room, stays put" % room)
+        rem.set(hl.STOPPED, remote.STARTLED, remote.W_FRONT)
+        _say(SOUND["blocked"])
+        return last, True
+    name, clip, move, _, face = choices[random.getrandbits(8) % len(choices)]
+    f.log("tap -> %s (front %d mm)" % (name, room))
+    rem.set(hl.GESTURE, face, remote.W_NONE)
+    _say(clip)
+    if bench:
+        return name, True
+    _ready_to_move(f)
+    L0, R0 = f.encL.pos, f.encR.pos
+    rem.begin()
+    fifi.hook = rem
+    try:
+        move(f)
+        return name, True
+    except Exception as e:
+        f._halt()
+        f.log("STOPPED in %s: %r" % (name, e))
+        end = remote.why(e)
+        _ended(rem, end)
+        if end == remote.W_LIFTED:
+            rem.lost()
+        if end in (remote.W_PHONE, remote.W_TOUCH, remote.W_LIFTED):
+            return name, False                # your hands are on it: she stays where she is
+        rem.begin()
+        return name, go_back(f, L0, R0)
+    finally:
+        fifi.hook = None
+        f.stop()
+
+
 def run(motors=True):
+    global _log
     bench = not motors
     f = fifi.Fifi(bench=bench)
     f.LOG = "pers_log.txt"                # don't touch the route's fifi_log.txt
+    _log = f.log
+    rem = remote.Remote(_say)
     led.value(1)
     time.sleep_ms(1500)                   # hands off for the gyro calibration
     while True:
@@ -357,76 +449,123 @@ def run(motors=True):
         except fifi.SafetyStop as e:      # moved during calibration / battery low
             print(e)
             if "battery" in str(e):
-                _say("fii_sleepy")
+                rem.set(hl.LOWBATT, remote.LOW, remote.W_BATTERY)
+                _say(SOUND["low"])
                 f.off()
-                return
+                while True:               # stays awake so her screen and the phone show it
+                    rem.volts(f)
+                    rem.beat()
+                    time.sleep_ms(100)
             time.sleep_ms(1000)
     f.led.value(0)
+    f.tof = None
     tof_ok = _tof_restart(f)
     f.flush_log()
-    _say("fifi" if tof_ok else "fii")
+    rem.set(hl.IDLE, remote.AUTO, remote.W_NONE if tof_ok else remote.W_SENSOR)
+    _say(SOUND["boot" if tof_ok else "ask"])
     last = None
-    moved_off = False                     # a stopped gesture couldn't reverse home: she's not in her guide any more
+    home = True                           # False: she couldn't get back to where an emote started
     while True:
-        n = listen(f.imu, bench)
-        if n == 0:
+        ev = listen(f, bench, rem)
+        what, n = ev[0], (ev[1] if len(ev) > 1 else 0)
+        if what == "low":
+            rem.set(hl.LOWBATT, remote.LOW, remote.W_BATTERY)
+            _say(SOUND["low"])
             continue
-        print("%d tap(s)" % n)
-        if moved_off:
-            print("  stopped out of her guide earlier - put her back + switch off/on; just a 'hmm'")
-            _chirp("hmm")
-            continue
-        if n >= 3 or not _flat(f.imu):
-            print("  3+ taps or not sitting flat - just a 'hmm'")
-            _chirp("hmm")
+        if what == "taps" and n == 0:
+            home = True                   # picked up: wherever she is now is a new start
+            rem.lost()
             continue
         if f.vbat() < fifi.MIN_VBAT_REST:
-            print("  battery low - sleepy, no moving")
-            _say("fii_sleepy")
+            rem.set(hl.LOWBATT, remote.LOW, remote.W_BATTERY)
+            _say(SOUND["low"])
             continue
-        if n == 2:
-            if bench:
-                print("  would run the full route + dock now (bench: no)")
-                _say("fifi")
-                continue
-            _route(f)
-            tof_ok = _tof_restart(f)       # the route switched the sensors off; she's (hopefully) back in the guide
-            f.flush_log()
-            continue
+        flat = _flat(f.imu)               # also puts the accelerometer back to its drive setting
         if not tof_ok:
             tof_ok = _tof_restart(f)
-            if not tof_ok:
-                print("  distance sensors not working - not moving")
-                _chirp("hmm")
-                continue
-        # 17 Dec (owner): something in front -> only gestures that fit; none fit -> "uh-oh", stays put (no lock)
-        room = front_room(f)
-        fits = [g for g in GESTURES if g[3] + fifi.FRONT_STOP + ROOM_MARGIN < room]
-        choices = [g for g in fits if g[0] != last] or fits
-        if not choices:
-            print("  something %d mm in front - no room for any gesture" % room)
-            f.log("tap: front %d mm - no room, stays put" % room)
-            f.flush_log()
-            _chirp("uhoh")
+        if (what == "taps" and n > 1) or not flat or not tof_ok:
+            if what == "rc":
+                _drop_frames(rem)         # the sticks repeat it 20 times a second: say it once
+            rem.set(hl.IDLE, remote.AUTO, remote.W_NONE if flat and tof_ok else remote.W_LIFTED if not flat else remote.W_SENSOR)
+            _say(SOUND["ask"])
             continue
-        name, clip, move, _ = choices[random.getrandbits(8) % len(choices)]
-        last = name
-        print("  gesture: %s (%s), front %d mm" % (name, clip, room))
-        f.log("tap -> %s (front %d mm)" % (name, room))
-        _say(clip)
-        if bench:
+        gc.collect()
+        if bench and what in ("rc", "path", "go"):
+            print("  would do:", what)
+            _drop_frames(rem)
             continue
-        _ready_to_move(f)
-        L0, R0 = f.encL.pos, f.encR.pos
-        try:
-            move(f)
-        except Exception as e:
-            f._halt()
-            f.log("STOPPED in %s: %r" % (name, e))
-            _chirp("uhoh")
-            if not go_back(f, L0, R0):
-                moved_off = True           # lost: only a restart in the guide clears this
-        finally:
-            f.stop()
-            f.flush_log()
+        if what == "rc":
+            fifi.HEAD_K = HEAD_K
+            end = rem.rc(f)
+            rem.set(hl.STOPPED if end else hl.IDLE, remote.STARTLED if end else remote.AUTO)
+            if end:
+                _drop_frames(rem)
+            if end == remote.W_LIFTED:
+                rem.lost()
+            home = True
+        elif what == "path":
+            _start_path(f, rem, ev[1], ev[2])
+            home = True
+        elif what == "go":
+            _route(f, rem)
+            rem.lost()                    # the climbs over the mat slip: her x, y are off by centimetres after it
+            tof_ok = _tof_restart(f)      # the route switched the sensors off
+            _ready_to_move(f) if tof_ok else None
+            home = True
+        elif not home:                    # an emote left her somewhere odd: no more of them until she's been moved
+            _say(SOUND["ask"])
+            continue
+        else:
+            last, home = _emote(f, rem, last, bench)
+            if rem.state == hl.GESTURE:
+                rem.set(hl.IDLE)
+        f.stop()
+        f.flush_log()
         time.sleep_ms(400)                # let her settle before listening again (her own stop is a bump)
+
+
+def _start_path(f, rem, pts, mode):
+    rem.set(hl.ROUTE, remote.DRIVING, remote.W_NONE)
+    if not mode & remote.GOES_ON:
+        _say(SOUND["leave"])
+    f.imu.t = time.ticks_ms()
+    try:
+        f.pause(300)
+        rem.path(f, pts, mode)
+        _ended(rem, None)
+    except Exception as e:
+        f._halt()
+        f.log("drawn route stopped: %r" % e)
+        end = remote.why(e)
+        if end not in (remote.W_LEFT, remote.W_RIGHT, remote.W_STUCK, remote.W_LTHING, remote.W_RTHING):
+            if end == remote.W_LIFTED:
+                rem.lost()
+            _ended(rem, end)
+            return
+        rem.set(hl.ROUTE, remote.STARTLED, end)            # an edge, stuck, a thing at a corner: "fi?!", then back the way she came
+        rem.beat(f, 0, True)
+        _say(SOUND["blocked"])
+        try:
+            rem.begin()
+            rem.back_off(f)
+        except Exception as e2:
+            f._halt()
+            f.log("backing off stopped: %r" % e2)
+            if rem.edge:
+                end = remote.W_HELP
+            if remote.why(e2) in (remote.W_TOUCH, remote.W_PHONE, remote.W_LIFTED):
+                end = remote.why(e2)
+        if rem.edge and end in (remote.W_LEFT, remote.W_RIGHT):
+            end = remote.W_HELP                            # no way back she knows: somebody has to pull her back
+        rem.set(hl.IDLE if end in (remote.W_TOUCH, remote.W_PHONE) else hl.STOPPED, remote.IDLE, end)
+
+
+def _drop_frames(rem):
+    """Wait until the sticks are let go (or the phone is gone)."""
+    t = time.ticks_ms()
+    while time.ticks_diff(time.ticks_ms(), t) < 500:
+        fr = rem.frame()
+        if fr and (fr[0] or fr[1]):
+            t = time.ticks_ms()
+        rem.beat()
+        time.sleep_ms(10)

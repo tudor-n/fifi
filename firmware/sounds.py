@@ -1,4 +1,4 @@
-# fifi sounds (17 Dec): little synth for the MAX98357A on I2S (BCLK GP17, LRC GP18, DIN GP19).
+# fifi sounds (17 Dec): little synth for the MAX98357A on I2S (BCLK GP6, LRC GP7, DIN GP8 since 28 Dec).
 #   import sounds; sounds.play("hello")            # vol 0..1 (1 = full scale, the amp's max)
 # Each sound = list of notes (f_start Hz, f_end Hz, ms, vibrato Hz); 0 Hz = a pause. Rendered to a buffer
 # FIRST (MicroPython is too slow to synthesise live), then played - so playing blocks for the sound's length:
@@ -64,7 +64,7 @@ def render(notes, vol=1.0):
 def play(name_or_notes, vol=1.0):
     notes = SOUNDS[name_or_notes] if isinstance(name_or_notes, str) else name_or_notes
     buf = render(notes, vol)
-    audio = I2S(0, sck=Pin(17), ws=Pin(18), sd=Pin(19), mode=I2S.TX, bits=16, format=I2S.MONO,
+    audio = I2S(0, sck=Pin(6), ws=Pin(7), sd=Pin(8), mode=I2S.TX, bits=16, format=I2S.MONO,
                 rate=RATE, ibuf=4000)
     try:
         audio.write(buf)
@@ -77,7 +77,7 @@ def play(name_or_notes, vol=1.0):
 def say(name, vol=1.0):
     """Play a voice clip from flash: voice/<name>.pcm (raw 16 kHz 16-bit mono, made by voice/make_voice.py).
     vol < 1 scales it (slower: done in chunks)."""
-    audio = I2S(0, sck=Pin(17), ws=Pin(18), sd=Pin(19), mode=I2S.TX, bits=16, format=I2S.MONO,
+    audio = I2S(0, sck=Pin(6), ws=Pin(7), sd=Pin(8), mode=I2S.TX, bits=16, format=I2S.MONO,
                 rate=RATE, ibuf=8000)
     buf = array("h", bytes(4096))   # 2048 samples; read straight into it, scale in place
     mv = memoryview(buf)            # slices count SAMPLES. (17 Dec bug: array("h", memoryview_of_bytes) copies

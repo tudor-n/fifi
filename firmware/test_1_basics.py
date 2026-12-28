@@ -6,9 +6,9 @@ import time
 
 led = Pin(25, Pin.OUT)
 eep = Pin(20, Pin.OUT, value=0)   # DRV EEP (sleep, low = asleep) on GP20 since 7 Dec - GP10 is shorted to GND
-for gp in (6, 7, 8, 9):                      # IN1..IN4 low
+for gp in (17, 18, 19, 27):                      # IN1..IN4 low
     Pin(gp, Pin.OUT, value=0)
-fault = Pin(21, Pin.IN, Pin.PULL_UP)   # GP21 since 7 Dec (GP11 shorted); DRV8833 ULT (fault), low = fault
+fault = Pin(10, Pin.IN, Pin.PULL_UP)   # nothing connected any more (EEP/ULT cut 28 Dec)   # GP21 since 7 Dec (GP11 shorted); DRV8833 ULT (fault), low = fault
 
 
 def vbat():
@@ -32,7 +32,7 @@ v = vbat()
 print("battery: %.2f V   (switch ON: expect ~7-8.4 V. Switch OFF / USB only: a low number that means nothing)" % v)
 print("driver fault pin GP11:", "FAULT (low)" if fault.value() == 0 else "ok (high)")
 
-i2c = I2C(0, sda=Pin(4), scl=Pin(5), freq=100000)
+i2c = I2C(0, sda=Pin(28), scl=Pin(21), freq=100000)
 found = i2c.scan()
 print("I2C devices found:", [hex(a) for a in found])
 names = {0x70: "MPU-6500", 0x71: "MPU-9250", 0x73: "MPU-9255", 0x68: "MPU-6050"}

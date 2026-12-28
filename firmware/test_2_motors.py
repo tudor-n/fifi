@@ -10,9 +10,9 @@ SECONDS = 1.5
 FREQ = 20000         # 20 kHz: no whine
 
 eep = Pin(20, Pin.OUT, value=0)   # DRV EEP (sleep, low = asleep) on GP20 since 7 Dec - GP10 is shorted to GND
-fault = Pin(21, Pin.IN, Pin.PULL_UP)   # GP21 since 7 Dec (GP11 shorted); ULT: low = fault
+fault = Pin(10, Pin.IN, Pin.PULL_UP)   # GP21 since 7 Dec (GP11 shorted); ULT: low = fault
 pwm = {}
-for gp in (6, 7, 8, 9):                      # IN1, IN2 = LEFT motor; IN3, IN4 = RIGHT motor
+for gp in (17, 18, 19, 27):                      # IN1, IN2 = LEFT motor; IN3, IN4 = RIGHT motor
     p = PWM(Pin(gp))
     p.freq(FREQ)
     p.duty_u16(0)
@@ -51,8 +51,8 @@ try:
     input("Wheels OFF the table? Press Enter to start...")
     eep.value(1)                             # wake the driver
     time.sleep_ms(5)
-    steps = [("LEFT motor, direction 1", 6, 7), ("LEFT motor, direction 2", 7, 6),
-             ("RIGHT motor, direction 1", 8, 9), ("RIGHT motor, direction 2", 9, 8)]
+    steps = [("LEFT motor, direction 1", 17, 18), ("LEFT motor, direction 2", 18, 17),
+             ("RIGHT motor, direction 1", 19, 27), ("RIGHT motor, direction 2", 27, 19)]
     for name, a, b in steps:
         input("Next: %s for %.1f s  (Enter)" % (name, SECONDS))
         run(a, b, TEST_DUTY, SECONDS)

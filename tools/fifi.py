@@ -8,7 +8,7 @@
   body-rollback          previous Pico files (then: start)
   ls | get FILE | log    files on the Pico / copy one here / the display's log
   face NAME              idle happy driving turn-left turn-right edge lift arrived love startled low boop-left
-                         boop-right asleep | tour | trip | menu status delivery debug | close | themes | theme NAME
+                         boop-right asleep | tour | trip | bubble | menu status delivery debug | close | themes | theme NAME
 Options: --host IP, --force (ignore a low battery), --dry (body: only show what would change)"""
 import argparse, ast, hashlib, hmac, http.client, json, os, re, socket, struct, subprocess, sys, time
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")

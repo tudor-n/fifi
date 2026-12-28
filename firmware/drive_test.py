@@ -32,8 +32,8 @@ MAX_TILT_G = 0.42
 TILT_HOLD = 0.25
 TILT_TAU = 0.15
 
-# Direction map (bench test 28 Nov): LEFT fwd = GP6, back = GP7; RIGHT fwd = GP9, back = GP8.
-L_FWD, L_BACK, R_FWD, R_BACK = 6, 7, 9, 8
+# Direction map (bench test 28 Nov): LEFT fwd = GP17, back = GP18; RIGHT fwd = GP27, back = GP19.
+L_FWD, L_BACK, R_FWD, R_BACK = 17, 18, 27, 19
 
 try:
     DRY
@@ -42,10 +42,10 @@ except NameError:
 
 led = Pin(25, Pin.OUT, value=0)
 eep = Pin(20, Pin.OUT, value=0)   # DRV EEP (sleep, low = asleep) on GP20 since 7 Dec - GP10 is shorted to GND
-fault = Pin(21, Pin.IN, Pin.PULL_UP)   # GP21 since 7 Dec (GP11 shorted); ULT: low = fault
+fault = Pin(10, Pin.IN, Pin.PULL_UP)   # GP21 since 7 Dec (GP11 shorted); ULT: low = fault
 vbus = Pin(24, Pin.IN)                       # Pico VBUS sense: high = USB cable plugged in
 pwm = {}
-for gp in (6, 7, 8, 9):
+for gp in (17, 18, 19, 27):
     p = PWM(Pin(gp))
     p.freq(FREQ)
     p.duty_u16(0)
@@ -93,7 +93,7 @@ def s16(h, l):
 
 
 IMU = 0x68
-i2c = I2C(0, sda=Pin(4), scl=Pin(5), freq=400000)
+i2c = I2C(0, sda=Pin(28), scl=Pin(21), freq=400000)
 
 
 _last = None

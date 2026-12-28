@@ -5,6 +5,11 @@
 #include "lvgl.h"
 #include "../main/face.h"
 #include "../main/link.h"
+#include "../main/map.h"
+static map_info_t mapi;
+map_info_t map_info(void) { return mapi; }
+void map_stop(void) { mapi.nav = NAV_STOPPED; }
+void map_blind(bool on) {}
 #include "../main/screens.h"
 static int64_t us;
 static int fingers; static lv_point_t pt;
@@ -12,7 +17,11 @@ static body_t body;
 int64_t esp_timer_get_time(void) { return us; }
 uint32_t esp_random(void) { return rand(); }
 body_t link_body(void) { return body; }
-void link_send(uint8_t c, uint8_t a) {}
+static uint8_t cmd[64][2]; static int cmds;
+void link_send(uint8_t c, uint8_t a) { if (cmds < 64) { cmd[cmds][0] = c; cmd[cmds++][1] = a; } }
+static int steer;
+int link_steer(void) { return steer; }
+static int sent(uint8_t c) { int n = 0; for (int i = 0; i < cmds; i++) n += cmd[i][0] == c; return n; }
 int touch_fingers(void) { return fingers; }
 unsigned touch_errors(void) { return 0; }
 void touch_backlight(int p) {}
@@ -47,12 +56,18 @@ int main(int c, char **v)
     face_create(lv_screen_active()); screens_create(lv_screen_active());
     run(1500); shot("idle");
     for (int i = 1; i < FACE_COUNT; i++) { screens_command(face_name(i)); run(i == FACE_ARRIVED ? 1500 : 1400); shot(face_name(i)); }
-    body = (body_t){.online = true, .state = ST_DOCKED, .mv = 8000}; run(1700); shot("asleep-battery");
+    body = (body_t){.online = true, .state = ST_UPDATE, .mv = 8000, .mood = 255}; run(1700); shot("asleep-battery");
     body = (body_t){0}; run(1500);
     screens_command("auto"); run(1000);
     tap(100, 240); run(60); check("tap = wink", face_now() == FACE_BOOP_L); run(1500);
-    tap(200, 240); tap(200, 240); run(900); check("double tap = menu", face_now() == FACE_MENU); shot("menu");
-    tap(240, 60); run(500); check("tap her eyes closes it", face_now() == FACE_IDLE);
+    tap(200, 240); tap(200, 240); run(700); check("double tap, Pico dead = bubble + smile", face_now() == FACE_HAPPY); shot("bubble");
+    run(4600); check("bubble goes away", face_now() == FACE_IDLE); shot("bubble-gone");
+    tap(200, 240); tap(200, 240); run(700); tap(200, 240); run(300); check("a tap closes it", face_now() == FACE_IDLE); run(600);
+    tap(200, 240); tap(200, 240); run(700); swipe(240, 400, 0, -250); run(900); check("swipe up from the bubble = status", face_now() == FACE_STATUS);
+    swipe(240, 100, 0, 250); run(600);
+    body = (body_t){.online = true, .state = ST_IDLE, .mv = 8000}; run(300);
+    tap(200, 240); tap(200, 240); run(900); check("double tap, Pico alive = menu", face_now() == FACE_MENU); shot("menu");
+    tap(240, 60); run(500); check("tap her eyes closes it", face_now() == FACE_IDLE); body = (body_t){0}; run(300);
     swipe(240, 400, 0, -250); run(900); check("swipe up = status", face_now() == FACE_STATUS); shot("status-offline");
     body = (body_t){.online = true, .state = ST_IDLE, .mv = 8000}; run(900); shot("status-online"); body = (body_t){0};
     swipe(240, 100, 0, 250); run(500); check("swipe down closes it", face_now() == FACE_IDLE);
@@ -69,24 +84,38 @@ int main(int c, char **v)
     swipe(240, 100, 0, 250); run(500); check("swipe down closes it", face_now() == FACE_IDLE && !strcmp(theme_name(), "appy"));
     fingers = 3; run(2300); fingers = 0; run(500); check("three fingers = debug", face_now() == FACE_NONE); shot("debug");
     fingers = 3; run(2300); fingers = 0; run(700); check("again closes it", face_now() == FACE_IDLE);
-    swipe(400, 240, -250, 0); run(1700); check("swipe left = trip, turning left", face_now() == FACE_TURN_L); run(1200);
-    check("driving", face_now() == FACE_DRIVING); shot("trip-driving");
-    tap(240, 240); run(3000); check("touch while moving = stops", face_now() == FACE_IDLE);
-    tap(240, 240); run(200); check("touch again = carries on", face_now() == FACE_DRIVING);
-    run(12600); check("arrives, delivery", face_now() == FACE_DELIVERY); run(4500); shot("delivery");
-    tap(380, 390); run(300); check("send back", face_now() == FACE_TURN_R); run(13000); check("home, idle", face_now() == FACE_IDLE);
-    screens_command("delivery"); run(30500); check("countdown runs out = heads home", face_now() == FACE_TURN_R); run(14000);
-    screens_command("menu"); run(500); body = (body_t){.online = true, .state = ST_LOWBATT, .mv = 6700}; run(500);
+#define BODY(...) (body = (body_t){.online = true, .mv = 8000, .mood = 255, __VA_ARGS__})
+    BODY(.state = ST_IDLE); run(500); cmds = 0;
+    swipe(400, 240, -250, 0); run(1200); check("swipe left: nothing (the demo trip is gone)", face_now() == FACE_IDLE && !sent(CMD_GO) && !sent(CMD_TAP));
+    cmds = 0; tap(100, 240); check("finger down is told to the body at once", sent(CMD_TOUCH) == 1 && !sent(CMD_TAP)); run(700); check("one tap = one emote", sent(CMD_TAP) == 1);
+    cmds = 0; tap(200, 240); tap(200, 240); run(900); check("double tap = menu, no emote", !sent(CMD_TAP) && face_now() == FACE_MENU); shot("menu");
+    tap(240, 300); run(300); check("below the button: nothing", !sent(CMD_GO) && face_now() == FACE_MENU);
+    tap(240, 190); run(300); check("Keyboard route = go 1, menu closes", sent(CMD_GO) == 1 && cmd[cmds - 1][1] == 1 && face_now() == FACE_IDLE && !sent(CMD_TAP));
+    BODY(.state = ST_ROUTE, .mood = FACE_DRIVING); run(600); check("driving", face_now() == FACE_DRIVING); shot("route");
+    cmds = 0; tap(240, 240); check("touch while moving = pause", sent(CMD_PAUSE) == 1 && cmds == 1); body.mood = FACE_IDLE; run(700); check("looks at you", face_now() == FACE_IDLE && cmds == 1);
+    tap(240, 240); run(600); check("touch again = carry on", sent(CMD_PAUSE) == 2 && cmds == 2); body.mood = FACE_TURN_R; run(300); check("turning, as the body says", face_now() == FACE_TURN_R);
+    BODY(.state = ST_STOPPED); run(300); mapi.nav = NAV_GOING; cmds = 0; tap(240, 240); check("touched while she plans: trip over, no emote", mapi.nav == NAV_STOPPED); run(700); check("  really", !sent(CMD_TAP));
+    BODY(.state = ST_DOCKED, .mood = FACE_ARRIVED); run(1500); check("arrived", face_now() == FACE_ARRIVED); run(3500); check("then idle", face_now() == FACE_IDLE);
+    BODY(.state = ST_STOPPED, .mood = FACE_STARTLED); run(300); check("stopped = startled", face_now() == FACE_STARTLED); shot("blocked"); run(2500); check("then idle", face_now() == FACE_IDLE);
+    BODY(.state = ST_GESTURE, .mood = FACE_ASLEEP); run(300); check("emote: its own face", face_now() == FACE_ASLEEP);
+    BODY(.state = ST_DRIVE); steer = 90; run(700); check("phone steers right: eyes to her right", face_now() == FACE_DRIVING); shot("steer-right"); steer = -90; run(700); shot("steer-left");
+    steer = 0; body.speed = 100; body.left = 40; run(300); check("near the edge", face_now() == FACE_EDGE); body.left = 0; body.speed = 0; run(300); check("standing", face_now() == FACE_IDLE);
+    BODY(.state = ST_DRIVE, .mood = FACE_STARTLED); run(300); check("edge stop while driven", face_now() == FACE_STARTLED); BODY(.state = ST_IDLE); run(2500); check("over", face_now() == FACE_IDLE);
+    screens_command("delivery"); run(500); shot("delivery"); tap(380, 390); run(300); check("delivery closes", face_now() == FACE_IDLE);
+    screens_command("menu"); run(500); body = (body_t){.online = true, .state = ST_LOWBATT, .mv = 6700, .mood = 255}; run(500);
     check("low battery closes the menu", face_now() == FACE_LOW); body = (body_t){0}; run(500);
     for (int i = 0; i < 3000; i++) {        // random fingers: must not crash
+        if (i % 100 == 0) body = i / 100 % 2 ? (body_t){.online = true, .state = i / 200 % 2 ? ST_IDLE : ST_DRIVE, .mv = 8000, .mood = 255} : (body_t){0};
         int k = rand() % 6;
         if (k < 3) tap(rand() % 480, rand() % 480);
         else if (k < 5) swipe(rand() % 480, rand() % 480, rand() % 500 - 250, rand() % 500 - 250);
         else { fingers = 3; run(2100); fingers = 0; run(rand() % 3000); }
     }
     screens_command("auto"); run(2500); check("idle again after 3000 random touches", face_now() == FACE_IDLE);
+    body = (body_t){0};
     for (int i = 0; i < THEME_N; i++) {
         char f[40]; snprintf(f, 40, "theme %s", N[i]); screens_command(f); run(500);
+        snprintf(f, 40, "bubble-%s", N[i]); screens_command("bubble"); run(900); shot(f);
         snprintf(f, 40, "arrived-%s", N[i]); screens_command("arrived"); run(1500); shot(f);
         snprintf(f, 40, "delivery-%s", N[i]); screens_command("delivery"); run(4500); shot(f);
     }

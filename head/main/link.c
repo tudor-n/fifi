@@ -1,4 +1,5 @@
 #include "link.h"
+#include "map.h"
 #include <string.h>
 #include "bsp/esp-bsp.h"
 #include "esp_log.h"
@@ -15,7 +16,21 @@ static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
 static QueueHandle_t q;
 static SemaphoreHandle_t lock;             // one conversation with the Pico at a time
 static i2c_master_dev_handle_t dev;
+static struct { int8_t t, s; uint8_t mode; bool fresh; int64_t at; } drv;
+static uint8_t path[6 + 4 * ROUTE_MAX];     // n, mode, crc, points
+static int path_len;
 
+static bool send_path(void)                 // in pieces: the touch chip shares this bus
+{
+    uint8_t w[33];
+    for (int i = 0; i < path_len; i += 32) {
+        int n = path_len - i < 32 ? path_len - i : 32;
+        w[0] = 40 + i;
+        memcpy(w + 1, path + i, n);
+        if (i2c_master_transmit(dev, w, n + 1, 50) != ESP_OK) return false;
+    }
+    return true;
+}
 static void task(void *arg)
 {
     const i2c_device_config_t cfg = {
@@ -32,28 +47,41 @@ static void task(void *arg)
     while (1) {
         xSemaphoreTake(lock, portMAX_DELAY);
         int64_t now = esp_timer_get_time();
-        uint8_t reg = 0, m[9] = {0};
-        bool good = i2c_master_transmit_receive(dev, &reg, 1, m, sizeof m, 30) == ESP_OK && m[0] == 0xF1;
+        uint8_t reg = 0, m[32] = {0};
+        bool news = false, good = i2c_master_transmit_receive(dev, &reg, 1, m, sizeof m, 30) == ESP_OK && m[0] == 0xF1;
         if (good) {
             ok++;
-            if (m[2] != beat) { beat = m[2]; t_beat = now; }
+            news = m[2] != beat;
+            if (news) { beat = m[2]; t_beat = now; }
             if (!pending) { seq = m[8]; synced = true; }              // continue from the Pico's last ack
             else if (m[8] == seq) { pending = false; ESP_LOGI(TAG, "command %d taken", out[0]); }
         } else bad++;
-        bool online = good && now - t_beat < 3000000;
+        bool online = good && now - t_beat < (m[3] == ST_ROUTE ? 15 : 3) * 1000000LL;     // she loads the route: silent for seconds
         portENTER_CRITICAL(&mux);
         bool was = body.online;
         body.online = online;
         body.answers = good;
         body.ok = ok;
         body.bad = bad;
-        if (good) { body.state = m[3]; body.mood = m[4]; body.mv = m[5] | m[6] << 8; body.flags = m[7]; }
+        if (good) { body.state = m[3]; body.mood = m[4]; body.mv = m[5] | m[6] << 8; body.flags = m[7]; body.why = m[9];
+            body.x = m[10] | m[11] << 8; body.y = m[12] | m[13] << 8; body.h = m[14] | m[15] << 8;
+            body.speed = (int8_t)m[19] * 4; body.front = m[29]; body.left = m[30]; body.right = m[31]; }
+        bool steer = drv.fresh && good && now - drv.at < 150000;      // never pass on an old one
+        uint8_t f[6] = {24, 0, drv.t, drv.s, drv.mode, 0};
+        bool driving = now - drv.at < 1000000;
+        drv.fresh = false;
         portEXIT_CRITICAL(&mux);
+        if (news && m[3] != ST_UPDATE) { body_t c = link_body(); map_feed(&c); }
         if (was != online) ESP_LOGI(TAG, "Pico %s", online ? "ONLINE" : "gone");
+        if (steer) {
+            f[1] = m[24] + 1;
+            f[5] = f[1] ^ f[2] ^ f[3] ^ f[4] ^ 0x5A;
+            i2c_master_transmit(dev, f, 6, 20);
+        }
         if (!pending && synced && xQueueReceive(q, out, 0) == pdTRUE) { seq++; pending = true; t_send = now; }
         if (pending && good) {
             uint8_t w1[3] = {16, out[0], out[1]}, w2[2] = {18, seq};
-            if (i2c_master_transmit(dev, w1, 3, 30) == ESP_OK) i2c_master_transmit(dev, w2, 2, 30);
+            if ((out[0] != CMD_PATH || send_path()) && i2c_master_transmit(dev, w1, 3, 30) == ESP_OK) i2c_master_transmit(dev, w2, 2, 30);
         }
         if (pending && now - t_send > 2000000) { pending = false; ESP_LOGW(TAG, "command %d not taken", out[0]); }
         if (now - t_log > 5000000) {
@@ -61,7 +89,7 @@ static void task(void *arg)
             ESP_LOGI(TAG, "%s state %d battery %d mV, reads ok %u bad %u", online ? "online" : "offline", m[3], m[5] | m[6] << 8, ok, bad);
         }
         xSemaphoreGive(lock);
-        vTaskDelay(pdMS_TO_TICKS(good ? 50 : 500));                   // nobody there: don't hog the touch chip's bus
+        vTaskDelay(pdMS_TO_TICKS(!good ? (driving ? 50 : 500) : driving ? 20 : 50));                   // nobody there: don't hog the touch chip's bus
     }
 }
 
@@ -83,6 +111,34 @@ void link_send(uint8_t cmd, uint8_t arg)
 {
     uint8_t c[2] = {cmd, arg};
     xQueueSend(q, c, 0);
+}
+
+void link_drive(int8_t t, int8_t s, uint8_t mode)
+{
+    portENTER_CRITICAL(&mux);
+    drv.t = t; drv.s = s; drv.mode = mode; drv.at = esp_timer_get_time(); drv.fresh = true;
+    portEXIT_CRITICAL(&mux);
+}
+int link_steer(void)
+{
+    portENTER_CRITICAL(&mux);
+    int s = esp_timer_get_time() - drv.at < 300000 ? drv.s : 0;
+    portEXIT_CRITICAL(&mux);
+    return s;
+}
+bool link_path(const int16_t (*xy)[2], int n, uint8_t mode)
+{
+    if (n < 2 || n > ROUTE_MAX || uxQueueMessagesWaiting(q)) return false;
+    xSemaphoreTake(lock, portMAX_DELAY);
+    path[0] = n;
+    path[1] = mode;
+    memcpy(path + 6, xy, 4 * n);
+    uint32_t c = esp_rom_crc32_le(esp_rom_crc32_le(0, path, 2), path + 6, 4 * n);
+    memcpy(path + 2, &c, 4);
+    path_len = 6 + 4 * n;
+    xSemaphoreGive(lock);
+    link_send(CMD_PATH, 0);
+    return true;
 }
 
 // ---- updates (memory layout: firmware/updater.py) ----
