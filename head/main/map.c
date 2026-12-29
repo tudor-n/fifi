@@ -30,6 +30,13 @@
 #define NEAR_BY 250         // mm
 #define MAYBE 50            // cost of going where there's probably something: worth a look before a long way round
 
+#ifndef LOOK_IF
+#define LOOK_IF (I.tries > 0)       // only once something stopped her. Before every trip (= 1) costs 5 s and gains nothing: 1200 simulated desks, 29 Dec
+#endif
+#ifndef LOOK_NEW
+#define LOOK_NEW 50         // % of the ground around her that's new to her: from this much she looks around before she goes
+#endif
+#define LOOK_FAR 300        // mm: B closer than this: just go
 #ifndef FREE
 #define FREE 3
 #define HIT 2
@@ -364,6 +371,17 @@ static bool way_free(void)                      // is the rest of the way still 
     }
     return true;
 }
+static int new_ground(int x, int y)             // % of the cells 10-30 cm around that nothing is known about
+{
+    int n = 0, all = 0, r = 300 / MAP_CELL;
+    for (int j = -r; j <= r; j++) for (int i = -r; i <= r; i++) {
+        int k = idx(x + i * MAP_CELL, y + j * MAP_CELL), q = i * i + j * j;
+        if (q > r * r || q < 25) continue;
+        all++;
+        n += k >= 0 && !cell[k] && !odds[k];
+    }
+    return 100 * n / all;
+}
 static void end(uint8_t how) { LOCK(); I.nav = how; way_n = 0; I.ver++; UNLOCK(); }
 static void send(bool goes_on)                  // plan from here and off she goes
 {
@@ -373,6 +391,7 @@ static void send(bool goes_on)                  // plan from here and off she go
     memcpy(snap, cell, NN);
     map_info_t i = I;
     float th = T.h, tx = T.x, ty = T.y;
+    bool look = LOOK_IF && !link_moving(link_body()) && hypotf(i.x - i.bx, i.y - i.by) > LOOK_FAR && new_ground(i.x, i.y) >= LOOK_NEW;
     UNLOCK();
     int n = hypotf(i.x - i.bx, i.y - i.by) < 15 ? -1 : plan(i.x, i.y, i.bx, i.by, p, &near, &sure);
     if (n < 0 || (near && n > 0 && hypotf(i.x - p[n - 1][0], i.y - p[n - 1][1]) < 40)) { if (link_moving(link_body())) link_send(CMD_STOP, 0); end(near ? NAV_NEAR : NAV_THERE); return; }
@@ -389,7 +408,7 @@ static void send(bool goes_on)                  // plan from here and off she go
         own[k][1] = lroundf(y);
     }
     if (I.nav != NAV_GOING) return;             // stopped meanwhile
-    if (!link_path(own, n, (want_mode == 2 && sure ? 2 : 1) | 128 | (goes_on ? 64 : 0))) return;          // the link is busy: next tick
+    if (!link_path(own, n, (want_mode == 2 && sure ? 2 : 1) | 128 | (goes_on ? 64 : 0) | (look ? 32 : 0))) return;          // the link is busy: next tick
     LOCK();
     memcpy(way, p, sizeof way);
     way_n = n;

@@ -151,7 +151,7 @@ function connect(){
 const link=()=>S!==null&&performance.now()-heard<1500;
 const say=m=>{if(ws&&ws.readyState===1&&ws.bufferedAmount<200){ws.send(m);sent=performance.now();return true}return false};
 const BOOT=0,IDLE=1,GESTURE=2,ROUTE=3,DOCKED=4,STOPPED=5,LOW=6,UPDATE=7,DRIVE=8;
-const WHY=["","The desk ends under her left corner","The desk ends under her right corner","Something's in front of her","Her wheels are stuck","She's been lifted or isn't standing level","Her battery is low","One of her sensors isn't answering","You touched her","Stopped from the phone","","Something went wrong","She's stuck at an edge. Pull her back a little","Something's at her left corner","Something's at her right corner"];
+const WHY=["","The desk ends under her left corner","The desk ends under her right corner","Something's in front of her","Her wheels are stuck","She's been lifted or isn't standing level","Her battery is low","One of her sensors isn't answering","You touched her","Stopped from the phone","","Something went wrong","She's stuck at an edge. Pull her back a little","Something's at her left corner","Something's at her right corner","Her left corner sensor reads oddly. Is she at an edge, or has it moved?","Her right corner sensor reads oddly. Is she at an edge, or has it moved?"];
 function words(){
   if(!link())return["No connection","Is she switched on, and is your phone on the same WiFi?"];
   if(!S.on)return["Body's not answering","Her display works, the rest of her doesn't. Switch her off and on."];
@@ -166,7 +166,7 @@ function words(){
     case LOW:return["Low battery","Switch her off, then plug her in"];
     case UPDATE:return["Updating","Give her a minute"]}
   if(S.why===10)return["She's there","Ready for the next one"];
-  return["Ready when you are",S.why===7||S.why===5?w:""]}
+  return["Ready when you are",S.why===7||S.why===5||S.why>14?w:""]}
 const free=()=>link()&&S.on&&[IDLE,DOCKED,STOPPED,DRIVE].includes(S.st);
 let seenRoute=0,routeT=0,lastSt=-1;
 function text(el,s){if(el.textContent!==s)el.textContent=s}

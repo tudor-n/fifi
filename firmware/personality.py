@@ -227,6 +227,7 @@ def front_room(f):
 def go_back(f, L0, R0):
     """After a guard stopped a gesture part-way: face the start heading again, then reverse what she drove
     (counted by the wheels) - retraces her way back into the guide. True = home."""
+    f.tof.things = False                  # back the way she came, away from it
     try:
         f.pause(300)
         if abs(f.imu.heading) > 2:
@@ -281,6 +282,8 @@ def _ready_to_move(f):
     for n in f.tof.hits:
         f.tof.hits[n] = 0
         f.tof.armed[n] = True
+    f.tof.things = True                   # a low thing at a corner stops an emote too (29 Dec)
+    f.tof.near["left"] = f.tof.near["right"] = 0
     f.imu.t = time.ticks_ms()
     f.imu.heading = 0.0
     f.target = 0.0
@@ -302,6 +305,7 @@ def _say(name):
 
 def _route(f, rem):
     """The keyboard route + dock. True = it got to the end."""
+    at = rem.x, rem.y, rem.h              # in her corner guide: the route only works from there
     rem.set(hl.ROUTE, remote.DRIVING, remote.W_NONE)
     _say(SOUND["leave"])
     led.value(1)
@@ -333,10 +337,12 @@ def _route(f, rem):
     gc.collect()
     f.stop()
     f.encL, f.encR = fifi.Enc(12, 13), fifi.Enc(14, 15)    # the route's own Fifi took the wheel sensors over (28 Dec)
-    ok, end = False, remote.W_OTHER
+    ok, end, touched = False, remote.W_OTHER, False
     try:
         with open("fifi_log.txt") as fl:
             for line in fl:
+                if line.startswith("crawl: "):
+                    touched = "no contact felt" not in line
                 if line.startswith("DONE"):
                     ok = True
                 if line.startswith("SAFETY STOP: "):
@@ -347,6 +353,10 @@ def _route(f, rem):
                     break
     except OSError:
         pass
+    if ok and touched:
+        rem.home(f, *at)                  # against the back stop: exactly where she began, whatever the wheels counted
+    else:
+        rem.lost()                        # the climbs over the mat slip: her x, y are off by centimetres after it
     _ended(rem, None if ok else end)
     return ok
 
@@ -461,8 +471,12 @@ def run(motors=True):
     f.tof = None
     tof_ok = _tof_restart(f)
     f.flush_log()
-    rem.set(hl.IDLE, remote.AUTO, remote.W_NONE if tof_ok else remote.W_SENSOR)
-    _say(SOUND["boot" if tof_ok else "ask"])
+    odd = f.tof.odd() if tof_ok else None
+    if odd:
+        f.log("%s corner reads %d mm, normal is %d-%d: at an edge, or has the sensor moved?" % ((odd, f.tof.base[odd]) + fifi.CORNER_NORMAL[odd]))
+        f.flush_log()
+    rem.set(hl.IDLE, remote.AUTO, remote.W_SENSOR if not tof_ok else remote.W_LODD if odd == "left" else remote.W_RODD if odd else remote.W_NONE)
+    _say(SOUND["boot" if tof_ok and not odd else "ask"])
     last = None
     home = True                           # False: she couldn't get back to where an emote started
     while True:
@@ -508,7 +522,6 @@ def run(motors=True):
             home = True
         elif what == "go":
             _route(f, rem)
-            rem.lost()                    # the climbs over the mat slip: her x, y are off by centimetres after it
             tof_ok = _tof_restart(f)      # the route switched the sensors off
             _ready_to_move(f) if tof_ok else None
             home = True
