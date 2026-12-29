@@ -10,7 +10,10 @@ class World:
         s.us = s.done = 0; s.x = s.y = s.h = 0.0; s.vl = s.vr = 0.0; s.pl = s.pr = 0.0; s.duty = {}; s.pins = {}; s.timers = []
         s.desk = (-5000, -5000, 5000, 5000); s.wall = None; s.script = []; s.said = []; s.faces = []; s.trail = []; s.knock = 0
         s.held = False; s.roll = 0.0; s.volt = 7.6; s.pushed = False; s.stuck = False; s.boxes = []; s.low = []; s.fell = None; s.fell_t = 0; s.hits = 0; s.each = None
+        s.real = None              # True or {what differs from REAL}: her measured motors instead of perfect ones (test_straight.py)
 W = World(); W.reset()
+# left 113 / right 91.5 rpm at 45 % (6 Dec), start to turn at ~29 %, sensor edges bunched in pairs. Guessed: drag that changes over a wheel turn, tau = how slowly they answer
+REAL = dict(KL=900, KR=740, drag=.17, start=.29, uneven=.015, tau=.06, late=.02)
 
 class Done(BaseException): pass
 def step(ms): adv(int(ms) * 1000)
@@ -24,10 +27,24 @@ def adv(us):                      # time and physics always move together, 1 ms 
             u = df - db
             t = 0 if abs(u) < .2 or W.stuck else math.copysign((abs(u) - .2) / .0016 * gain, u)
             return v + (t - v) * dt / .06
-        W.vl, W.vr = wheel(W.vl, 17, 18, 1.0), wheel(W.vr, 27, 19, .8)
+        def real(v, f, b, K, pos, ph):
+            df, db = W.duty.get(f, 0), W.duty.get(b, 0)
+            if df > .99 and db > .99: return v * math.exp(-dt / .015)
+            u = df - db; drag = R["drag"] + R["uneven"] * math.sin(pos / 21 + ph)
+            t = 0 if W.stuck or abs(u) < (R["start"] if abs(v) < 4 else drag) else math.copysign((abs(u) - drag) * K, u)
+            return v + (t - v) * dt / R["tau"]
+        if W.real:
+            R = dict(REAL, **(W.real if W.real is not True else {}))
+            W.vl, W.vr = real(W.vl, 17, 18, R["KL"], W.pl, 0), real(W.vr, 27, 19, R["KR"], W.pr, 2)
+        else: W.vl, W.vr = wheel(W.vl, 17, 18, 1.0), wheel(W.vr, 27, 19, .8)
         ol, orr = W.pl, W.pr
         W.pl += W.vl * dt; W.pr += W.vr * dt
         for a, b, old, new in ((12, 13, ol, W.pl), (14, 15, orr, W.pr)):
+            for at, n in ((0, a), (.25, a), (.29, b), (.54, b)) if W.real else ():
+                if math.floor(old / 5.4978 - at) != math.floor(new / 5.4978 - at):
+                    p = W.pins[n]; p.v ^= 1
+                    if p.cb: p.cb(p)
+            if W.real: continue
             if math.floor(old / 1.3744) != math.floor(new / 1.3744):
                 p = W.pins[a if math.floor(max(old, new) / 1.3744) % 2 else b]; p.v ^= 1
                 if p.cb: p.cb(p)
@@ -55,7 +72,7 @@ class T(types.ModuleType):
     def ticks_ms(s): adv(20); return W.us // 1000
     def ticks_us(s): return W.us
     ticks_diff = staticmethod(lambda a, b: a - b); ticks_add = staticmethod(lambda a, b: a + b)
-    sleep_ms = staticmethod(lambda n: step(max(1, n))); sleep_us = staticmethod(lambda n: None)
+    sleep_ms = staticmethod(lambda n: step(max(1, n) + (12 if W.real and random.random() < REAL["late"] else 0))); sleep_us = staticmethod(lambda n: None)
     sleep = staticmethod(lambda n: step(n * 1000))
 sys.modules["time"] = T("time")
 class Pin:

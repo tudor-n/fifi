@@ -33,7 +33,11 @@ TURN_ACC = 400                 # deg/s^2
 FRONT_KEEP = 70                # mm: she slows down towards something in front and stops this far from it
 THING_RISE = 12                # mm nearer than the desk under a corner, 3 readings in a row = something stands there
 CLEAR_RISE = 15                # mm over the desk reading: the edge is behind her again
-LEAD_MAX = 12                  # counts: how far the wanted wheel position may run ahead of the wheel
+LEAD_MAX = 12                  # counts: how far the wanted position may run ahead of the wheels
+STEER_KP = 0.015               # duty per deg of heading error (sprint: 0.010)
+STEER_KD = 0.002               # duty per deg/s she turns faster or slower than wanted (sprint: 0.0015)
+STEER_KI = 0.03                # duty per deg*s: her left motor is ~20 % faster; also gets a wheel going that sticks
+STEER_I_MAX = 0.25
 LOOK_AHEAD = 45                # mm, drawn routes
 NAV, GOES_ON = 128, 64
 BACK_OFF = 70                  # mm further back once the edge is out of sight
@@ -64,13 +68,16 @@ def _wrap(a):
 
 class Cruise:
     """Both wheels at a speed that may change any time (fifi.drive() needs the whole distance up front).
-    Same wheel control as fifi._follow_loop: the wanted positions run ahead at the wanted speed, feed-forward + PI."""
+    How far she gets: both wheels together follow a wanted position that runs ahead (feed-forward + PI on the counts).
+    Which way she points: straight from the gyro, as in fifi.sprint(). Until 29 Dec each wheel chased a position of its own;
+    one count of one wheel is 0.7 deg, so she weaved left / right (tools/test_straight.py)."""
 
     def __init__(self, rem, f):
         self.rem, self.f = rem, f
         self.v = self.w = 0.0                    # now wanted, after the acceleration limit
-        self.sL = self.sR = 0.0                  # wanted positions, counts from L0 / R0
-        self.iL = self.iR = 0.0
+        self.s = self.i = 0.0                    # wanted position of both wheels together, counts from L0 / R0; its integral
+        self.ih = 0.0                            # integral of the heading error, duty
+        self.slow = self.sway = self.sway_t = 0.0        # how much she weaves: turning rate over the last second, what goes back and forth around it
         self.L0 = self.lL = f.encL.pos
         self.R0 = self.lR = f.encR.pos
         f.imu.t = self.t = time.ticks_ms()
@@ -166,39 +173,43 @@ class Cruise:
                     p.duty_u16(65535)
             else:
                 f.stop()
-            self.iL = self.iR = 0.0
-            self.L0, self.R0, self.sL, self.sR = l, r, 0.0, 0.0
+            self.L0, self.R0 = l, r
+            self.s = self.i = self.ih = self.slow = 0.0
             self.head = h
             self.stall_t = None
             return
         self.braked = 0
         self.head = max(h - 10, min(h + 10, self.head + self.w * dt))
         turn = math.radians(self.w) * fifi.TRACK / 2
-        fix = 2.0 * math.radians(self.head - h) * fifi.TRACK / 2       # mm/s per mm of heading error at the wheel
         vL, vR = self.v - turn, self.v + turn
-        k = dt / fifi.MM_PER_COUNT
-        self.sL += (vL - fix) * k
-        self.sR += (vR + fix) * k
-        uL = self._wheel(vL, l - self.L0, "L", dt)
-        uR = self._wheel(vR, r - self.R0, "R", dt)
+        pos = (l - self.L0 + r - self.R0) / 2
+        self.s = max(pos - LEAD_MAX, min(pos + LEAD_MAX, self.s + self.v * dt / fifi.MM_PER_COUNT))
+        e = self.s - pos
+        lim = fifi.I_MAX / fifi.KI
+        self.i = max(-lim, min(lim, self.i + e * dt))
+        go = fifi.KP * e + fifi.KI * self.i
+        e = self.head - h
+        self.ih = max(-STEER_I_MAX, min(STEER_I_MAX, self.ih + STEER_KI * e * dt))
+        steer = STEER_KP * e + STEER_KD * (self.w - rate) + self.ih
+        uL = self._wheel(vL, go - steer)
+        uR = self._wheel(vR, go + steer)
+        if self.v:
+            self.slow += (rate - self.slow) * dt
+            self.sway += (rate - self.slow) ** 2 * dt
+            self.sway_t += dt
         uL = f._motor(fifi.L_FWD, fifi.L_BACK, f.encL, uL)
         uR = f._motor(fifi.R_FWD, fifi.R_BACK, f.encR, uR)
         self._safety(now, tilt, max(abs(uL), abs(uR)), moved)
 
-    def _wheel(self, v, pos, side, dt):
-        s, i = (self.sL, self.iL) if side == "L" else (self.sR, self.iR)
-        s = max(pos - LEAD_MAX, min(pos + LEAD_MAX, s))
-        e = s - pos
-        lim = fifi.I_MAX / fifi.KI
-        i = max(-lim, min(lim, i + e * dt))
-        if side == "L":
-            self.sL, self.iL = s, i
-        else:
-            self.sR, self.iR = s, i
+    def _wheel(self, v, fix):
         if abs(v) < 5:
             return 0.0
-        u = fifi._ff(v) + fifi.KP * e + fifi.KI * i
+        u = fifi._ff(v) + fix
         return max(0.0, u) if v > 0 else min(0.0, u)     # never against her direction: the wheel sensors can't see which way
+
+    def weave(self):
+        """deg/s she turned back and forth while driving. 29 Dec, simulated: 7 before steering by the gyro, 3 with it."""
+        return math.sqrt(self.sway / self.sway_t) if self.sway_t else 0.0
 
     def _safety(self, now, tilt, duty, moved):
         f = self.f
@@ -482,14 +493,15 @@ class Remote:
             worst = max(worst, dt)
             time.sleep_ms(max(0, 10 - dt))
         f.stop()
-        f.log("RC: %d mm, %d steps, %.1f ms each (worst %d)" % (c.dist, steps, work / max(1, steps), worst))
+        f.log("RC: %d mm, %d steps, %.1f ms each (worst %d), weave %.1f deg/s" % (c.dist, steps, work / max(1, steps), worst, c.weave()))
         return end
 
     def sticks(self, thr, st, mode):
         if mode not in SPEED:
             return 0, 0
         out = []
-        for s, lo, hi in ((thr, 35, SPEED[mode]), (st, 12, TURN[mode])):
+        # driving, steering starts from nothing (a thumb resting on the stick made her twitch); on the spot slower than 12 the wheels stick
+        for s, lo, hi in ((thr, 35, SPEED[mode]), (st, 0 if abs(thr) > 6 else 12, TURN[mode])):
             a = min(100, abs(s))
             q = lo + (hi - lo) * (a - 6) / 94 if a > 6 else 0
             out.append(q if s > 0 else -q)
@@ -670,5 +682,5 @@ class Remote:
         except BaseException:
             f._halt()
             raise
-        f.log("drawn route done: %d mm, ended %.0f mm from the end point" % (
-            sum(seg), math.sqrt((x - p[-1][0]) ** 2 + (y - p[-1][1]) ** 2)))
+        f.log("drawn route done: %d mm, ended %.0f mm from the end point, weave %.1f deg/s" % (
+            sum(seg), math.sqrt((x - p[-1][0]) ** 2 + (y - p[-1][1]) ** 2), c.weave()))
