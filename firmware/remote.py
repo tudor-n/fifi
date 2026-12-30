@@ -9,6 +9,7 @@
 #        40-255 route: n, mode, crc32, n x (x forward, y left) in mm, signed 16 bit. mode 1 crawl, 2 normal,
 #               +128 = planned by the head on its map: points are in her own x, y (bytes 10-13), a new one may come while she drives
 #               +64 = the same trip goes on: no "fifi"
+#               +32 = look around first: once round on the spot, so the head's map has more on it before it picks a way
 # Safety is all here on the Pico: no new frame for FRAME_MS = she stops; edge under a corner, something in front, lifted,
 # stuck = she stops, whatever the phone says. There is NO sensor at the back: reversing is slow, and only the ROLL stop helps.
 import time
@@ -22,7 +23,7 @@ from fifi import SafetyStop
 
 IDLE, HAPPY, DRIVING, TURN_L, TURN_R, EDGE, LIFT, ARRIVED, LOVE, STARTLED, LOW, BOOP_L, BOOP_R, ASLEEP = range(14)
 AUTO = 255
-W_NONE, W_LEFT, W_RIGHT, W_FRONT, W_STUCK, W_LIFTED, W_BATTERY, W_SENSOR, W_TOUCH, W_PHONE, W_DONE, W_OTHER, W_HELP, W_LTHING, W_RTHING = range(15)
+W_NONE, W_LEFT, W_RIGHT, W_FRONT, W_STUCK, W_LIFTED, W_BATTERY, W_SENSOR, W_TOUCH, W_PHONE, W_DONE, W_OTHER, W_HELP, W_LTHING, W_RTHING, W_LODD, W_RODD = range(17)
 
 FRAME_MS = 300                 # no new stick frame for this long = stop (the phone sends one every 50 ms)
 SPEED = {1: 100, 2: 200}       # mm/s: crawl, normal
@@ -31,7 +32,7 @@ REVERSE_MAX = 100              # mm/s, no sensors at the back
 ACC, DEC = 400, 800            # mm/s^2 (the design: soft stop <= 1 m/s^2)
 TURN_ACC = 400                 # deg/s^2
 FRONT_KEEP = 70                # mm: she slows down towards something in front and stops this far from it
-THING_RISE = 12                # mm nearer than the desk under a corner, 3 readings in a row = something stands there
+THING_RISE, THING_N = fifi.THING_RISE, fifi.THING_N
 CLEAR_RISE = 15                # mm over the desk reading: the edge is behind her again
 LEAD_MAX = 12                  # counts: how far the wanted position may run ahead of the wheels
 STEER_KP = 0.015               # duty per deg of heading error (sprint: 0.010)
@@ -39,8 +40,17 @@ STEER_KD = 0.002               # duty per deg/s she turns faster or slower than 
 STEER_KI = 0.03                # duty per deg*s: her left motor is ~20 % faster; also gets a wheel going that sticks
 STEER_I_MAX = 0.25
 LOOK_AHEAD = 45                # mm, drawn routes
-NAV, GOES_ON = 128, 64
+NAV, GOES_ON, LOOK = 128, 64, 32
+LOOK_W = 80                    # deg/s, looking around: a front reading every ~2 deg
 BACK_OFF = 70                  # mm further back once the edge is out of sight
+# STUCK (29 Dec): the wheels turn, she doesn't. Turning, the gyro shows it. Straight on nothing does, so when it looks like it
+# (nose up for longer than a step takes, or what's in front doesn't come closer) she stops and wiggles: that the gyro sees.
+SPIN_DEG, SPIN_SHARE = 14, 0.3 # deg the wheels turned her lately (fades out in ~1 s), and she really did less than this share
+NOSE_UP = 0.030                # g, ~1.7 deg (stuck on the mat 28 Dec: 2.0-2.3; caster to wheels = 41 mm, a step is over by then)
+NOSE_MM = 80                   # mm driven like that
+AHEAD_MAX, AHEAD_MM = 450, 100 # mm: something this near must come closer by a third of what she drives
+WIGGLE, WIGGLE_W = 10, 40      # deg by the wheels, deg/s
+WIGGLE_AGAIN = 500             # mm before she may doubt again, twice as far each time
 PAUSE_MAX = 60000              # ms: touched and never touched again = the trip ends
 
 
@@ -90,11 +100,17 @@ class Cruise:
         self.back = 0.0
         self.hits = {"left": 0, "right": 0}
         self.near = {"left": 0, "right": 0}      # readings in a row with something at that corner
+        self.low = {"left": [0] * THING_N, "right": [0] * THING_N}     # the last readings under the desk, for the log:
+        self.close = {"left": 0, "right": 0}     # ... how near they came to a false "there's something" (THING_RISE)
         self.seen = {"front": self.t, "left": self.t, "right": self.t}
         self.tilt_t = self.roll_t = self.stall_t = self.low_t = None
         self.braked = self.n = 0
         self.dist = 0.0
         self.run = rem.run
+        self.spun = self.turned = 0.0            # deg lately: by the wheels, by the gyro the same way
+        self.piece = (self.t, self.L0, self.R0, self.head)
+        self.nose = self.ahead = self.wig = None # where it started to look like she's stuck; the wiggle
+        self.sure, self.again = 0.0, WIGGLE_AGAIN        # not stuck: no doubts before self.sure mm
 
     def still(self):
         return self.v == 0 and self.w == 0
@@ -113,6 +129,10 @@ class Cruise:
             rise = d - tof.base[n]
             self.hits[n] = self.hits[n] + 1 if rise > 25 else 0
             self.near[n] = self.near[n] + 1 if rise < -THING_RISE else 0
+            q = self.low[n]
+            q[0], q[1], q[2] = q[1], q[2], -rise
+            if min(q) <= THING_RISE:
+                self.close[n] = max(self.close[n], min(q))
             if self.edge is None and not self.undo and self.hits[n] >= 2 and (self.v > 0 or self.w):
                 self.edge = self.rem.edge = n
                 self.back = 0.0
@@ -129,9 +149,84 @@ class Cruise:
                 if time.ticks_diff(now, t) > 400:
                     raise SafetyStop("ToF %s stopped answering" % n)
 
+    def log_corners(self):
+        """Real numbers to set THING_RISE by: with nothing there, how far under the desk did THING_N readings in a row go?"""
+        self.f.log("corners: nearest without a thing left %d right %d mm (limit %d), standing still %s" % (
+            self.close["left"], self.close["right"], THING_RISE, self.f.tof.noise))
+
     def thing(self):
         """Corner with something standing at it, or None."""
-        return "left" if self.near["left"] >= 3 else "right" if self.near["right"] >= 3 else None
+        return "left" if self.near["left"] >= THING_N else "right" if self.near["right"] >= THING_N else None
+
+    def _spinning(self, now, l, r, h):
+        """The wheels turn her on paper, the gyro says no."""
+        t, l0, r0, h0 = self.piece
+        if time.ticks_diff(now, t) < 200:
+            return
+        self.piece = (now, l, r, h)
+        w = math.degrees(((r - r0) - (l - l0)) * fifi.MM_PER_COUNT / fifi.TRACK)
+        self.spun = 0.8 * self.spun + abs(w)
+        self.turned = 0.8 * self.turned + (h - h0 if w > 0 else h0 - h)       # the other way round counts against it (28 Dec: encoder disc off)
+        if self.spun > SPIN_DEG and self.turned < SPIN_SHARE * self.spun:
+            self._stuck()
+
+    def _stuck(self):
+        at, a = None, self.ahead
+        if self.wig:
+            at = self.wig[4]
+        elif self.v > 0:                         # caught before she got to wiggling. Turning on the spot: nothing to take back
+            at = self.nose or (a if a and a[3] - self.front < 0.3 * (self.run - a[0]) else None)
+        if at:
+            self.rem.slipped(at[1], at[2])       # what she counted since it began wasn't way
+        raise SafetyStop("STUCK: the wheels turn, she doesn't")
+
+    def _doubt(self, h):
+        """Driving on: does it look like she isn't getting anywhere? Then where that started, else None."""
+        p = self.f.imu.pitch
+        if p < NOSE_UP * 0.6:
+            self.nose = None
+        elif p > NOSE_UP and self.nose is None:
+            self.nose = (self.run, self.rem.x, self.rem.y, self.front, h)
+        a = self.ahead
+        if self.front > AHEAD_MAX:
+            self.ahead = None
+        elif a is None or abs(h - a[4]) > 8 or (self.run - a[0] > AHEAD_MM and a[3] - self.front > AHEAD_MM * 0.3):
+            self.ahead = (self.run, self.rem.x, self.rem.y, self.front, h)
+        if self.dist < self.sure:
+            return None
+        if self.nose and self.run - self.nose[0] > NOSE_MM:
+            return self.nose
+        if self.ahead and self.run - self.ahead[0] > AHEAD_MM:
+            return self.ahead
+        return None
+
+    def _wiggle(self, now, asked, vt, wt, l, r, h):
+        """Stop, a bit to the left by the wheels, back again. Returns what the wheels should do."""
+        if not asked:                            # let go / touched: she just stops
+            self.wig = None
+            return 0, 0
+        w = self.wig
+        if w[0] == 0:
+            if not self.still() or self.braked < 10:
+                return 0, 0
+            self.wig = w = (1, now, r - l, h, w[4])
+        if w[0] == 1:
+            by_wheels = math.degrees((r - l - w[2]) * fifi.MM_PER_COUNT / fifi.TRACK)
+            if by_wheels < WIGGLE and time.ticks_diff(now, w[1]) < 1500 and not self.thing():
+                return 0, WIGGLE_W
+            if h - w[3] < 0.4 * WIGGLE and not self.thing():      # her corner came to something: then she did turn
+                self._stuck()
+            self.wig = w = (2, now, 0, w[3], w[4])
+        if time.ticks_diff(now, w[1]) < 1500:
+            if h - w[3] > 1:
+                return 0, -WIGGLE_W
+            if self.thing():                     # her corner is still coming away from it
+                return 0, 0
+        self.wig = self.nose = self.ahead = None     # she moves: all fine
+        self.head = w[3]                         # exactly the way she was going
+        self.sure = self.dist + self.again
+        self.again *= 2
+        return vt, wt
 
     def step(self, vt, wt):
         """One 10 ms step towards vt [mm/s] and wt [deg/s, + = left]. Raises SafetyStop (motors: caller brakes)."""
@@ -152,14 +247,22 @@ class Cruise:
         if self.edge is not None:
             self.back -= ds
         self._sensors(now)
+        self._spinning(now, l, r, h)
         # what is allowed
         if self.edge is not None and not self.undo:
             vt, wt = min(0, vt), 0
+        asked = vt or wt
         if vt > 0:
             room = self.front - FRONT_KEEP
             vt = min(vt, math.sqrt(1000 * room)) if room > 0 else 0
             if vt < 25 or self.thing():
                 vt = 0
+        if self.wig is None and vt > 0 and self.v == vt and not self.undo:       # steady: speeding up looks like nose up too
+            at = self._doubt(h)
+            if at:
+                self.wig = (0, now, 0, h, at)
+        if self.wig is not None:
+            vt, wt = self._wiggle(now, asked, vt, wt, l, r, h)
         vt = max(vt, -REVERSE_MAX)
         a = (DEC if abs(vt) < abs(self.v) or vt * self.v < 0 else ACC) * dt
         self.v = min(vt, self.v + a) if vt > self.v else max(vt, self.v - a)
@@ -286,6 +389,22 @@ class Remote:
             c.append((self.x, self.y, self.h))
             if len(c) > 90:
                 c.pop(0)
+
+    def slipped(self, x, y):
+        """She was stuck: since x, y the wheels only spun."""
+        d = math.sqrt((self.x - x) ** 2 + (self.y - y) ** 2)
+        self.x, self.y = x, y
+        c = self.crumbs
+        while c and d > 0 and math.sqrt((c[-1][0] - x) ** 2 + (c[-1][1] - y) ** 2) > 5:
+            d -= 10                              # a crumb every 10 mm
+            c.pop()
+
+    def home(self, f, x, y, h):
+        """Something that doesn't move holds her there (the corner guide): that's where she is."""
+        self.odo(f)
+        self.x, self.y, self.h = x, y, h
+        self.edge = None
+        self.crumbs = []
 
     def lost(self):
         """She was lifted or pushed: x, y, heading don't fit the room any more."""
@@ -471,7 +590,7 @@ class Remote:
             side = c.thing()
             if vt <= 0 or (c.front > FRONT_KEEP + 60 and not side):
                 told = False
-            if vt > 0 and c.v == 0 and c.edge is None:
+            if vt > 0 and c.v == 0 and c.edge is None and c.wig is None:
                 self.m[9] = W_LTHING if side == "left" else W_RTHING if side else W_FRONT
                 if not told and c.still() and c.braked >= 20 and (side or c.front < FRONT_KEEP + 10):
                     told = True
@@ -493,6 +612,7 @@ class Remote:
             worst = max(worst, dt)
             time.sleep_ms(max(0, 10 - dt))
         f.stop()
+        c.log_corners()
         f.log("RC: %d mm, %d steps, %.1f ms each (worst %d), weave %.1f deg/s" % (c.dist, steps, work / max(1, steps), worst, c.weave()))
         return end
 
@@ -576,6 +696,39 @@ class Remote:
         self.crumbs = way
         f.log("backed off %d mm (%d wanted) to %d,%d, edge %s" % (c.dist, far, self.x, self.y, c.edge or "clear"))
 
+    # ---- once around, looking ----
+    def look(self, f):
+        """Turns once round on the spot; the head draws its map from what the sensors see. An edge or a thing at a corner: round the
+        other way instead, and if that's closed too, she stops looking. Turning in place her wheels stay where they are."""
+        for way in (1, -1, 0):
+            c = Cruise(self, f)
+            c.undo = True                        # the edge stop is here, not in step()
+            h = f.imu.heading
+            self.face(TURN_R if way > 0 else TURN_L)
+            t = t0 = time.ticks_ms()
+            shut = False
+            while abs(f.imu.heading - h) < (355 if way else 15) and time.ticks_diff(time.ticks_ms(), t) < 15000:
+                t0 = time.ticks_ms()
+                go = self.tick(f, 0, c.still())
+                if time.ticks_diff(time.ticks_ms(), t0) > 100:      # she just asked "fi?"
+                    c.t = f.imu.t = t0 = time.ticks_ms()
+                    for n in c.seen:
+                        c.seen[n] = t0
+                if not go:
+                    t = t0
+                if way and (max(c.hits.values()) >= 2 or c.thing()):
+                    shut = True
+                    break
+                c.step(0, LOOK_W * (way or 0.5) if go else 0)       # last: a little back, off what stopped her
+                time.sleep_ms(max(0, 10 - time.ticks_diff(time.ticks_ms(), t0)))
+            t = time.ticks_ms()
+            while not c.still() or time.ticks_diff(time.ticks_ms(), t) < 150:       # long enough for the head to read what's at her corner
+                self.beat(f)
+                c.step(0, 0)
+                time.sleep_ms(8)
+            if not shut:
+                break
+
     # ---- a route: drawn on the phone, or planned by the head ----
     def _legs(self, pts, mode):
         p = [pts[0]]
@@ -599,6 +752,14 @@ class Remote:
         if not seg:
             return
         self.begin()
+        if mode & LOOK:
+            self.look(f)
+            t = time.ticks_ms()
+            self.newpath = None                  # one from halfway round is old already
+            while self.newpath is None and time.ticks_diff(time.ticks_ms(), t) < 700:     # the head may know a better way now
+                self.tick(f, 0, True)
+                f.imu.update()
+                time.sleep_ms(10)
         c = Cruise(self, f)
         # wanted against real: pushing something, she'd count wheel slip as way
         want_v = want_w = 0.0
@@ -621,11 +782,11 @@ class Remote:
                 now = (self.x, self.y, self.h)
                 want_v += abs(c.v) * 0.01
                 want_w += abs(c.w) * 0.01
-                if not go:
-                    win = t0
-                if time.ticks_diff(t0, win) > 1200 or not go:
+                if not go or c.wig:              # touched, or finding out by herself whether she's stuck
+                    win, at, want_v, want_w = t0, now, 0.0, 0.0
+                if time.ticks_diff(t0, win) > 1200:
                     did, turned = math.sqrt((now[0] - at[0]) ** 2 + (now[1] - at[1]) ** 2), abs(_wrap(now[2] - at[2]))
-                    if go and ((want_v > 40 and did < 0.35 * want_v) or (want_v < 5 and want_w > 20 and turned < 0.3 * want_w)):
+                    if (want_v > 40 and did < 0.35 * want_v) or (want_v < 5 and want_w > 20 and turned < 0.3 * want_w):
                         raise SafetyStop("STUCK: wanted %d mm %d deg, did %d mm %d deg" % (want_v, want_w, did, turned))
                     want_v = want_w = 0.0
                     win, at = t0, now
@@ -648,6 +809,9 @@ class Remote:
                 a, b = p[j], p[j + 1]            # beyond the end it goes on straight: no swerving at the last mm
                 tx = a[0] + (b[0] - a[0]) * w / seg[j]
                 ty = a[1] + (b[1] - a[1]) * w / seg[j]
+                if j > i and math.sqrt((tx - x) ** 2 + (ty - y) ** 2) < LOOK_AHEAD / 2:      # she cut the corner and is there already: the next
+                    i += 1                                       # piece, or she turns round and round here (29 Dec, simulated)
+                    continue
                 off = _wrap(math.degrees(math.atan2(ty - y, tx - x)) - h)
                 if abs(off) > 55:
                     pivot = True
@@ -670,7 +834,7 @@ class Remote:
                     wt = max(-TURN[2], min(TURN[2], wt))
                     if c.front < FRONT_KEEP + 10:
                         raise SafetyStop("OBSTACLE in front: %d mm" % c.front)
-                if c.thing() and go and not c.still():
+                if c.thing() and go and not c.still() and not c.wig:
                     n = c.thing()
                     raise SafetyStop("OBSTACLE at the %s corner: %d mm (desk read %d)" % (n, f.tof.mm[n], f.tof.base[n]))
                 c.step(vt, wt)
@@ -681,6 +845,8 @@ class Remote:
             f.brake(150)
         except BaseException:
             f._halt()
+            c.log_corners()
             raise
+        c.log_corners()
         f.log("drawn route done: %d mm, ended %.0f mm from the end point, weave %.1f deg/s" % (
             sum(seg), math.sqrt((x - p[-1][0]) ** 2 + (y - p[-1][1]) ** 2), c.weave()))
