@@ -9,6 +9,13 @@ from machine import I2S, Pin
 
 RATE = 16000
 ATTACK_MS, RELEASE_MS = 4, 12      # soft start/end on every note: no clicks
+# 29 Dec (owner: sounds missing or cut off, only the "f" of a "fi", but never at switch-on): driving leaves small things all over
+# her memory, after ~50 cm the biggest free piece is only ~4 kB. The 8000 + 11200 byte blocks asked for here per sound didn't fit
+# any more = silence, or the last 250 ms gone. So: the buffers are made once, at import, and the driver gets a small one.
+RING = 2048                        # bytes in the driver's buffer = 64 ms
+_buf = array("h", bytes(2048))     # 1024 samples
+_mv = memoryview(_buf)             # slices count SAMPLES
+_quiet = bytes(512)
 _TAB_BITS = 8
 _SINE = array("h", [int(32767 * math.sin(2 * math.pi * i / (1 << _TAB_BITS))) for i in range(1 << _TAB_BITS)])
 
@@ -61,15 +68,24 @@ def render(notes, vol=1.0):
     return buf
 
 
+def _open():
+    return I2S(0, sck=Pin(6), ws=Pin(7), sd=Pin(8), mode=I2S.TX, bits=16, format=I2S.MONO, rate=RATE, ibuf=RING)
+
+
+def _flush(audio):
+    """write() returns once the data is IN the driver's buffer, deinit() then drops it (17 Dec: endings cut off) -> push it out."""
+    for _ in range((RING + 3200) // len(_quiet) + 1):
+        audio.write(_quiet)
+
+
 def play(name_or_notes, vol=1.0):
+    """The synth: needs one big block for the whole sound, so only for tests, not after driving."""
     notes = SOUNDS[name_or_notes] if isinstance(name_or_notes, str) else name_or_notes
     buf = render(notes, vol)
-    audio = I2S(0, sck=Pin(6), ws=Pin(7), sd=Pin(8), mode=I2S.TX, bits=16, format=I2S.MONO,
-                rate=RATE, ibuf=4000)
+    audio = _open()
     try:
         audio.write(buf)
-        audio.write(bytes(4000 + 3200))  # flush: write() returns once the data is IN the 4000-byte buffer,
-                                         # deinit() then drops it (17 Dec: endings cut off) -> push it out
+        _flush(audio)
     finally:
         audio.deinit()
 
@@ -77,21 +93,18 @@ def play(name_or_notes, vol=1.0):
 def say(name, vol=1.0):
     """Play a voice clip from flash: voice/<name>.pcm (raw 16 kHz 16-bit mono, made by voice/make_voice.py).
     vol < 1 scales it (slower: done in chunks)."""
-    audio = I2S(0, sck=Pin(6), ws=Pin(7), sd=Pin(8), mode=I2S.TX, bits=16, format=I2S.MONO,
-                rate=RATE, ibuf=8000)
-    buf = array("h", bytes(4096))   # 2048 samples; read straight into it, scale in place
-    mv = memoryview(buf)            # slices count SAMPLES. (17 Dec bug: array("h", memoryview_of_bytes) copies
-    v = int(max(0.0, vol) * 256)    # byte-by-byte -> every byte a sample: half speed, an octave low, "muffled")
-    try:
-        with open("voice/%s.pcm" % name, "rb") as fh:
+    v = int(max(0.0, vol) * 256)    # (17 Dec bug: array("h", memoryview_of_bytes) copies byte-by-byte -> every byte a
+    with open("voice/%s.pcm" % name, "rb") as fh:   # sample: half speed, an octave low, "muffled". Read straight into it.)
+        audio = _open()
+        try:
             while True:
-                m = fh.readinto(buf) // 2
+                m = fh.readinto(_buf) // 2
                 if not m:
                     break
                 if v < 256:
                     for i in range(m):
-                        buf[i] = (buf[i] * v) >> 8
-                audio.write(mv[:m])
-        audio.write(bytes(8000 + 3200))  # flush the 8000-byte buffer before deinit (17 Dec: words cut off)
-    finally:
-        audio.deinit()
+                        _buf[i] = (_buf[i] * v) >> 8
+                audio.write(_mv[:m])
+            _flush(audio)
+        finally:
+            audio.deinit()

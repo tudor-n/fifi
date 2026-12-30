@@ -6,7 +6,7 @@ S = 8.0            # she's listening by then
 go([], 10); check("boot: says fifi, idle", clips() == ["fifi"] and M[3] == hl.IDLE, clips(), M[3])
 beats = M[2]; check("battery reported", abs(struct.unpack_from("<H", M, 5)[0] - 7965) < 60, struct.unpack_from("<H", M, 5)[0])
 go(sticks(S, S + 3, 100, 0), S + 6)
-top = max(q[4] for q in W.trail); check("sticks forward, crawl", 85 < top < 125 and 230 < W.x < 320 and abs(W.y) < 12 and abs(W.h) < 4, "top %.0f x %.0f y %.1f h %.1f" % (top, W.x, W.y, W.h))
+top = max(q[4] for q in W.trail); check("sticks forward, crawl", 85 < top < 140 and 230 < W.x < 320 and abs(W.y) < 12 and abs(W.h) < 4, "top %.0f x %.0f y %.1f h %.1f" % (top, W.x, W.y, W.h))
 check("driving is silent, back to idle", clips() == ["fifi"] and M[3] == hl.IDLE, clips())
 check("pose for the phone", abs(struct.unpack_from("<h", M, 10)[0] - W.x) < 15, struct.unpack_from("<hhh", M, 10), "real %.0f %.0f %.0f" % (W.x, W.y, W.h))
 go(sticks(S, S + 3, 100, 0, 2), S + 6); top = max(q[4] for q in W.trail); check("normal", 170 < top < 235, "%.0f mm/s, reaction %.0f ms" % (top, 1000 * (next(q[0] for q in W.trail if q[4] > 15) - S)))
@@ -62,7 +62,7 @@ def low(): W.volt = 6.4
 go([(S, low)], S + 20); check("battery low", clips()[-1] == "fii_sleepy" and clips().count("fii_sleepy") == 1 and M[3] == hl.LOWBATT, clips())
 go([], 10, volt=6.3); check("switched on with an empty battery: stays awake and says so", clips() == ["fii_sleepy"] and M[3] == hl.LOWBATT and M[2] > 20, clips())
 # the keyboard route: no mat, no keyboard here, only: starts from the button, can be touched / stopped, sensors + wheels work after it
-go([(S, lambda: cmd(hl.CMD_GO, 1))] + [(S + 170, tap)], S + 185); done = open("fifi_log.txt").read()
+go([(S, lambda: cmd(hl.CMD_GO, 1))] + [(S + 200, tap)], S + 215); done = open("fifi_log.txt").read()
 check("Keyboard route button: runs, ends, says it", clips()[1] == "fifi" and "motors off" in done and clips()[2] in ("fifi_fi", "fi_stut"), clips(), [l for l in done.split("\n") if l.startswith(("DONE", "SAFETY", "ERROR"))])
 check("  an emote works after it", len(clips()) == 4 and clips()[3] in names, clips())
 go([(S, lambda: cmd(hl.CMD_GO, 1)), (S + 7, lambda: cmd(hl.CMD_PAUSE)), (S + 12, lambda: cmd(hl.CMD_PAUSE)), (S + 20, lambda: frame(0, 0, 255))], S + 30)

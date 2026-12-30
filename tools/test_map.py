@@ -68,6 +68,15 @@ trip("Stop on the phone", 900, 0, "stopped", desk=D, script=[(4, lambda: frame(0
 def lift(): W.held = True; W.roll = 25
 h = trip("lifted on the way", 900, 0, "stopped", desk=D, script=[(4, lift)]); check("  then she doesn't know where she is", h.info()["lost"] == 1 or M[7] >> 1 != 0, h.info())
 trip("box put down while she drives", 900, 0, "there", desk=D, script=[(3, lambda: W.boxes.append((500, -60, 600, 60)))])
+# looking around once something stopped her
+def looked(): return max(sum(abs(q[3] - p[3]) for p, q in zip(W.trail, W.trail[1:]) if q[0] > S and math.hypot(q[1] - x, q[2] - y) < 15) for x, y in {(round(q[1], -1), round(q[2], -1)) for q in W.trail if q[0] > S})      # most deg turned on one spot
+L = [(350, 50, 450, 160)]
+trip("free way: goes without looking round", 800, 0, "there", desk=D); check("  ", looked() < 60, "%.0f deg" % looked())
+h = trip("stopped at something, new place: looks round", 900, 200, "there", desk=D, boxes=L, low=L); check("  once around, on the spot", 330 < looked() < 700, "%.0f deg" % looked())
+i = h.info(); go([(S, lambda: h.c.map_place(1)), (S + .1, lambda: h.c.map_go(900, 200, 1))], S + 40, desk=D, boxes=L, low=L, each=lambda: W.done // 1000 % 20 == 0 and h.step()); check("  knows the place now: doesn't", NAV[h.info()["nav"]] == "there" and looked() < 150, NAV[h.info()["nav"]], "%.0f deg" % looked())
+E = (-300, -80, 1300, 500); h = trip("looks round next to an edge", 900, 200, "there", desk=E, boxes=L, low=L); p = h.pack(); x0, y0, w, n = struct.unpack_from("<hhhh", p, 2)
+check("  turns the other way at the edge, has it on the map", looked() > 200 and any(p[10 + k // 4] >> (k % 4 * 2) & 3 == 3 and abs((y0 + k // w) * 20 + 10 + 80) < 25 for k in range(w * n)), "%.0f deg" % looked())
+trip("touched while looking round", 900, 200, "there", desk=D, boxes=L, low=L, script=[(9.5, lambda: cmd(hl.CMD_PAUSE)), (14, lambda: cmd(hl.CMD_PAUSE))]); check("  stands still until touched again", abs(at(S + 13.8)[3] - at(S + 11)[3]) < 1 and looked() > 330, "%.0f deg" % looked())
 # a second trip on the same map: she knows it now, no more stops
 h = Head(); box = [(350, -300, 450, 80)]
 trip("map run 1", 800, 0, "there", desk=D, boxes=box, head=h); p = h.pack()

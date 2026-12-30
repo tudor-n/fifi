@@ -91,6 +91,9 @@ TOF_XSHUT = {"front": 22, "left": 16, "right": 20}   # AS BUILT, 28 Dec edge tes
 TOF_ADDR = {"front": 0x30, "left": 0x31, "right": 0x32}
 EDGE_RISE = {"left": 25, "right": 25}     # mm above the start-up baseline = the desk ends under that spot
 EDGE_N = 2                                # consecutive readings (~40 ms)
+THING_RISE = 12                           # mm nearer than the desk under a corner, THING_N readings in a row = something stands there
+THING_N = 3
+CORNER_NORMAL = {"left": (46, 62), "right": (29, 45)}     # on a flat desk: left 52-56, right 35-38 (63 left = her wheel at the edge)
 FRONT_STOP = 60                           # mm: something right in front (forward drives only)
 FRONT_N = 4
 GYRO_SCALE = 1.0                          # true rate / gyro rate; MPU-6500 sensitivity is +/-3 % from the
@@ -109,6 +112,7 @@ class Tofs:
     """The three ToF sensors in continuous mode. poll() is one cheap register read per sensor, so it can run
     every 10 ms control tick. check() raises SafetyStop on an edge under a corner or an obstacle in front."""
     NAMES = ("front", "left", "right")
+    things = False                         # check() also stops for a thing at a corner. Not on the keyboard route: that's right beside her
 
     def __init__(self):
         from machine import SoftI2C
@@ -129,6 +133,8 @@ class Tofs:
         self.mm = {n: None for n in self.NAMES}
         self.base = {}
         self.hits = {n: 0 for n in self.NAMES}
+        self.near = {"left": 0, "right": 0}
+        self.noise = {}                        # lowest, highest reading while standing still at the start
         self.errors = 0
         self.armed = {"front": True, "left": True, "right": True}
         self.peak = {"left": 0, "right": 0}    # highest corner readings, lowest front reading while checked
@@ -161,9 +167,17 @@ class Tofs:
                 raise SafetyStop("ToF %s gives no readings" % n)
             v.sort()
             self.base[n] = v[len(v) // 2]
+            self.noise[n] = (v[0], v[-1])
         for n in ("left", "right"):
             if self.base[n] > 90:
                 raise SafetyStop("ToF %s corner reads %d mm at start - not on the desk?" % (n, self.base[n]))
+
+    def odd(self):
+        """Corner whose desk reading isn't what it should be (at an edge, or the sensor moved), else None."""
+        for n in ("left", "right"):
+            if not CORNER_NORMAL[n][0] <= self.base[n] <= CORNER_NORMAL[n][1]:
+                return n
+        return None
 
     def check(self, forward):
         for n in self.poll():
@@ -177,6 +191,10 @@ class Tofs:
                 self.peak[n] = max(self.peak[n], v)
                 bad = v > self.base[n] + EDGE_RISE[n]
                 need = EDGE_N
+                self.near[n] = self.near[n] + 1 if self.things and v < self.base[n] - THING_RISE else 0
+                if self.near[n] >= THING_N:
+                    self.near[n] = 0
+                    raise SafetyStop("OBSTACLE at the %s corner: %d mm (desk read %d)" % (n, v, self.base[n]))
             self.hits[n] = self.hits[n] + 1 if (bad and self.armed[n]) else 0
             if self.hits[n] >= need:
                 self.hits[n] = 0
