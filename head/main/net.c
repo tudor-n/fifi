@@ -32,6 +32,7 @@
 #include "face.h"
 #include "link.h"
 #include "map.h"
+#include "maps.h"
 #include "screens.h"
 #include "settings.h"
 #include "bsp/esp-bsp.h"
@@ -366,19 +367,61 @@ static esp_err_t ws_check(httpd_req_t *r)
     return ESP_FAIL;
 }
 #define WS_MAX 800
+#define BIG_MAX (MAPS_LINES_MAX > MAPS_IN_MAX ? MAPS_LINES_MAX : MAPS_IN_MAX)      // and the list: 1600
+static esp_err_t ws_send(httpd_req_t *r, httpd_ws_type_t type, void *b, int n)
+{
+    httpd_ws_frame_t f = {.type = type, .payload = b, .len = n};
+    return httpd_ws_send_frame(r, &f);
+}
+static esp_err_t ws_r(httpd_req_t *r, maps_r how, int i)          // i -1 = without a number
+{
+    static const char *const R[] = {"ok", "moving", "busy", "full", "old", "bad"};
+    char s[40];
+    int n = snprintf(s, sizeof s, how == M_OK && i >= 0 ? "{\"r\":\"%s\",\"i\":%d}" : "{\"r\":\"%s\"}", R[how], i);
+    return ws_send(r, HTTPD_WS_TYPE_TEXT, s, n);
+}
+// Her maps and saved lines. "n" = the list; "n,i" = map i ("D"); "u,i" use, "x,i" delete, "c,i" copy, "w" = a new one by driving, from here;
+// "a,1,k" = she stands on start point k, "a,2" = she hasn't moved; "k" = her lines ("L"), "y,slot" = delete one. big: BIG_MAX bytes.
+// false = none of these
+static bool ws_maps(httpd_req_t *r, const char *s, uint8_t *big, esp_err_t *e)
+{
+    int i = -1;
+    char more;
+    bool one = !s[1], num = sscanf(s + 1, ",%d%c", &i, &more) == 1;       // "x" / "x,12" and nothing after it
+    if (!s[0] || !strchr("nuxcwaky", s[0])) return false;
+    maps_r how = M_BAD;
+    if (s[0] == 'n' && one) { *e = ws_send(r, HTTPD_WS_TYPE_TEXT, big, maps_list((char *)big, MAPS_LIST_MAX)); return true; }
+    if (s[0] == 'k' && one) { *e = ws_send(r, HTTPD_WS_TYPE_BINARY, big, maps_lines(big)); return true; }
+    if (s[0] == 'n' && num) {
+        int n = maps_get(i, big);
+        if (n) { *e = ws_send(r, HTTPD_WS_TYPE_BINARY, big, n); return true; }
+    } else if (s[0] == 'u' && num) how = maps_use(i);
+    else if (s[0] == 'x' && num) how = maps_delete(i);
+    else if (s[0] == 'c' && num) how = maps_copy(i);
+    else if (s[0] == 'w' && one) how = maps_new_here();
+    else if (s[0] == 'y' && num) how = maps_line_delete(i);
+    else if (sscanf(s, "a,1,%d%c", &i, &more) == 1) how = maps_put(i);
+    else if (!strcmp(s, "a,2")) how = moving() || map_info().nav == NAV_GOING ? M_MOVING : map_same() ? M_OK : M_BAD;
+    *e = ws_r(r, how, -1);          // an old page's "a,0" and "a,1" end here: bad, and nothing has happened
+    return true;
+}
 static esp_err_t h_ws(httpd_req_t *r)
 {
     static char s[WS_MAX + 1];                      // one server task: one at a time
     static int driver = -1;                         // the phone that has the sticks
     static int64_t driver_at, awake;
     static int16_t xy[ROUTE_MAX][2];
+    static uint8_t *big;                            // maps and lines, in and out
     if (r->method == HTTP_GET) return ESP_OK;       // just connected
     httpd_ws_frame_t f = {0};
-    if (httpd_ws_recv_frame(r, &f, 0) != ESP_OK || f.len > WS_MAX) return ESP_FAIL;
-    f.payload = (uint8_t *)s;
-    if (f.len && httpd_ws_recv_frame(r, &f, WS_MAX) != ESP_OK) return ESP_FAIL;
-    if (f.type != HTTPD_WS_TYPE_TEXT) return ESP_OK;
-    s[f.len] = 0;
+    if (httpd_ws_recv_frame(r, &f, 0) != ESP_OK) return ESP_FAIL;
+    bool bin = f.type == HTTPD_WS_TYPE_BINARY;
+    size_t max = bin ? MAPS_IN_MAX : WS_MAX;
+    if (!f.final || (!bin && f.type != HTTPD_WS_TYPE_TEXT) || f.len > max) return ESP_FAIL;      // also a message in pieces
+    if (!big) big = heap_caps_malloc(BIG_MAX, MALLOC_CAP_SPIRAM);
+    if (!big) return ESP_FAIL;
+    f.payload = bin ? big : (uint8_t *)s;
+    if (f.len && httpd_ws_recv_frame(r, &f, max) != ESP_OK) return ESP_FAIL;
     int64_t now = esp_timer_get_time();
     if (now - awake > 10000000) {                   // quick answers while a phone is there
         awake = now;
@@ -386,8 +429,16 @@ static esp_err_t h_ws(httpd_req_t *r)
         esp_timer_stop(calm_t);
         esp_timer_start_once(calm_t, 60 * 1000000LL);
     }
+    if (bin) {                                      // "D" = save this map, "R" = save this line
+        int i = -1;
+        maps_r how = !f.len ? M_BAD : big[0] == 'D' ? maps_save(big, f.len, &i) : big[0] == 'R' ? maps_line_save(big, f.len, &i) : M_BAD;
+        return ws_r(r, how, i);
+    }
+    s[f.len] = 0;
+    esp_err_t e;
+    if (ws_maps(r, s, big, &e)) return e;
     // "p" = just tell me; "d,throttle,steering,mode" (mode + 4 = safety off, + 8 * n = n * 20 mm/s); "s" = stop; "r,mode,x,y,x,y,..." in mm, from where she stands;
-    // "g,mode,x,y" = find your own way there (map); "a,0|1|2" = map_place(); "m" = the map, please (binary answer);
+    // "g,mode,x,y" = find your own way there (map); "m" = what she has seen of the map, please (binary answer);
     // "v,0..100,0|1" = volume (1 = say it, not while she moves); "b,10..100" = brightness. Any phone may set both
     int me = httpd_req_to_sockfd(r);
     bool mine = driver == me || now - driver_at > 1500000, refused = false;
@@ -396,8 +447,7 @@ static esp_err_t h_ws(httpd_req_t *r)
         static uint8_t *o;
         if (!o) o = heap_caps_malloc(MAP_PACK_MAX, MALLOC_CAP_SPIRAM);
         if (!o) return ESP_FAIL;
-        httpd_ws_frame_t m = {.type = HTTPD_WS_TYPE_BINARY, .payload = o, .len = map_pack(o)};
-        return httpd_ws_send_frame(r, &m);
+        return ws_send(r, HTTPD_WS_TYPE_BINARY, o, map_pack(o));
     }
     if (s[0] == 's') { map_stop(); link_drive(0, 0, 255); link_send(CMD_STOP, 0); }       // anybody may stop her
     else if (s[0] == 'd' && sscanf(s, "d,%d,%d,%d", &a, &b, &c) == 3 && abs(a) <= 100 && abs(b) <= 100 && c > 0 && c < 255 && ((c & 3) == 1 || (c & 3) == 2)) {
@@ -420,20 +470,21 @@ static esp_err_t h_ws(httpd_req_t *r)
         refused = !mine || *q || moving() || !link_path(xy, n, s[2] - '0');
     } else if (s[0] == 'g' && sscanf(s, "g,%d,%d,%d", &c, &a, &b) == 3 && (c == 1 || c == 2) && abs(a) < 5000 && abs(b) < 5000)
         refused = !mine || moving() || !map_go(a, b, c);
-    else if (s[0] == 'a' && s[2] >= '0' && s[2] <= '2' && !moving()) map_place(s[2] - '0');
     else if (s[0] == 'v' && sscanf(s, "v,%d,%d", &a, &b) == 2 && a >= 0 && a <= 100 && (b == 0 || b == 1)) settings_volume(a, b && !moving());
     else if (s[0] == 'b' && sscanf(s, "b,%d", &a) == 1 && a >= 10 && a <= 100) settings_light(a);
     body_t k = link_body();
     map_info_t i = map_info();
     settings_t set = settings_get();
+    maps_state_t m = maps_state();
     int n = snprintf(s, sizeof s,
                      "{\"on\":%d,\"st\":%d,\"f\":%d,\"mv\":%d,\"pc\":%d,\"x\":%d,\"y\":%d,\"h\":%d,\"v\":%d,\"fr\":%d,\"l\":%d,\"r\":%d,"
                      "\"why\":%d,\"tof\":%d,\"busy\":%d,\"no\":%d,\"th\":\"%s\","
-                     "\"lost\":%d,\"nav\":%d,\"tr\":%d,\"bx\":%d,\"by\":%d,\"ver\":%u,\"vol\":%d,\"li\":%d}",
+                     "\"lost\":%d,\"nav\":%d,\"tr\":%d,\"bx\":%d,\"by\":%d,\"ver\":%u,\"vol\":%d,\"li\":%d,"
+                     "\"map\":%d,\"rev\":%u,\"lv\":%u,\"learn\":%d,\"kp\":%d,\"sv\":%d}",
                      k.online, k.state, face_now(), k.mv, k.mv > 3000 ? battery_percent() : -1, i.x, i.y, i.h, k.speed, k.front, k.left, k.right,
-                     k.why, k.flags & 1, !mine, refused, theme_name(), i.lost, i.nav, i.tries, i.bx, i.by, i.ver, set.volume, set.light);
-    httpd_ws_frame_t o = {.type = HTTPD_WS_TYPE_TEXT, .payload = (uint8_t *)s, .len = n};
-    return httpd_ws_send_frame(r, &o);
+                     k.why, k.flags & 1, !mine, refused, theme_name(), i.lost, i.nav, i.tries, i.bx, i.by, i.ver, set.volume, set.light,
+                     m.cur, m.rev, m.lv, m.learn, i.lost && i.same_ok, m.unsaved);
+    return ws_send(r, HTTPD_WS_TYPE_TEXT, s, n);
 }
 
 void net_start(void)
