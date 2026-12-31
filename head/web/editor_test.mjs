@@ -41,6 +41,9 @@ const type = async (n, t) => { await js(`document.querySelectorAll("#etype input
 const DESK = { k: 1, x0: -300, y0: -700, x1: 300, y1: 700 }, plain = (more = {}) => ({ i: 0, learn: 0, rev: 0, name: "Desk 1", rects: [DESK], lines: [], starts: {}, dock: null, ...more });
 const fresh = (...maps) => set({ maps: maps.length ? maps : [plain({ name: "My map", rects: [], learn: 1, starts: { A: [0, 0, 0] } })], cur: 0, st: 1, nav: 0, f: 0 });
 
+// her maps' revs: a new map's starts anywhere (R12), so only "as it was" and "exactly one more" say something
+const revOf = i => book().maps[i]?.rev, more = (now, was) => now === ((was + 1) & 65535);
+
 // ---- a new one ----
 fresh(); await edit(); await shot("new");
 check("new: named, desk selected, its size stands on it", await txt("#ename") === "Desk 1" && await txt("#esize") === "120 x 60 cm", await txt("#ename"), await txt("#esize"));
@@ -79,7 +82,7 @@ await js("Editor.close()");
 fresh(plain()); await edit(book().maps[0]);
 await tool("thing"); check("obstacle: 20 x 20 in the middle, selected", await txt("#esize") === "20 x 20 cm", await txt("#esize")); await shot("obstacle");
 await move([0, 0], [100, -700]); await shot("obstacle-half-off");
-{ const m = await save(); check("half off the desk is allowed; her map keeps its id", m.i === 0 && rect(m.rects[1]) === "0,-800,200,-600" && m.rects[1].k === 2 && rect(m.rects[0]) === rect(DESK), str(m.rects)); check("  no second map, rev went up", book().maps.length === 1 && book().maps[0].rev === 1); }
+{ const was = revOf(0), m = await save(); check("half off the desk is allowed; her map keeps its id", m.i === 0 && rect(m.rects[1]) === "0,-800,200,-600" && m.rects[1].k === 2 && rect(m.rects[0]) === rect(DESK), str(m.rects)); check("  no second map, rev went up", book().maps.length === 1 && more(revOf(0), was), was, revOf(0)); }
 await edit(book().maps[0]); await move([-100, 300], [100, 300]); check("a desk that isn't selected doesn't move, it gets selected", await txt("#esize") === "140 x 60 cm" && !(await js("Editor.changed()")), await txt("#esize"));
 await move([100, -700], [100, 0]); check("what stands on it comes before the selected desk", await txt("#esize") === "20 x 20 cm", await txt("#esize"));
 await poke(await px(-150, 500)); await move([-150, 500], [-50, 500]);
@@ -205,14 +208,14 @@ await save(); await sleep(200); await answer(1); check("  Save as new: two maps,
 
 // ---- the answer gets lost ----
 fresh(); await edit(); await tool("thing"); set({ silent: true }); await tap("#esave"); await sleep(200); await shot("saving"); check("no answer yet: nothing can be changed", await off("#eundo") && await off("[data-t=thing]") && await js("Editor.changed()")); await sleep(3200);
-check("lost: said, the drawing stays", await say() === NO && await isOpen() && book().maps.length === 2, await say(), book().maps.length);
+check("lost: said, the drawing stays", await say() === NO && await isOpen() && book().maps.length === 2, await say(), book().maps.length); const first = book().maps[1];
 await tap("#esave"); await sleep(3400); check("  still no answer: still not sent twice", await say() === NO && book().maps.length === 2, await say(), book().maps.length);
-set({ silent: false }); await sleep(1800); await tap("#esave"); await sleep(1200); check("  Save again: one map, not two", book().maps.length === 2 && !(await isOpen()) && await js("shut") === 1, str(book().maps.map(m => m.name)));
-fresh(); await edit(); set({ silent: true }); await tap("#esave"); await sleep(3400); check("lost, nothing drawn since: counts as changed", await js("Editor.changed()")); set({ silent: false }); await sleep(1800);
-await js("window.realAsk = askIt; askIt = async t => t === 'n' ? realAsk(t) : null"); await tap("#esave"); await sleep(900); check("  the list comes, the map doesn't: still not known, not sent", await say() === NO && saves() === 1 && await isOpen(), await say(), saves()); await js("askIt = realAsk"); await tool("thing"); await tap("#esave"); await sleep(1200);
-check("  drawn on in between: the same map, with that", book().maps.length === 2 && book().maps[1].rects.length === 2 && !(await isOpen()), str(book().maps));
-fresh(plain()); await edit(book().maps[0]); await tool("thing"); set({ silent: true }); await tap("#esave"); await sleep(3400); set({ silent: false }); await sleep(1800); await tap("#esave"); await sleep(1200);
-check("  an old map: not taken for another phone's change", !(await isOpen()) && book().maps.length === 1 && book().maps[0].rev === 1 && book().maps[0].rects.length === 2, str(book().maps));
+set({ silent: false }); await sleep(1800); await tap("#esave"); await sleep(1200); check("  Save again: one map, not two, and not saved a second time", book().maps.length === 2 && str(book().maps[1]) === str(first) && !(await isOpen()) && await js("shut") === 1, first?.rev, str(book().maps.map(m => [m.name, m.rev])));
+let before; fresh(); await edit(); set({ silent: true }); await tap("#esave"); await sleep(3400); check("lost, nothing drawn since: counts as changed", await js("Editor.changed()")); set({ silent: false }); await sleep(1800);
+await js("window.realAsk = askIt; askIt = async t => t === 'n' ? realAsk(t) : null"); await tap("#esave"); await sleep(900); check("  the list comes, the map doesn't: still not known, not sent", await say() === NO && saves() === 1 && await isOpen(), await say(), saves()); await js("askIt = realAsk"); before = book().maps[1]; await tool("thing"); await tap("#esave"); await sleep(1200);
+check("  drawn on in between: the same map, with that", book().maps.length === 2 && book().maps[1].i === before.i && more(revOf(1), before.rev) && book().maps[1].rects.length === 2 && !(await isOpen()), before.rev, str(book().maps));
+fresh(plain({ rev: 65535 })); before = book().maps[0]; await edit(before); await tool("thing"); set({ silent: true }); await tap("#esave"); await sleep(3400); set({ silent: false }); await sleep(1800); await tap("#esave"); await sleep(1200);
+check("  an old map: not taken for another phone's change", !(await isOpen()) && book().maps.length === 1 && more(revOf(0), before.rev) && book().maps[0].rects.length === 2, before.rev, str(book().maps));
 fresh(); await edit(); await js("window.real = saveIt; saveIt = async () => ({ r: 'lost' })"); await tap("#esave"); await sleep(200); check("never got there", await say() === NO && book().maps.length === 1); await js("saveIt = real"); await tap("#esave"); await sleep(900); check("  Save again: it's there, once", book().maps.length === 2 && !(await isOpen()), book().maps.length);
 
 // ---- she starts to move ----
