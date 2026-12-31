@@ -24,7 +24,7 @@ static void map_task(void *arg)                 // plans her ways; keeps the map
     while (1) {
         vTaskDelay(pdMS_TO_TICKS(100));
         map_tick();
-        settings_tick();
+        if (!link_moving(link_body())) settings_tick();    // writing flash stalls the chip: not while she drives, it waits
         int64_t now = esp_timer_get_time() / 1000000;
         if (link_moving(link_body()) || map_info().nav == NAV_GOING) busy = now;
         else if (map_worth_saving() && now - busy > 8 && now - saved > 30) { saved = now; store_map_save(); }

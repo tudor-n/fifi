@@ -105,8 +105,9 @@ def say(name, vol=1.0):
     v = int(max(0.0, vol) * 256) * _level >> 8
     if not v:
         return                      # silent: the amp stays off
-                                    # (17 Dec bug: array("h", memoryview_of_bytes) copies byte-by-byte -> every byte a
-    with open("voice/%s.pcm" % name, "rb") as fh:   # sample: half speed, an octave low, "muffled". Read straight into it.)
+    # (17 Dec bug: array("h", memoryview_of_bytes) copies byte-by-byte -> every byte a
+    # sample: half speed, an octave low, "muffled". Read straight into it.)
+    with open("voice/%s.pcm" % name, "rb") as fh:
         audio = _open()
         try:
             while True:
