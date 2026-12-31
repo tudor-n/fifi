@@ -60,6 +60,7 @@ int main(int c, char **v)
     lv_display_set_flush_cb(d, flush);
     lv_indev_t *in = lv_indev_create(); lv_indev_set_type(in, LV_INDEV_TYPE_POINTER); lv_indev_set_read_cb(in, rd);
     face_create(lv_screen_active()); screens_create(lv_screen_active());
+    settings_load(); check("nothing saved: 100 / 100", settings_get().volume == 100 && settings_get().light == 100);
     run(1500); shot("idle");
     for (int i = 1; i < FACE_COUNT; i++) { screens_command(face_name(i)); run(i == FACE_ARRIVED ? 1500 : 1400); shot(face_name(i)); }
     body = (body_t){.online = true, .state = ST_UPDATE, .mv = 8000, .mood = 255}; run(1700); shot("asleep-battery");
@@ -77,7 +78,7 @@ int main(int c, char **v)
     swipe(240, 400, 0, -250); run(900); check("swipe up = status", face_now() == FACE_STATUS); shot("status-offline");
     body = (body_t){.online = true, .state = ST_IDLE, .mv = 8000}; run(900); shot("status-online"); body = (body_t){0};
     swipe(240, 100, 0, 250); run(500); check("swipe down closes it", face_now() == FACE_IDLE);
-    swipe(240, 400, 0, -250); run(500); tap(150, 40); run(900); shot("themes-appy");
+    swipe(240, 400, 0, -250); run(500); tap(250, 40); run(900); shot("themes-appy");          // third tab
     static const char *N[THEME_N] = {"appy", "appy-mono", "fifi", "fifi-black", "system"};
     for (int i = 1; i <= THEME_N; i++) {
         int k = i % THEME_N; char f[40];
@@ -85,9 +86,34 @@ int main(int c, char **v)
         check(N[k], !strcmp(theme_name(), N[k]) && !strcmp(saved, N[k]) && face_now() == FACE_STATUS);
         snprintf(f, 40, "themes-%s", N[k]); shot(f);
     }
-    tap(60, 40); run(700); shot("tab-status"); swipe(400, 300, -250, 0); run(500); tap(120, 414); run(300); check("swipe to the theme tab", !strcmp(theme_name(), "system"));
-    tap(120, 190); swipe(100, 300, 250, 0); run(300); check("swipe back to status, still open", face_now() == FACE_STATUS);
+    tap(60, 40); run(700); shot("tab-status"); swipe(400, 300, -250, 0); swipe(400, 300, -250, 0); run(500); tap(120, 414); run(300); check("two swipes to the theme tab", !strcmp(theme_name(), "system"));
+    tap(120, 190); swipe(100, 300, 250, 0); swipe(100, 300, 250, 0); run(300); check("two swipes back to status, still open", face_now() == FACE_STATUS);
     swipe(240, 100, 0, 250); run(500); check("swipe down closes it", face_now() == FACE_IDLE && !strcmp(theme_name(), "appy"));
+    // the Settings tab: volume and brightness
+    settings_volume(100, false); settings_light(100);
+    swipe(240, 400, 0, -250); run(500); swipe(400, 120, -250, 0); run(500);
+    check("swipe left from status = settings", face_now() == FACE_STATUS);
+    vol_say = false; tap(240, 216); check("tap in the middle = 50 %", settings_get().volume == 50 && vol_say);
+    swipe(240, 216, 230, 0); check("drag to the right end = 100 %, still settings", settings_get().volume == 100);
+    swipe(240, 216, -230, 0); check("drag to the left end = off", settings_get().volume == 0);
+    run(600); shot("settings-off");
+    swipe(240, 360, -230, 0); check("brightness stops at 10 %", settings_get().light == 10 && settings_get().volume == 0);
+    swipe(240, 216, 60, 250); run(500); check("finger leaves the bar downwards: stays open", face_now() == FACE_STATUS);
+    settings_volume(35, false); run(600); shot("settings-from-phone");               // set elsewhere: the bar follows
+    check("  the bar is filled that far", fb[216 * 480 + 100] != fb[216 * 480 + 300]);
+    vol_n = 0; pt.x = 240; pt.y = 216; fingers = 1; run(500); check("held still: told once, not said", settings_get().volume == 50 && vol_n == 1 && !vol_say);
+    pt.x = 400; run(100); check("dragging: not said yet", settings_get().volume == 85 && !vol_say);
+    fingers = 0; run(60); check("lifted: she says it", settings_get().volume == 85 && vol_say);
+    settings_volume(70, false); settings_light(40); run(600); shot("tab-settings");
+    swipe(100, 120, 250, 0); run(300); tap(240, 216); check("swipe right = status, no bars there", face_now() == FACE_STATUS && settings_get().volume == 70);
+    tap(150, 40); run(300); tap(240, 216); check("tap the Settings tab", settings_get().volume == 50);
+    swipe(400, 120, -250, 0); run(300); tap(120, 414); run(300); check("swipe left goes on to theme", !strcmp(theme_name(), "system"));
+    tap(120, 190); tap(150, 40); run(300);
+    swipe(240, 60, 0, 250); run(500); check("swipe down from the top closes settings", face_now() == FACE_IDLE);
+    screens_command("settings"); run(500); pt.x = 240; pt.y = 216; fingers = 1; run(100);
+    body = (body_t){.online = true, .state = ST_ROUTE, .mv = 8000, .mood = 255}; run(300); pt.x = 400; run(100); fingers = 0; run(100);
+    check("she drives off mid-drag: the bar lets go", face_now() == FACE_DRIVING && settings_get().volume == 50 && !vol_say);
+    body = (body_t){0}; run(500); settings_volume(100, false); settings_light(100); run(100);
     fingers = 3; run(2300); fingers = 0; run(500); check("three fingers = debug", face_now() == FACE_NONE); shot("debug");
     fingers = 3; run(2300); fingers = 0; run(700); check("again closes it", face_now() == FACE_IDLE);
 #define BODY(...) (body = (body_t){.online = true, .mv = 8000, .mood = 255, __VA_ARGS__})
@@ -119,7 +145,6 @@ int main(int c, char **v)
     }
     screens_command("auto"); run(2500); check("idle again after 3000 random touches", face_now() == FACE_IDLE);
     body = (body_t){0};
-    settings_load(); check("nothing saved: 100 / 100", settings_get().volume == 100 && settings_get().light == 100);
     stored = true; kept = (settings_t){40, 70}; settings_load();
     check("saved ones are loaded, the volume passed on", settings_get().volume == 40 && settings_get().light == 70 && vol_p == 40 && !vol_say);
     settings_volume(150, false); settings_light(3); check("limits", settings_get().volume == 100 && settings_get().light == 10);
@@ -130,9 +155,14 @@ int main(int c, char **v)
     check("let go: she says it, nothing new to save", vol_n == 1 && vol_say && saves == 1);
     settings_light(60); run(200); check("backlight follows", light == 60);
     run(61000); check("dimmed after 60 s", light == 30); settings_light(50); run(200); check("a change wakes her", light == 50);
-    settings_light(20); run(61000); check("dimmed: never brighter than set", light == 20); settings_light(100); settings_volume(100, false);
+    settings_light(20); run(61000); check("dimmed: never brighter than set", light == 20);
+    settings_light(50); run(61000); int dim = light; tap(200, 240); run(200); check("a tap wakes a dimmed screen", dim == 30 && light == 50);
+    BODY(.state = ST_IDLE); run(1000); tap(200, 240); tap(200, 240); run(900); check("menu open", face_now() == FACE_MENU);
+    run(20500); check("an untouched menu goes away after 20 s", face_now() == FACE_IDLE); body = (body_t){0}; run(500);
+    settings_light(100); settings_volume(100, false);
     for (int i = 0; i < THEME_N; i++) {
         char f[40]; snprintf(f, 40, "theme %s", N[i]); screens_command(f); run(500);
+        snprintf(f, 40, "settings-%s", N[i]); screens_command("settings"); run(900); shot(f);
         snprintf(f, 40, "bubble-%s", N[i]); screens_command("bubble"); run(900); shot(f);
         snprintf(f, 40, "arrived-%s", N[i]); screens_command("arrived"); run(1500); shot(f);
         snprintf(f, 40, "delivery-%s", N[i]); screens_command("delivery"); run(4500); shot(f);

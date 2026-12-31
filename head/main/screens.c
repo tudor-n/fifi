@@ -24,7 +24,7 @@ LV_FONT_DECLARE(inter_20)
 LV_FONT_DECLARE(inter_15)
 LV_FONT_DECLARE(mono_17)
 
-typedef enum { S_NONE, S_MENU, S_STATUS, S_THEME, S_BUBBLE, S_DELIVERY, S_DEBUG } sheet_t;
+typedef enum { S_NONE, S_MENU, S_STATUS, S_SETTINGS, S_THEME, S_BUBBLE, S_DELIVERY, S_DEBUG } sheet_t;
 static const struct { const char *name, *note; uint8_t route; } PLACE[] = {{"Keyboard route", "from her corner", 1}};    // CMD_GO number
 #define PLACES (int)(sizeof PLACE / sizeof PLACE[0])
 
@@ -238,24 +238,33 @@ static void fill_status(void)
         lv_obj_align_to(v_dot[i], v_val[i], LV_ALIGN_OUT_LEFT_MID, -10, 0);
     }
 }
-// Status and Theme share one page: two tabs at the top (tap, or swipe sideways)
+// Status, Settings and Theme share one page: tabs at the top (tap, or swipe sideways)
 #define TAB_H 78
-#define TAB_X 112
+static lv_obj_t *v_tab[3];
 static void tabs(int on)
 {
-    static const char *T[2] = {"Status", "Theme"};
-    for (int i = 0; i < 2; i++) {
-        int x = 28 + (i ? 96 : 0);
-        lv_obj_t *l = label(sheet, x, 24, T[i], &inter_sb_22, i == on ? TH.eye : TH.muted, 0);
+    static const char *T[3] = {"Status", "Settings", "Theme"};
+    for (int i = 0, x = 28; i < 3; i++) {
+        lv_obj_t *l = v_tab[i] = label(sheet, x, 24, T[i], &inter_sb_22, i == on ? TH.eye : TH.muted, 0);
         lv_obj_update_layout(l);
         if (i == on) box(sheet, x, 54, lv_obj_get_width(l), 3, 1, TH.accent);
+        x += lv_obj_get_width(l) + 24;
     }
+}
+static int tab_at(int x)                            // -1 = past the last one
+{
+    for (int i = 0; i < 3; i++) {
+        lv_area_t a;
+        lv_obj_get_coords(v_tab[i], &a);
+        if (x <= a.x2 + (i < 2 ? 12 : 24)) return i;
+    }
+    return -1;
 }
 static void open_theme(void)
 {
     static const char *T[THEME_N] = {"appy", "appy mono", "fifi", "fifi black", "System"};
     new_sheet(S_THEME, FACE_STATUS);
-    tabs(1);
+    tabs(2);
     for (int i = 0; i < THEME_N; i++) {             // every tile in its own colours
         theme_t t;
         bool on = !strcmp(theme_at(i, &t), theme_name());
@@ -293,6 +302,54 @@ static void open_status(void)
         v_dot[i] = box(c, 0, 0, 10, 10, 5, TH.ok);
     }
     fill_status();
+}
+
+// two bars: 0 volume, 1 brightness. Plain boxes, so every touch still lands in on_touch()
+#define BAR_X 16
+#define BAR_W 448
+#define BAR_H 72
+#define BAR_Y(i) (180 + 144 * (i))
+static lv_obj_t *v_bar[2], *v_num[2];
+static int drag = -1;                               // the bar under the finger: it keeps the press until the finger lifts
+static void fill_settings(void)
+{
+    settings_t s = settings_get();
+    for (int i = 0; i < 2; i++) {
+        int p = i ? s.light : s.volume;
+        char t[8] = "Off";
+        if (p) snprintf(t, sizeof t, "%d %%", p);
+        set_text(v_num[i], t);
+        lv_obj_set_width(v_bar[i], LV_MAX(32, BAR_W * p / 100));      // narrower would poke out of the round corners
+        if (p) lv_obj_remove_flag(v_bar[i], LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(v_bar[i], LV_OBJ_FLAG_HIDDEN);
+    }
+}
+static void open_settings(void)
+{
+    static const char *T[2] = {"Volume", "Brightness"};
+    new_sheet(S_SETTINGS, FACE_STATUS);
+    tabs(1);
+    for (int i = 0; i < 2; i++) {
+        label(sheet, 24, BAR_Y(i) - 34, T[i], &inter_20, TH.muted, 0);
+        v_num[i] = label(sheet, 0, 0, "", &inter_20, TH.eye, 0);
+        lv_obj_align(v_num[i], LV_ALIGN_TOP_RIGHT, -24, BAR_Y(i) - 34);
+        box(sheet, BAR_X, BAR_Y(i), BAR_W, BAR_H, 16, TH.surface);
+        v_bar[i] = box(sheet, BAR_X, BAR_Y(i), BAR_W, BAR_H, 16, TH.muted);
+    }
+    fill_settings();
+}
+static int bar_at(lv_point_t p)
+{
+    for (int i = 0; open_ == S_SETTINGS && i < 2; i++)
+        if (p.x >= BAR_X && p.x < BAR_X + BAR_W && p.y >= BAR_Y(i) && p.y < BAR_Y(i) + BAR_H) return i;
+    return -1;
+}
+static void slide(int x)                            // the held bar follows the finger, in steps of 5
+{
+    int v = LV_CLAMP(drag ? 10 : 0, ((x - BAR_X) * 20 + BAR_W / 2) / BAR_W * 5, 100);
+    settings_t s = settings_get();
+    if (v == (drag ? s.light : s.volume)) return;
+    if (drag) settings_light(v); else settings_volume(v, false);
+    fill_settings();
 }
 
 static void fill_debug(void)
@@ -365,6 +422,7 @@ static void start_tour(void)
 }
 
 // ---- touch ----
+static void open_tab(int i) { if (i == 0) open_status(); else if (i == 1) open_settings(); else open_theme(); }
 static void delivery_choice(int i) { close_sheet(); if (i == 0) face_play(FACE_LOVE, 2400); }
 static int64_t tap_at;                              // one tap so far: it goes to the body when no second one follows
 static void on_tap(lv_point_t p, bool twice)
@@ -372,10 +430,9 @@ static void on_tap(lv_point_t p, bool twice)
     int h = hit(p);
     if (open_ == S_MENU) { if (h >= 0) { close_sheet(); map_stop(); map_blind(true); link_send(CMD_GO, PLACE[h].route); } else if (p.y < 140) close_sheet(); return; }
     if (open_ == S_DELIVERY) { if (h >= 0) delivery_choice(h); return; }
-    if ((open_ == S_STATUS || open_ == S_THEME) && p.y < TAB_H && p.x < 320) {
-        if (p.x < TAB_X) { if (open_ != S_STATUS) open_status(); }
-        else if (open_ != S_THEME) open_theme();
-        return;
+    if (open_ >= S_STATUS && open_ <= S_THEME && p.y < TAB_H) {
+        int i = tab_at(p.x);
+        if (i >= 0) { if (i != open_ - S_STATUS) open_tab(i); return; }
     }
     if (open_ == S_THEME && h >= 0) { theme_t t; pick_theme(theme_at(h, &t)); open_theme(); return; }
     if (open_ != S_NONE) return;
@@ -397,7 +454,7 @@ static void on_touch(lv_event_t *e)
     if (code == LV_EVENT_PRESSED || code == LV_EVENT_PRESSING || code == LV_EVENT_RELEASED) touched = now;
     switch (code) {
     case LV_EVENT_PRESSED:
-        t0 = now; p0 = p; eaten = false;
+        t0 = now; p0 = p; eaten = false; drag = -1;
         if (link_moving(link_body())) {             // any touch while moving: she stops and looks at you, again = carry on
             eaten = true;
             tap_at = 0;
@@ -408,9 +465,12 @@ static void on_touch(lv_event_t *e)
         if (link_body().online) link_send(CMD_TOUCH, 0);      // the body feels the knock too: this tells it what it was
         if (trip_n) { trip_end(); eaten = true; break; }
         press(hit(p));
+        drag = bar_at(p);
         /* fall through */
     case LV_EVENT_PRESSING:
         if (eaten) break;
+        // a bar's press is no tap or swipe; its sheet may be gone by now (she drove off)
+        if (drag >= 0) { if (open_ == S_SETTINGS && touch_fingers() < 3) slide(p.x); break; }
         if (touch_fingers() >= 3) { press(-1); break; }
         if (hit(p) != hit(p0)) press(-1);
         if (open_ == S_NONE && now - t0 > 120) face_look((p.x - 240) / 240.0f, (p.y - 240) / 240.0f);
@@ -418,6 +478,11 @@ static void on_touch(lv_event_t *e)
     case LV_EVENT_RELEASED: {
         face_look_auto();
         press(-1);
+        if (drag >= 0) {                            // let go: now she says it (not while driving)
+            if (drag == 0) settings_volume(settings_get().volume, !link_moving(link_body()));
+            drag = -1;
+            break;
+        }
         int dx = p.x - p0.x, dy = p.y - p0.y, ax = LV_ABS(dx), ay = LV_ABS(dy);
         if (open_ == S_BUBBLE && !eaten) {
             close_bubble();
@@ -430,10 +495,10 @@ static void on_touch(lv_event_t *e)
             on_tap(p, twice);
         } else if (ay > 80 && ay > ax * 3 / 2) {
             if (dy < 0 && open_ == S_NONE) open_status();
-            else if (dy > 0 && (open_ == S_STATUS || open_ == S_THEME || open_ == S_MENU)) close_sheet();
+            else if (dy > 0 && ((open_ >= S_STATUS && open_ <= S_THEME) || open_ == S_MENU)) close_sheet();
         } else if (ax > 100 && ax > ay * 3 / 2) {
-            if (open_ == S_STATUS && dx < 0) open_theme();
-            else if (open_ == S_THEME && dx > 0) open_status();
+            int i = open_ - S_STATUS + (dx < 0 ? 1 : -1);
+            if (open_ >= S_STATUS && open_ <= S_THEME && i >= 0 && i < 3) open_tab(i);
         }
         break; }
     default: break;
@@ -488,7 +553,11 @@ static void tick(lv_timer_t *t)
         if (now > deliver_end) delivery_choice(1);
     } else if (open_ == S_BUBBLE && now - opened > BUBBLE_MS) close_bubble();
     else if (open_ == S_MENU && now - LV_MAX(opened, touched) > 20000) close_sheet();
-    if (++n % 8 == 0) { if (open_ == S_STATUS) fill_status(); else if (open_ == S_DEBUG) fill_debug(); }
+    if (++n % 8 == 0) {
+        if (open_ == S_STATUS) fill_status();
+        else if (open_ == S_SETTINGS && drag < 0) fill_settings();     // a phone may have changed them
+        else if (open_ == S_DEBUG) fill_debug();
+    }
 
     bool busy = trip_n || open_ == S_DELIVERY || open_ == S_DEBUG || link_moving(b);
     static uint8_t light;
@@ -528,6 +597,7 @@ bool screens_command(const char *c)
     else if (!strcmp(c, "tour")) start_tour();
     else if (!strcmp(c, "menu")) { trip_end(); open_menu(); }
     else if (!strcmp(c, "status")) { trip_end(); open_status(); }
+    else if (!strcmp(c, "settings")) { trip_end(); open_settings(); }
     else if (!strcmp(c, "themes")) { trip_end(); open_theme(); }
     else if (!strcmp(c, "bubble")) { trip_end(); open_bubble(); }
     else if (!strcmp(c, "delivery")) { trip_end(); open_delivery(true); }
