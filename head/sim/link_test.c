@@ -1,0 +1,147 @@
+// The display's side of the body link on the PC: the real link.c against a fake Pico. run.sh builds and runs it.
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include <ucontext.h>
+// ---- what link.c needs from ESP-IDF
+typedef int esp_err_t, portMUX_TYPE;
+typedef void *QueueHandle_t, *SemaphoreHandle_t, *i2c_master_dev_handle_t, *i2c_master_bus_handle_t;
+typedef struct { int dev_addr_length, device_address, scl_speed_hz, scl_wait_us; } i2c_device_config_t;
+#define ESP_OK 0
+#define ESP_ERROR_CHECK(x) (void)(x)
+#define ESP_LOGI(...) (void)TAG
+#define ESP_LOGW(...) (void)TAG
+#define esp_log_level_set(t, l) (void)0
+#define I2C_ADDR_BIT_LEN_7 0
+#define portMUX_INITIALIZER_UNLOCKED 0
+#define portENTER_CRITICAL(m) (void)(m)
+#define portEXIT_CRITICAL(m) (void)(m)
+#define portMAX_DELAY 0
+#define pdTRUE 1
+#define pdMS_TO_TICKS(ms) (ms)
+#define xSemaphoreCreateMutex() ((void *)1)
+#define xSemaphoreTake(m, t) (void)(m)
+#define xSemaphoreGive(m) (void)(m)
+#define bsp_i2c_get_handle() NULL
+#define i2c_master_bus_add_device(b, c, d) ((void)(b), (void)(c), (void)(d), ESP_OK)
+
+// the clock and the endless task(): it runs on a stack of its own, each vTaskDelay hands back to the test
+static int64_t now = 1000000, wake = 1000000;
+static ucontext_t test_ctx, task_ctx;
+static bool in_task;
+static void (*task_fn)(void *);
+static char stack[1 << 18];
+int64_t esp_timer_get_time(void) { return now; }
+static void run(int ms)
+{
+    int64_t end = now + ms * 1000LL;
+    while (wake <= end) { now = wake; in_task = true; swapcontext(&test_ctx, &task_ctx); in_task = false; }
+    now = end;
+}
+static void vTaskDelay(int ms)
+{
+    if (!in_task) { run(ms); return; }          // link_enter_updater() waiting: the task goes on meanwhile
+    wake = now + ms * 1000LL;
+    swapcontext(&task_ctx, &test_ctx);
+}
+static void task_entry(void) { task_fn(NULL); }
+static void xTaskCreate(void (*f)(void *), const char *n, int size, void *arg, int prio, void *h)
+{
+    task_fn = f;
+    getcontext(&task_ctx);
+    task_ctx.uc_stack.ss_sp = stack;
+    task_ctx.uc_stack.ss_size = sizeof stack;
+    makecontext(&task_ctx, task_entry, 0);
+}
+static uint8_t qd[8][2]; static int qn, qsize;
+static QueueHandle_t xQueueCreate(int n, int size) { qsize = n; return qd; }
+static int xQueueSend(QueueHandle_t h, const void *c, int t) { if (qn >= qsize) return 0; memcpy(qd[qn++], c, 2); return pdTRUE; }
+static int xQueueReceive(QueueHandle_t h, void *c, int t) { if (!qn) return 0; memcpy(c, qd[0], 2); memmove(qd[0], qd[1], 2 * --qn); return pdTRUE; }
+static int uxQueueMessagesWaiting(QueueHandle_t h) { return qn; }
+static uint32_t esp_rom_crc32_le(uint32_t c, const uint8_t *d, uint32_t n) { while (n--) c = c * 31 + *d++; return c; }
+
+// ---- the fake Pico: 256 bytes, 0xF1 = it's her. It takes a command only when the test says so
+static uint8_t mem[256] = {0xF1};
+static bool dead, hung;                 // dead = reads fail; hung = reads fine, the heartbeat stands
+static int fail_next, tries, enters, sent_n, seq_seen;
+static int64_t tried_at;
+static uint8_t sent_cmd[64];            // every command written, once each
+static int i2c_master_transmit(void *d, const uint8_t *w, int n, int ms)
+{
+    memcpy(mem + w[0], w + 1, n - 1);
+    if (w[0] == 18 && mem[18] != seq_seen) { seq_seen = mem[18]; sent_cmd[sent_n++ % 64] = mem[16]; }
+    if (w[0] == 20) enters++;
+    return ESP_OK;
+}
+static int i2c_master_transmit_receive(void *d, const uint8_t *w, int wn, uint8_t *r, int n, int ms)
+{
+    if (w[0] == 0) { tries++; tried_at = now; }
+    if (dead || (fail_next && fail_next--)) return 1;
+    if (w[0] == 0 && !hung) mem[2]++;
+    memcpy(r, mem + w[0], n);
+    return ESP_OK;
+}
+#include "../main/link.c"
+static bool batt_still;
+void battery_feed(int mv, bool still, int64_t ms) { batt_still = still; }
+void map_feed(const body_t *b) {}
+
+// ---- the tests
+static int bad;
+static void check(const char *what, bool ok) { printf("%s %s\n", ok ? "ok  " : "FAIL", what); bad += !ok; }
+static bool moving(void) { return link_moving(link_body()); }
+static bool moving_all(int ms) { bool ok = moving(); for (; ms > 0; ms -= 5) { run(5); ok = ok && moving(); } return ok; }
+static void next_read(void) { int n = tries; while (tries == n) run(1); }
+static void take(void) { mem[8] = mem[18]; }
+static void settle(void) { dead = hung = false; fail_next = 0; mem[3] = ST_IDLE; for (int i = 0; i < 50; i++) { take(); run(100); } }
+static const int16_t XY[2][2] = {{0, 0}, {300, 0}};
+static void start_of(int c) { if (c == CMD_PATH) link_path(XY, 2, 1); else link_send(c, 1); }
+
+int main(void)
+{
+    link_start();
+    run(200); check("online, standing", link_body().online && !moving() && !link_body().starting);
+    // one failed read is not "offline"
+    mem[3] = ST_ROUTE; run(200); check("on a route: moving", moving());
+    fail_next = 1; next_read(); int64_t t = tried_at; run(1);
+    check("one bad read: still online and moving", link_body().online && moving() && !link_body().answers);
+    next_read(); check("  read again 50 ms later", tried_at - t == 50000);
+    dead = true; run(900); check("bad for 0.9 s: still online and moving", link_body().online && moving());
+    run(300); check("bad for more than 1 s: offline", !link_body().online && !moving());
+    next_read(); t = tried_at; next_read(); check("  then read every 500 ms", tried_at - t == 500000);
+    dead = false; next_read(); run(1); check("back again: online at once", link_body().online && moving() && link_body().answers);
+    hung = true; run(5000); fail_next = 1; next_read(); run(1); check("loading a route, a bad read 5 s after her last beat: online", link_body().online);
+    hung = false; settle();
+    // a start on its way counts as moving
+    start_of(CMD_PATH); check("PATH queued: moving at once", moving() && link_body().starting);
+    bool ok = moving_all(200); check("  the battery % waits for it", !batt_still);
+    take(); mem[3] = ST_ROUTE; ok = ok && moving_all(2000); check("  taken, ROUTE 200 ms later: moving all the way", ok);
+    mem[3] = ST_IDLE; run(100); check("  back to IDLE: not moving", !moving() && !link_body().starting);
+    static const struct { int c; const char *n; } S[] = {{CMD_GO, "GO"}, {CMD_TAP, "TAP"}, {CMD_PATH, "PATH"}};
+    for (int i = 0; i < 3; i++) {
+        char f[80];
+        settle(); start_of(S[i].c); ok = moving(); run(100); take(); ok = ok && moving_all(550); run(150);
+        snprintf(f, 80, "%s taken but refused: over 600 ms later", S[i].n); check(f, ok && !moving() && !link_body().starting);
+        settle(); start_of(S[i].c); ok = moving_all(1900); run(300);
+        snprintf(f, 80, "%s never taken: over after the 2 s", S[i].n); check(f, ok && !moving() && !link_body().starting);
+        settle(); start_of(S[i].c); run(100); take(); mem[3] = ST_GESTURE; run(100); mem[3] = ST_IDLE; run(100);
+        snprintf(f, 80, "%s: a short move within the 600 ms, then over", S[i].n); check(f, !moving());
+    }
+    settle(); start_of(CMD_PATH); start_of(CMD_TAP); run(100); take(); ok = moving_all(900);
+    check("two starts: moving until the second is through", ok); take(); ok = moving_all(550); run(150); check("  and then over", ok && !moving());
+    settle(); sent_n = 0; start_of(CMD_PATH); link_send(CMD_PAUSE, 0); run(300);
+    check("PAUSE while starting waits for the PATH", sent_n == 1 && sent_cmd[0] == CMD_PATH && moving());
+    take(); run(100); check("  then it's written", sent_n == 2 && sent_cmd[1] == CMD_PAUSE);
+    settle(); link_send(CMD_TOUCH, 0); link_send(CMD_STOP, 0); check("TOUCH and STOP are no start", !moving() && !link_body().starting);
+    settle(); sent_n = 0; link_send(CMD_STOP, 0); link_touch(); run(100); take(); run(100); check("link_touch() behind a command: nothing sent", sent_n == 1);
+    settle(); for (int i = 0; i < 4; i++) link_send(CMD_TOUCH, 0);
+    link_send(CMD_TAP, 0); check("queue full: no start", !moving() && !link_body().starting);
+    settle(); start_of(CMD_TAP); run(100); dead = true; run(1200); check("offline: a start is over", !moving() && !link_body().starting);
+    // volume and the updater
+    settle(); link_volume(40, false); run(100); check("a volume change is written", mem[254] == 40 && mem[255] == (40 ^ 0x5A));
+    mem[3] = ST_UPDATE; run(100); link_volume(20, false); run(1500); check("  not to the updater", mem[254] == 40);
+    enters = 0; check("already in the updater: nothing to send", link_enter_updater() && !enters);
+    dead = true; run(100); check("no answer just now: her last state doesn't count", !link_enter_updater() && enters == 3);
+    return bad;
+}

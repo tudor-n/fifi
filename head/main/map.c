@@ -410,12 +410,16 @@ static void send(bool goes_on)                  // plan from here and off she go
     if (I.nav != NAV_GOING) return;             // stopped meanwhile
     if (!link_path(own, n, (want_mode == 2 && sure ? 2 : 1) | 128 | (goes_on ? 64 : 0) | (look ? 32 : 0))) return;          // the link is busy: next tick
     LOCK();
-    memcpy(way, p, sizeof way);
-    way_n = n;
-    way_worst = plan_worst;
-    I.ver++;
-    checked = danger;
+    bool stopped = I.nav != NAV_GOING;          // while link_path() waited: the Stop is already queued, ahead of the way
+    if (!stopped) {
+        memcpy(way, p, sizeof way);
+        way_n = n;
+        way_worst = plan_worst;
+        I.ver++;
+        checked = danger;
+    }
     UNLOCK();
+    if (stopped) { link_send(CMD_STOP, 0); return; }        // so it's said again, last
     sent_at = ms();
     seen_going = false;
 }

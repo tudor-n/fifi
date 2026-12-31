@@ -62,6 +62,14 @@ trip("B right in front of a box", 480, 0, "there/near", near=95, desk=D, boxes=[
 trip("B past the edge", 700, 0, "no way/gave up", secs=300, desk=(-300, -300, 450, 300))
 trip("walled off", 900, 0, "no way/gave up", secs=300, desk=D, boxes=[(400, -600, 450, 600)])
 
+# a Stop while the way is being sent off: it must be the last word
+for stop in (0, 1):
+    h = Head(); c = h.c; ctypes.c_int64.in_dll(c, "now_us").value = 1000000
+    c.t_feed(1, 0, 1, 0, 0, 0, 255, 37, 37); assert c.map_go(600, 200, 1)
+    ctypes.c_int.in_dll(c, "stop_in_path").value = stop; c.map_tick(); last = ctypes.c_int.in_dll(c, "out_cmd").value
+    p = h.pack(); w, n = struct.unpack_from("<hh", p, 6); kept = p[10 + (w * n + 3) // 4]      # the points of her way, in the saved map
+    if not stop: check("a way sent off: kept", last == hl.CMD_PATH and kept >= 2 and NAV[h.info()["nav"]] == "going", last)
+    else: check("Stop while it's sent off: Stop last, no way kept", last == hl.CMD_STOP and not kept and NAV[h.info()["nav"]] == "stopped", last, kept, NAV[h.info()["nav"]])
 h = trip("close along an edge", 900, -380, "there", desk=D)
 trip("touched, again = carries on", 600, 0, "there", desk=D, script=[(4, lambda: cmd(hl.CMD_PAUSE)), (9, lambda: cmd(hl.CMD_PAUSE))])
 trip("Stop on the phone", 900, 0, "stopped", desk=D, script=[(4, lambda: frame(0, 0, 255))])

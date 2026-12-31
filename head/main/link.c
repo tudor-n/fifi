@@ -21,6 +21,9 @@ static struct { int8_t t, s; uint8_t mode; bool fresh; int64_t at; } drv;
 static uint8_t path[6 + 4 * ROUTE_MAX];     // n, mode, crc, points
 static int path_len;
 static struct { uint8_t pct; int64_t say; } vol = {100, 0};    // say = until when "say it" is held
+static int starts;                          // GO / TAP / PATH queued or not yet taken
+static int64_t t_taken;                     // one was just taken: she has 600 ms to show the move (0 = none waited for)
+static bool is_start(uint8_t c) { return c == CMD_GO || c == CMD_TAP || c == CMD_PATH; }
 
 static bool send_path(void)                 // in pieces: the touch chip shares this bus
 {
@@ -44,28 +47,35 @@ static void task(void *arg)
     ESP_ERROR_CHECK(i2c_master_bus_add_device(bsp_i2c_get_handle(), &cfg, &dev));
     uint8_t beat = 0, seq = 0, out[2] = {0}, vsent = 0;
     bool pending = false, synced = false;
-    int64_t t_beat = -10000000, t_send = 0, t_log = 0, t_vol = -10000000;
+    int64_t t_good = -10000000, t_beat = -10000000, t_send = 0, t_log = 0, t_vol = -10000000;
     unsigned ok = 0, bad = 0;
     while (1) {
         xSemaphoreTake(lock, portMAX_DELAY);
         int64_t now = esp_timer_get_time();
         uint8_t reg = 0, m[32] = {0};
-        bool news = false, good = i2c_master_transmit_receive(dev, &reg, 1, m, sizeof m, 30) == ESP_OK && m[0] == 0xF1;
+        bool news = false, took = false, good = i2c_master_transmit_receive(dev, &reg, 1, m, sizeof m, 30) == ESP_OK && m[0] == 0xF1;
         if (good) {
             ok++;
+            t_good = now;
             news = m[2] != beat;
             if (news) { beat = m[2]; t_beat = now; }
             if (!pending) { seq = m[8]; synced = true; }              // continue from the Pico's last ack
-            else if (m[8] == seq) { pending = false; ESP_LOGI(TAG, "command %d taken", out[0]); }
+            else if (m[8] == seq) { pending = false; took = is_start(out[0]); ESP_LOGI(TAG, "command %d taken", out[0]); }
         } else bad++;
-        bool online = good && now - t_beat < (m[3] == ST_ROUTE ? 15 : 3) * 1000000LL;     // she loads the route: silent for seconds
+        uint8_t state = good ? m[3] : body.state;      // a bad read says nothing: the last one known
+        // one bad read isn't "offline": a touch in that time still has to stop her
+        bool online = now - t_good <= 1000000 && now - t_beat < (state == ST_ROUTE ? 15 : 3) * 1000000LL;     // she loads the route: silent for seconds
+        bool shown = good && link_moving((body_t){.online = true, .state = state});
         if (good) {                     // before mv is out: whoever sees it finds a % too
-            body_t r = {.online = online, .state = m[3]};
+            body_t r = {.online = online, .state = state, .starting = body.starting};
             battery_feed(m[5] | m[6] << 8, !link_moving(r), now / 1000);
         }
         portENTER_CRITICAL(&mux);
         bool was = body.online;
         body.online = online;
+        if (took) { starts--; t_taken = now; }
+        if (!online || shown || now - t_taken >= 600000) t_taken = 0;      // moving, or she refused
+        body.starting = online && (starts || t_taken);
         body.answers = good;
         body.ok = ok;
         body.bad = bad;
@@ -90,7 +100,11 @@ static void task(void *arg)
             uint8_t w1[3] = {16, out[0], out[1]}, w2[2] = {18, seq};
             if ((out[0] != CMD_PATH || send_path()) && i2c_master_transmit(dev, w1, 3, 30) == ESP_OK) i2c_master_transmit(dev, w2, 2, 30);
         }
-        if (pending && now - t_send > 2000000) { pending = false; ESP_LOGW(TAG, "command %d not taken", out[0]); }
+        if (pending && now - t_send > 2000000) {
+            pending = false;
+            if (is_start(out[0])) { portENTER_CRITICAL(&mux); starts--; portEXIT_CRITICAL(&mux); }
+            ESP_LOGW(TAG, "command %d not taken", out[0]);
+        }
         // the volume: after the sticks and commands. Not to the updater: its answers use these bytes
         if (good && m[3] != ST_UPDATE && (v != vsent || now - t_vol >= 1000000)) {
             uint8_t w[3] = {254, v, v ^ 0x5A};
@@ -101,7 +115,7 @@ static void task(void *arg)
             ESP_LOGI(TAG, "%s state %d battery %d mV, reads ok %u bad %u", online ? "online" : "offline", m[3], m[5] | m[6] << 8, ok, bad);
         }
         xSemaphoreGive(lock);
-        vTaskDelay(pdMS_TO_TICKS(!good ? (driving ? 50 : 500) : driving ? 20 : 50));                   // nobody there: don't hog the touch chip's bus
+        vTaskDelay(pdMS_TO_TICKS(!good ? (online || driving ? 50 : 500) : driving ? 20 : 50));          // nobody there: don't hog the touch chip's bus
     }
 }
 
@@ -122,7 +136,14 @@ body_t link_body(void)
 void link_send(uint8_t cmd, uint8_t arg)
 {
     uint8_t c[2] = {cmd, arg};
-    xQueueSend(q, c, 0);
+    bool start = is_start(cmd);
+    // said before it's in the queue: from now on a press must pause her
+    if (start) { portENTER_CRITICAL(&mux); starts++; body.starting = true; portEXIT_CRITICAL(&mux); }
+    if (xQueueSend(q, c, 0) != pdTRUE && start) {          // full: nothing is on its way
+        portENTER_CRITICAL(&mux);
+        body.starting = --starts || t_taken;
+        portEXIT_CRITICAL(&mux);
+    }
 }
 
 // repeats never pile up while the Pico is busy: they'd fill the 4 places, and a Stop would be lost or wait behind them
@@ -214,7 +235,8 @@ int link_rpc(const uint8_t *req, int len, uint8_t *ans)
 }
 bool link_enter_updater(void)
 {
-    if (link_body().online && link_body().state == ST_UPDATE) return true;
+    body_t b = link_body();
+    if (b.online && b.answers && b.state == ST_UPDATE) return true;      // answers: "online" may be a state 1 s old
     uint8_t w[5] = {20, 'U', 'P', 'D', 'T'};
     for (int i = 0; i < 3; i++) {
         xSemaphoreTake(lock, portMAX_DELAY);
@@ -222,8 +244,8 @@ bool link_enter_updater(void)
         xSemaphoreGive(lock);
         for (int k = 0; k < 40; k++) {
             vTaskDelay(pdMS_TO_TICKS(100));
-            body_t b = link_body();
-            if (b.online && b.state == ST_UPDATE) return true;
+            b = link_body();
+            if (b.online && b.answers && b.state == ST_UPDATE) return true;
         }
     }
     return false;

@@ -183,6 +183,12 @@ int main(int c, char **v)
 #define BODY(...) (body = (body_t){.online = true, .mv = 8000, .mood = 255, __VA_ARGS__})
     BODY(.state = ST_IDLE); run(500); cmds = 0;
     swipe(400, 240, -250, 0); run(1200); check("swipe left: nothing (the demo trip is gone)", face_now() == FACE_IDLE && !sent(CMD_GO) && !sent(CMD_TAP));
+    // a start on its way (sent, the body not showing it yet): a press counts as one on a moving robot
+    BODY(.state = ST_IDLE, .starting = true); run(100); cmds = 0; tap(100, 240); check("touch while starting: no wink", face_now() == FACE_IDLE); run(900);
+    check("  one pause, no touch, no emote", sent(CMD_PAUSE) == 1 && cmds == 1);
+    body.starting = false; screens_command("settings"); run(500); settings_volume(35, false); settings_light(70); run(200); body.starting = true; cmds = 0;
+    tap(240, 216); tap(240, 360); run(500); check("bars pressed while starting: nothing set", settings_get().volume == 35 && settings_get().light == 70 && sent(CMD_PAUSE) == 2 && cmds == 2);
+    body.starting = false; screens_command("auto"); settings_volume(100, false); settings_light(100); run(2500);
     cmds = 0; tap(100, 240); check("finger down is told to the body at once", sent(CMD_TOUCH) == 1 && !sent(CMD_TAP)); run(700); check("one tap = one emote", sent(CMD_TAP) == 1);
     cmds = 0; tap(200, 240); tap(200, 240); run(900); check("double tap = menu, no emote", !sent(CMD_TAP) && face_now() == FACE_MENU); shot("menu");
     tap(240, 300); run(300); check("below the button: nothing", !sent(CMD_GO) && face_now() == FACE_MENU);
