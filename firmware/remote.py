@@ -644,7 +644,7 @@ class Remote:
                 elif not thr and not st:
                     neutral = False
             q = self.link.command()
-            if q and q[0] in (hl.CMD_PAUSE, hl.CMD_STOP):          # touched
+            if q and q[0] in (hl.CMD_PAUSE, hl.CMD_TOUCH, hl.CMD_STOP):          # touched (TOUCH: the head doesn't know yet that she drives)
                 neutral = True
                 self.m[9] = W_TOUCH
                 if not c.still():

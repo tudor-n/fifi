@@ -106,6 +106,10 @@ go([(S, lambda: route(p))], S + 10, wall=250); check("route into a wall: stops",
 go([(S, lambda: route(p))], S + 10, desk=(-500, -500, 200, 500)); check("route over the edge: stops", W.x < 155 and clips()[-1] == "fi_stut", "x %.0f" % W.x)
 def broken(): route(p); M[47] ^= 1
 go([(S, broken)], S + 5); check("damaged route: ignored", abs(W.x) < 1)
+# a finger lands just as the sticks start: the head still takes her to be standing and says TOUCH, not PAUSE (31 Dec)
+for n, c in (("TOUCH", hl.CMD_TOUCH), ("PAUSE", hl.CMD_PAUSE)):
+    go(sticks(S, S + 3, 60, 0) + [(S + .1, lambda c=c: cmd(c))], S + 5); check("sticks, touched 0.1 s in (%s): stays, stick held or not" % n, abs(W.x) < 15 and M[3] != hl.DRIVE, "x %.0f state %d" % (W.x, M[3]))
+go(sticks(S, S + 1, 60, 0) + [(S + .1, lambda: cmd(hl.CMD_TOUCH))] + sticks(S + 1.2, S + 1.5, 0, 0) + sticks(S + 1.5, S + 3, 60, 0), S + 5); check("  stick let go and pushed again: drives", W.x > 60, "x %.0f" % W.x)
 # taps
 names = {g[1] for g in personality.GESTURES}
 go([(S, tap)], S + 12); check("one tap on her body: an emote, back in place", len(clips()) == 2 and clips()[1] in names and math.hypot(W.x, W.y) < 12 and abs(W.h) < 5, clips(), "x %.0f h %.1f" % (W.x, W.h))
