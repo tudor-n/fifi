@@ -297,6 +297,15 @@ set({ maps: [{ ...floor, i: 0, rev: 7 }], cur: 0, lost: 0 }); await js("history.
 set({ maps: [desk, { ...floor, starts: {} }], cur: 0 }); await sleep(500); check("a map without a start point can't be used", await js(`ask("u,1").then(a=>a.r)`) === "bad");
 await js(`Object.assign(Editor,{open(m,o){window.ed={o}},changed:()=>false,close(){}})`); await tap("#mdraw"); await sleep(300);
 check("opts.ask: the list, a map, null", await js(`(async()=>{const a=ed.o.ask;return JSON.stringify([(await a("n")).maps.length,(await a("n,0")).name,await a("n,7")])})()`) === '[2,"Desk 1",null]'); set({ silent: true }); check("  no answer: null", await js(`Promise.all([ed.o.ask("n"),ed.o.ask("n,0")]).then(a=>a.every(q=>q===null))`)); set({ silent: false }); await sleep(1500); await js("history.back()"); await sleep(400);
+// the pretend fifi as maps.c's maps_put: "busy" while a use, delete or new waits (she isn't on the map that comes yet); a copy changes nothing under her
+{ const said = []; for (const m of ["u,1", "x,0", "w", "c,0"]) { set({ ...stands, maps: [desk, floor], cur: 0 }); await sleep(400); said.push(await js(`Promise.all([ask("${m}"),ask("a,1,0")]).then(a=>a.map(q=>q.r).join(" "))`)); await sleep(400); }
+  check("a,1,k while a use, delete or new waits: busy", said.join() === "ok busy,ok busy,ok busy,ok ok", said); }
+// the real editor, the page's own way to her: the save arrives, its answer doesn't
+await opened({ maps: [floor], cur: 0 }); await tap("#mname"); await sleep(300); await tap("#mdraw"); await sleep(300);
+got.length = 0; set({ late: 3600 }); await tap("#esave"); set({ late: 0 }); await till(`document.querySelector("#esay").textContent==="Not saved. Try again"`, 6000);
+check("a save's answer is lost: said, the editor stays, the map is on her", await txt("#esay") === "Not saved. Try again" && await js("scr") === "edit" && book().maps.length === 2, await txt("#esay"), book().maps.length);
+await till("link()&&ws.readyState===1"); await tap("#esave"); await till(`scr==="maps"`, 6000); await sleep(600); await shot("maps-after-lost-save");
+check("  Save again: one map, not two, not sent a second time, back on the list", book().maps.length === 2 && got.filter(g => g[0] === 68).length === 1 && await js("scr") === "maps" && (await rows()).length === 2 && (await rows())[0].startsWith("Desk 1|"), book().maps.map(m => m.name), await js("scr"), await rows());
 // an older firmware: no maps
 set({ ...stands, maps: [floor], cur: 1, lines: [] }); set({ map: undefined, rev: undefined, lv: undefined, learn: undefined, kp: undefined, sv: undefined }); await home(); got.length = asked.length = 0; await tap("#toDraw"); await sleep(600); await shot("maps-old-firmware");
 check("older firmware: no name, no questions, the chips of before", await js(`document.querySelector("#mname").hidden`) && asked.length === 0 && (await chips()).join() === "To a spot,Draw a line,Crawl,1 m wide,Centre,New map", asked, await chips());

@@ -644,12 +644,14 @@ static void worn_out(void)              // one record can't be written, the othe
     h.maps_copy(1); run(60000); boot(); on();
     check("  the same with a copy: with its own learned cells", count() == 1 && !strcmp(name(0), "My map 2") && k_of(0));
 }
+static int copy_n;
+static uint8_t copy_want[MAP_PACK_MAX];         // what she had learned on the map that was copied
 static bool good_or_old(void)           // "Good" with nothing learned, or the deleted one (what it learned may be gone); never the older firmware's
 {
     if (count() < 1) return false;
     if (!strcmp(name(0), "Good")) return !k_of(0);
-    if (!strcmp(name(0), "My map 2")) return true;
     int n = cells(buf2);
+    if (!strcmp(name(0), "My map 2")) return n == 11 || (n == copy_n && !memcmp(buf2, copy_want, n));     // the copy: its own cells, or none yet
     return !strcmp(name(0), "Kitchen") && (n == 11 || (n == want_n && !memcmp(buf2, want, n)));      // never another map's cells
 }
 static bool a_copy;
@@ -658,7 +660,7 @@ static void only_place(void)
     worn = 0x10000 + 0x4000; worn_end = 0x10000 + 0x4000 * 10;
     h.maps_delete(0); run(300);
     for (int k = 2; k < MAPS; k++) add("Worn");
-    if (a_copy) { drive(500); h.maps_copy(1); } else add("Good");
+    if (a_copy) { drive(500); copy_n = cells(copy_want); h.maps_copy(1); } else add("Good");
     for (int i = 0; i < 50 && !fake_dead; i++) run(100);
     worn = worn_end = 0;
 }

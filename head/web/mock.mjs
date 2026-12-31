@@ -11,7 +11,7 @@ let d = [0, 0, 1], at = 0, route = null, silent = false, late = 0, edge = 500;
 // ---- her maps: m.cells = what she has learned there, m.trip = the cells that are only for this trip ----
 const anyRev = () => crypto.randomInt(65536);      // a new map starts at a random one: an old page's save never fits another map in the same place
 const blank = i => ({ i, learn: 1, rev: anyRev(), name: "My map", rects: [], lines: [], starts: { A: [0, 0, 0] }, dock: null, cells: new Map(), trip: new Set() });
-let maps = [blank(0)], cur = 0, lines = [], refuse = null, job = false, unsaved;
+let maps = [blank(0)], cur = 0, lines = [], refuse = null, job = null, unsaved;
 const find = i => maps.find(m => m.i === i), here = () => find(cur), learned = m => m.cells.size || m.k ? 1 : 0;
 const tidy = () => { maps.sort((a, b) => a.i - b.i); lines.sort((a, b) => a.slot - b.slot); Object.assign(her, { map: cur, rev: here().rev, learn: here().learn }); };
 const changed = () => { her.lv++; her.ver++; her.sv = 1; clearTimeout(unsaved); unsaved = setTimeout(() => her.sv = 0, 500); tidy(); };
@@ -66,7 +66,7 @@ const jobs = {                                                                  
 function start(kind, i) {
   const why = cant() || (job ? "busy" : kind !== "w" && !find(i) || kind === "u" && !Object.keys(find(i).starts).length ? "bad" : "cw".includes(kind) && maps.length >= 10 ? "full" : null);
   if (why) return no(why);
-  job = true; setTimeout(() => { job = false; if (!moving() && (kind === "w" || find(i)) && !("cw".includes(kind) && maps.length >= 10)) { jobs[kind](i); changed(); } }, 200);   // dropped: a trip started, or a save took the last place
+  job = kind; setTimeout(() => { job = null; if (!moving() && (kind === "w" || find(i)) && !("cw".includes(kind) && maps.length >= 10)) { jobs[kind](i); changed(); } }, 200);   // dropped: a trip started, or a save took the last place
   return ok;
 }
 function saveMap(b) {
@@ -119,7 +119,7 @@ function answer(t) {
   if (t[0] === "a") {                                                              // a,1,k: she stands on start point k. An old page's a,0 and a,1 are bad
     q = t.match(/^a,1,([0-5])$/);
     const at = q && here().starts[LETTERS[+q[1]]];
-    const why = !q ? "bad" : cant() || (at && M.fits(here(), at, SH) ? null : "bad");
+    const why = !q ? "bad" : cant() || (job && job !== "c" ? "busy" : at && M.fits(here(), at, SH) ? null : "bad");   // a use, delete or new first: she isn't on that map yet
     if (why) return no(why);
     [her.x, her.y, her.h] = at; her.lost = 0; her.kp = 0; way = []; her.ver++; return ok;
   }
