@@ -12,17 +12,19 @@
 #include "map.h"
 #include "net.h"
 #include "screens.h"
+#include "settings.h"
 #include "store.h"
 #include "touch.h"
 
 static const char *TAG = "fifi";
 
-static void map_task(void *arg)                 // plans her ways; keeps the map in flash
+static void map_task(void *arg)                 // plans her ways; keeps the map and settings in flash
 {
     int64_t busy = 0, saved = 0;
     while (1) {
         vTaskDelay(pdMS_TO_TICKS(100));
         map_tick();
+        settings_tick();
         int64_t now = esp_timer_get_time() / 1000000;
         if (link_moving(link_body()) || map_info().nav == NAV_GOING) busy = now;
         else if (map_worth_saving() && now - busy > 8 && now - saved > 30) { saved = now; store_map_save(); }
@@ -40,10 +42,12 @@ void app_main(void)
     bsp_display_lock(0);
     store_init();
     store_theme_load();
+    settings_load();                             // before the link: her first "fifi" is already at this volume
     lv_obj_t *scr = lv_screen_active();
     face_create(scr);
     screens_create(scr);
     touch_start(bsp_display_get_input_dev());
+    touch_backlight(settings_get().light);
     bsp_display_unlock();
 
     for (int a = 8; a < 0x78; a++)               // who is on the I2C bus (the Pico will join it at 0x42)

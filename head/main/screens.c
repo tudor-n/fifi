@@ -8,6 +8,7 @@
 #include "face.h"
 #include "link.h"
 #include "map.h"
+#include "settings.h"
 #include "store.h"
 #include "touch.h"
 #include "lvgl_private.h"          // clip area, for the countdown ring
@@ -391,8 +392,10 @@ static void on_touch(lv_event_t *e)
     lv_point_t p;
     lv_indev_get_point(lv_indev_active(), &p);
     int64_t now = now_ms();
-    touched = now;
-    switch (lv_event_get_code(e)) {
+    lv_event_code_t code = lv_event_get_code(e);
+    // only a finger counts: LV_EVENT_ALL brings every redraw of hers here too
+    if (code == LV_EVENT_PRESSED || code == LV_EVENT_PRESSING || code == LV_EVENT_RELEASED) touched = now;
+    switch (code) {
     case LV_EVENT_PRESSED:
         t0 = now; p0 = p; eaten = false;
         if (link_moving(link_body())) {             // any touch while moving: she stops and looks at you, again = carry on
@@ -488,8 +491,11 @@ static void tick(lv_timer_t *t)
     if (++n % 8 == 0) { if (open_ == S_STATUS) fill_status(); else if (open_ == S_DEBUG) fill_debug(); }
 
     bool busy = trip_n || open_ == S_DELIVERY || open_ == S_DEBUG || link_moving(b);
-    if (busy) touched = now;
-    touch_backlight(now - touched > 60000 ? 30 : 100);
+    static uint8_t light;
+    uint8_t set = settings_get().light;
+    if (busy || set != light) touched = now;        // a new brightness is shown, not dimmed away
+    light = set;
+    touch_backlight(now - touched > 60000 ? LV_MIN(30, set) : set);
 }
 
 void screens_create(lv_obj_t *scr)

@@ -32,6 +32,7 @@
 #include "link.h"
 #include "map.h"
 #include "screens.h"
+#include "settings.h"
 #include "bsp/esp-bsp.h"
 #include "mbedtls/md.h"
 #include "mbedtls/sha256.h"
@@ -385,7 +386,8 @@ static esp_err_t h_ws(httpd_req_t *r)
         esp_timer_start_once(calm_t, 60 * 1000000LL);
     }
     // "p" = just tell me; "d,throttle,steering,mode" (mode + 4 = safety off, + 8 * n = n * 20 mm/s); "s" = stop; "r,mode,x,y,x,y,..." in mm, from where she stands;
-    // "g,mode,x,y" = find your own way there (map); "a,0|1|2" = map_place(); "m" = the map, please (binary answer)
+    // "g,mode,x,y" = find your own way there (map); "a,0|1|2" = map_place(); "m" = the map, please (binary answer);
+    // "v,0..100,0|1" = volume (1 = say it, not while she moves); "b,10..100" = brightness. Any phone may set both
     int me = httpd_req_to_sockfd(r);
     bool mine = driver == me || now - driver_at > 1500000, refused = false;
     int a, b, c;
@@ -418,14 +420,17 @@ static esp_err_t h_ws(httpd_req_t *r)
     } else if (s[0] == 'g' && sscanf(s, "g,%d,%d,%d", &c, &a, &b) == 3 && (c == 1 || c == 2) && abs(a) < 5000 && abs(b) < 5000)
         refused = !mine || moving() || !map_go(a, b, c);
     else if (s[0] == 'a' && s[2] >= '0' && s[2] <= '2' && !moving()) map_place(s[2] - '0');
+    else if (s[0] == 'v' && sscanf(s, "v,%d,%d", &a, &b) == 2 && a >= 0 && a <= 100 && (b == 0 || b == 1)) settings_volume(a, b && !moving());
+    else if (s[0] == 'b' && sscanf(s, "b,%d", &a) == 1 && a >= 10 && a <= 100) settings_light(a);
     body_t k = link_body();
     map_info_t i = map_info();
+    settings_t set = settings_get();
     int n = snprintf(s, sizeof s,
                      "{\"on\":%d,\"st\":%d,\"f\":%d,\"mv\":%d,\"pc\":%d,\"x\":%d,\"y\":%d,\"h\":%d,\"v\":%d,\"fr\":%d,\"l\":%d,\"r\":%d,"
                      "\"why\":%d,\"tof\":%d,\"busy\":%d,\"no\":%d,\"th\":\"%s\","
-                     "\"lost\":%d,\"nav\":%d,\"tr\":%d,\"bx\":%d,\"by\":%d,\"ver\":%u}",
+                     "\"lost\":%d,\"nav\":%d,\"tr\":%d,\"bx\":%d,\"by\":%d,\"ver\":%u,\"vol\":%d,\"li\":%d}",
                      k.online, k.state, face_now(), k.mv, k.mv > 3000 ? screens_percent(k.mv) : -1, i.x, i.y, i.h, k.speed, k.front, k.left, k.right,
-                     k.why, k.flags & 1, !mine, refused, theme_name(), i.lost, i.nav, i.tries, i.bx, i.by, i.ver);
+                     k.why, k.flags & 1, !mine, refused, theme_name(), i.lost, i.nav, i.tries, i.bx, i.by, i.ver, set.volume, set.light);
     httpd_ws_frame_t o = {.type = HTTPD_WS_TYPE_TEXT, .payload = (uint8_t *)s, .len = n};
     return httpd_ws_send_frame(r, &o);
 }

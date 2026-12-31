@@ -11,6 +11,7 @@ map_info_t map_info(void) { return mapi; }
 void map_stop(void) { mapi.nav = NAV_STOPPED; }
 void map_blind(bool on) {}
 #include "../main/screens.h"
+#include "../main/settings.h"
 static int64_t us;
 static int fingers; static lv_point_t pt;
 static body_t body;
@@ -24,7 +25,12 @@ int link_steer(void) { return steer; }
 static int sent(uint8_t c) { int n = 0; for (int i = 0; i < cmds; i++) n += cmd[i][0] == c; return n; }
 int touch_fingers(void) { return fingers; }
 unsigned touch_errors(void) { return 0; }
-void touch_backlight(int p) {}
+static int light, vol_p, vol_n, saves; static bool vol_say;
+void touch_backlight(int p) { light = p; }
+void link_volume(uint8_t p, bool say) { vol_p = p; vol_say = say; vol_n++; }
+static settings_t kept; static bool stored;
+bool store_settings_load(settings_t *s) { if (stored) *s = kept; return stored; }
+void store_settings_save(settings_t s) { kept = s; saves++; }
 static char saved[16];
 void store_theme_save(const char *n) { snprintf(saved, sizeof saved, "%s", n); }
 static uint32_t ms(void) { return us / 1000; }
@@ -113,6 +119,18 @@ int main(int c, char **v)
     }
     screens_command("auto"); run(2500); check("idle again after 3000 random touches", face_now() == FACE_IDLE);
     body = (body_t){0};
+    settings_load(); check("nothing saved: 100 / 100", settings_get().volume == 100 && settings_get().light == 100);
+    stored = true; kept = (settings_t){40, 70}; settings_load();
+    check("saved ones are loaded, the volume passed on", settings_get().volume == 40 && settings_get().light == 70 && vol_p == 40 && !vol_say);
+    settings_volume(150, false); settings_light(3); check("limits", settings_get().volume == 100 && settings_get().light == 10);
+    saves = 0; for (int i = 0; i < 30; i++) { settings_volume(i, false); us += 50000; settings_tick(); }
+    check("dragging: told at once, not saved yet", vol_p == 29 && !vol_say && saves == 0);
+    us += 1100000; settings_tick(); settings_tick(); check("saved once, 1 s later", saves == 1 && kept.volume == 29);
+    vol_n = 0; settings_volume(29, true); us += 1100000; settings_tick();
+    check("let go: she says it, nothing new to save", vol_n == 1 && vol_say && saves == 1);
+    settings_light(60); run(200); check("backlight follows", light == 60);
+    run(61000); check("dimmed after 60 s", light == 30); settings_light(50); run(200); check("a change wakes her", light == 50);
+    settings_light(20); run(61000); check("dimmed: never brighter than set", light == 20); settings_light(100); settings_volume(100, false);
     for (int i = 0; i < THEME_N; i++) {
         char f[40]; snprintf(f, 40, "theme %s", N[i]); screens_command(f); run(500);
         snprintf(f, 40, "bubble-%s", N[i]); screens_command("bubble"); run(900); shot(f);

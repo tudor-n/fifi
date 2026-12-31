@@ -44,6 +44,30 @@ void store_theme_save(const char *name)
     xTaskCreate(save, "save", 3072, NULL, 2, NULL);
 }
 
+bool store_settings_load(settings_t *s)
+{
+    nvs_handle_t h;
+    settings_t v;
+    if (nvs_open("fifi", NVS_READONLY, &h) != ESP_OK) return false;
+    bool ok = nvs_get_u8(h, "vol", &v.volume) == ESP_OK && nvs_get_u8(h, "light", &v.light) == ESP_OK &&
+              v.volume <= 100 && v.light >= 10 && v.light <= 100;
+    nvs_close(h);
+    if (ok) *s = v;
+    return ok;
+}
+void store_settings_save(settings_t s)
+{
+    nvs_handle_t h;
+    esp_err_t e = nvs_open("fifi", NVS_READWRITE, &h);
+    if (e == ESP_OK) {
+        e = nvs_set_u8(h, "vol", s.volume);
+        if (e == ESP_OK) e = nvs_set_u8(h, "light", s.light);
+        if (e == ESP_OK) e = nvs_commit(h);
+        nvs_close(h);
+    }
+    ESP_LOGI("store", "volume %d, brightness %d %s", s.volume, s.light, e == ESP_OK ? "saved" : "NOT saved");
+}
+
 // ---- her map: straight into the "storage" partition: length, crc, map_pack() ----
 static const esp_partition_t *part(void) { return esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, "storage"); }
 void store_map_load(void)

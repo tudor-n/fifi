@@ -19,6 +19,7 @@ static i2c_master_dev_handle_t dev;
 static struct { int8_t t, s; uint8_t mode; bool fresh; int64_t at; } drv;
 static uint8_t path[6 + 4 * ROUTE_MAX];     // n, mode, crc, points
 static int path_len;
+static struct { uint8_t pct; int64_t say; } vol = {100, 0};    // say = until when "say it" is held
 
 static bool send_path(void)                 // in pieces: the touch chip shares this bus
 {
@@ -40,9 +41,9 @@ static void task(void *arg)
         .scl_wait_us = 5000,
     };
     ESP_ERROR_CHECK(i2c_master_bus_add_device(bsp_i2c_get_handle(), &cfg, &dev));
-    uint8_t beat = 0, seq = 0, out[2] = {0};
+    uint8_t beat = 0, seq = 0, out[2] = {0}, vsent = 0;
     bool pending = false, synced = false;
-    int64_t t_beat = -10000000, t_send = 0, t_log = 0;
+    int64_t t_beat = -10000000, t_send = 0, t_log = 0, t_vol = -10000000;
     unsigned ok = 0, bad = 0;
     while (1) {
         xSemaphoreTake(lock, portMAX_DELAY);
@@ -70,6 +71,7 @@ static void task(void *arg)
         uint8_t f[6] = {24, 0, drv.t, drv.s, drv.mode, 0};
         bool driving = now - drv.at < 1000000;
         drv.fresh = false;
+        uint8_t v = vol.pct | (now < vol.say ? 128 : 0);
         portEXIT_CRITICAL(&mux);
         if (news && m[3] != ST_UPDATE) { body_t c = link_body(); map_feed(&c); }
         if (was != online) ESP_LOGI(TAG, "Pico %s", online ? "ONLINE" : "gone");
@@ -84,6 +86,11 @@ static void task(void *arg)
             if ((out[0] != CMD_PATH || send_path()) && i2c_master_transmit(dev, w1, 3, 30) == ESP_OK) i2c_master_transmit(dev, w2, 2, 30);
         }
         if (pending && now - t_send > 2000000) { pending = false; ESP_LOGW(TAG, "command %d not taken", out[0]); }
+        // the volume: after the sticks and commands. Not to the updater: its answers use these bytes
+        if (good && m[3] != ST_UPDATE && (v != vsent || now - t_vol >= 1000000)) {
+            uint8_t w[3] = {254, v, v ^ 0x5A};
+            if (i2c_master_transmit(dev, w, 3, 20) == ESP_OK) { vsent = v; t_vol = now; }
+        }
         if (now - t_log > 5000000) {
             t_log = now;
             ESP_LOGI(TAG, "%s state %d battery %d mV, reads ok %u bad %u", online ? "online" : "offline", m[3], m[5] | m[6] << 8, ok, bad);
@@ -125,6 +132,13 @@ int link_steer(void)
     int s = esp_timer_get_time() - drv.at < 300000 ? drv.s : 0;
     portEXIT_CRITICAL(&mux);
     return s;
+}
+void link_volume(uint8_t percent, bool say)
+{
+    portENTER_CRITICAL(&mux);
+    vol.pct = percent;
+    if (say) vol.say = esp_timer_get_time() + 400000;
+    portEXIT_CRITICAL(&mux);
 }
 bool link_path(const int16_t (*xy)[2], int n, uint8_t mode)
 {
