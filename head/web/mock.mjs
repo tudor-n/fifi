@@ -63,7 +63,7 @@ const jobs = {                                                                  
 function start(kind, i) {
   const why = cant() || (job ? "busy" : kind !== "w" && !find(i) ? "bad" : "cw".includes(kind) && maps.length >= 10 ? "full" : null);
   if (why) return no(why);
-  job = true; setTimeout(() => { job = false; if (!moving() && (kind === "w" || find(i))) { jobs[kind](i); changed(); } }, 200);   // a trip started: dropped
+  job = true; setTimeout(() => { job = false; if (!moving() && (kind === "w" || find(i)) && !("cw".includes(kind) && maps.length >= 10)) { jobs[kind](i); changed(); } }, 200);   // dropped: a trip started, or a save took the last place
   return ok;
 }
 function saveMap(b) {

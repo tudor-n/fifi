@@ -1,5 +1,6 @@
 // mapdef.js against the reference bytes of the contract and its limits:  node web/mapdef_test.mjs
 import "./mapdef.js";
+import fs from "node:fs"; import os from "node:os"; import path from "node:path"; import { spawnSync } from "node:child_process"; import { fileURLToPath } from "node:url";
 const M = globalThis.MapDef;
 let bad = 0; const check = (w, ok, ...i) => { bad += !ok; console.log(ok ? "ok  " : "FAIL", w, ...(ok ? [] : i)); };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -89,4 +90,19 @@ check("her lines", same(M.unpackLines(ab(LL)), lines), M.unpackLines(ab(LL)));
 check("  none", same(M.unpackLines(ab("4c0100")), []));
 const cut3 = []; for (let n = 0; n < LL.length / 2; n++) if (!throws(() => M.unpackLines(ab(LL.slice(0, 2 * n))))) cut3.push(n);
 check("  damaged: throws", cut3.length === 0 && throws(() => M.unpackLines(ab(LL + "00"))) && throws(() => M.unpackLines(ab("4c02" + LL.slice(4)))), cut3);
+
+// ---- pack.sh, on a copy: a script that would break out of its element must not get onto her display ----
+const web = path.dirname(fileURLToPath(import.meta.url)), copy = fs.mkdtempSync(path.join(os.tmpdir(), "fifi-pack-"));
+const fresh = () => { for (const f of ["pack.sh", "page.html", "mapdef.js", "editor.js"]) fs.copyFileSync(path.join(web, f), path.join(copy, f)); };
+const run = () => spawnSync("sh", [path.join(copy, "pack.sh")], { encoding: "utf8" }), gz = path.join(copy, "page.html.gz");
+fresh(); const fine = run();
+check("pack.sh: the files as they are", fine.status === 0 && fs.existsSync(gz), fine.status, fine.stderr);
+for (const [file, line] of [["editor.js", 'const c = "</script>";'], ["mapdef.js", "// </SCRIPT "], ["editor.js", 'const d = "<!--";']]) {
+  fresh(); fs.appendFileSync(path.join(copy, file), line + "\n"); fs.writeFileSync(gz, "the old one");
+  const r = run();
+  check(`  ${line} in ${file}: stops and says so`, r.status === 1 && r.stderr.includes(file), r.status, r.stderr);
+  check("    the old page.html.gz stays", fs.readFileSync(gz, "utf8") === "the old one");
+  fs.rmSync(gz); check("    and without one, none is made", run().status === 1 && !fs.existsSync(gz));
+}
+fs.rmSync(copy, { recursive: true, force: true });
 console.log(bad ? bad + " FAILED" : "ALL OK"); process.exit(bad ? 1 : 0);
