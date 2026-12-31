@@ -304,8 +304,10 @@ check("opts.ask: the list, a map, null", await js(`(async()=>{const a=ed.o.ask;r
 await opened({ maps: [floor], cur: 0 }); await tap("#mname"); await sleep(300); await tap("#mdraw"); await sleep(300);
 got.length = 0; set({ late: 3600 }); await tap("#esave"); set({ late: 0 }); await till(`document.querySelector("#esay").textContent==="Not saved. Try again"`, 6000);
 check("a save's answer is lost: said, the editor stays, the map is on her", await txt("#esay") === "Not saved. Try again" && await js("scr") === "edit" && book().maps.length === 2, await txt("#esay"), book().maps.length);
-await till("link()&&ws.readyState===1"); await tap("#esave"); await till(`scr==="maps"`, 6000); await sleep(600); await shot("maps-after-lost-save");
-check("  Save again: one map, not two, not sent a second time, back on the list", book().maps.length === 2 && got.filter(g => g[0] === 68).length === 1 && await js("scr") === "maps" && (await rows()).length === 2 && (await rows())[0].startsWith("Desk 1|"), book().maps.map(m => m.name), await js("scr"), await rows());
+// only this second Save makes the editor ask her, through the page's own lookUp, whether the map arrived: "n", then the new map, "n,0"
+await till("link()&&ws.readyState===1"); asked.length = 0; await tap("#esave"); await till(`scr==="maps"`, 6000); await sleep(600); await shot("maps-after-lost-save");
+check("  Save again: the editor asks her for that map", asked.includes("n") && asked.includes("n,0"), asked);
+check("  and closes: one map, not two, not sent a second time, back on the list", book().maps.length === 2 && got.filter(g => g[0] === 68).length === 1 && await js(`!document.querySelector("#esave")`) && await js("scr") === "maps" && (await rows()).length === 2 && (await rows())[0].startsWith("Desk 1|"), book().maps.map(m => m.name), await js("scr"), await rows());
 // an older firmware: no maps
 set({ ...stands, maps: [floor], cur: 1, lines: [] }); set({ map: undefined, rev: undefined, lv: undefined, learn: undefined, kp: undefined, sv: undefined }); await home(); got.length = asked.length = 0; await tap("#toDraw"); await sleep(600); await shot("maps-old-firmware");
 check("older firmware: no name, no questions, the chips of before", await js(`document.querySelector("#mname").hidden`) && asked.length === 0 && (await chips()).join() === "To a spot,Draw a line,Crawl,1 m wide,Centre,New map", asked, await chips());
