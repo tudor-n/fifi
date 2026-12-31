@@ -15,4 +15,21 @@ void t_feed(int st, int why, int flags, int x, int y, int h, int fr, int l, int 
     body = (body_t){.online = true, .state = st, .why = why, .flags = flags, .x = x, .y = y, .h = h, .front = fr, .left = l, .right = r};
     map_feed(&body);
 }
+// the test's "D" bytes. What it was read into is wiped afterwards: map.c must not hold on to it
+static mapdef_t def;
+static void read_def(const uint8_t *d, int n) { uint8_t id; if (!mapdef_unpack(d, n, &def, &id, NULL, NULL)) abort(); }
+int t_load(const uint8_t *d, int n, const uint8_t *cells, int len) { read_def(d, n); int ok = map_load(&def, cells, len); memset(&def, 0x55, sizeof def); return ok; }
+void t_shapes(const uint8_t *d, int n) { read_def(d, n); map_shapes(&def); memset(&def, 0x55, sizeof def); }
+int t_put(int x, int y, int h) { return map_put((spot_t){x, y, h}); }
+int t_same_ok(void) { return map_info().same_ok; }
+// at the n-th UNLOCK() from now another task gets in between: Stop, another map, put on it, off to a new B. Or (only_shapes) the shapes change
+int at_unlock, only_shapes, other_b[2], other_n, other_ok; uint8_t other[256];
+void unlocked(void)
+{
+    if (!at_unlock || --at_unlock) return;
+    if (only_shapes) { t_shapes(other, other_n); return; }
+    map_stop();
+    other_ok = t_load(other, other_n, NULL, 0) && t_put(0, 0, 0) && map_go(other_b[0], other_b[1], 1);
+    out_cmd = -1;               // the Stop, and what was there before it, are through
+}
 void t_info(int *o) { map_info_t i = map_info(); int v[9] = {i.x, i.y, i.h, i.lost, i.nav, i.tries, i.bx, i.by, i.ver}; memcpy(o, v, sizeof v); }
