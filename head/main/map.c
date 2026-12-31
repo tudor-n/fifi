@@ -22,6 +22,8 @@
 #define TURNS 60            // other ways taken without stopping
 #define SCORE 15            // cell: bits 0-3 how sure there's a thing, bit 5 felt (corner sensor / stuck), bit 6 desk seen, bit 7 the desk ends
 #define FELT 32             // the front sensor may look over it: only a corner that sees bare desk there takes it away
+#define SHORT_MM 30         // mm: an edge she sees further inside the drawn desk than this ...
+#define SHORT_N 2           // ... so often in one trip: the drawing doesn't fit, or she isn't where she thinks
 #define CONE 8              // deg to each side: nothing in there nearer than what the front sensor says
 #define SAFE 64
 #define CLIFF 128
@@ -42,10 +44,13 @@
 #define FREE 3
 #define HIT 2
 #endif
+#define ERASE_MM 30         // round every point of the eraser
 #define CLEAR 6             // evidence against a thing is kept too: a sloppy glimpse can't close a gap she has looked through
 
-static uint8_t *cell, *snap, *cost, *came;
-static int8_t *odds;
+// Three layers. cell / odds: what her sensors say, the planner uses it. keep / keep_odds: learned for good, that's what goes into flash.
+// drawn: the owner's shapes (mapdef_draw). She never writes into drawn, and nothing drawn gets into the other two
+static uint8_t *cell, *keep, *drawn, *snap, *shape, *cost, *came;       // snap, shape = cell, drawn as the planner took them
+static int8_t *odds, *keep_odds;
 static uint32_t *dist_;
 typedef struct { uint32_t f; uint32_t id; } node_t;
 static node_t *heap;
@@ -54,7 +59,11 @@ static SemaphoreHandle_t mu;
 static struct { float x, y, h; } T;             // her own x, y -> map: turn by h, then move
 static map_info_t I;
 static bool blind, dirty, known, stuck_seen, front_seen;
-static uint8_t epoch, last_state;
+static bool learn = true, shapes, shaped;       // auto learn; this map has shapes; ... when the planner took them
+static bool found;                              // cell / odds have something keep doesn't have (yet)
+static bool just_on = true;                     // since the switch-on nobody has placed her and she hasn't driven
+static int short_n;                             // edges in this trip where the drawing says desk
+static uint8_t epoch, last_state, last_why;
 static int hx, hy, hh;                          // last good pose in her own numbers
 static int bad_pose, rise_n[2], low_n[2];
 static int16_t way[ROUTE_MAX][2];               // map frame
@@ -65,6 +74,7 @@ static int turns, plan_worst;
 static int64_t sent_at, check_at;
 static int check_h;
 static unsigned checked, danger;               // danger goes up with every new edge / thing
+static unsigned trip_n;                         // which trip: a way planned for the last one is never sent
 
 static int64_t ms(void) { return esp_timer_get_time() / 1000; }
 #define LOCK() xSemaphoreTake(mu, portMAX_DELAY)
@@ -83,12 +93,16 @@ bool map_init(void)
     mu = xSemaphoreCreateMutex();
     cell = heap_caps_calloc(1, NN, MALLOC_CAP_SPIRAM);
     odds = heap_caps_calloc(1, NN, MALLOC_CAP_SPIRAM);
+    keep = heap_caps_calloc(1, NN, MALLOC_CAP_SPIRAM);
+    keep_odds = heap_caps_calloc(1, NN, MALLOC_CAP_SPIRAM);
+    drawn = heap_caps_calloc(1, NN, MALLOC_CAP_SPIRAM);
+    shape = heap_caps_calloc(1, NN, MALLOC_CAP_SPIRAM);
     snap = heap_caps_calloc(1, NN, MALLOC_CAP_SPIRAM);
     cost = heap_caps_calloc(1, NN, MALLOC_CAP_SPIRAM);
     came = heap_caps_calloc(1, NN, MALLOC_CAP_SPIRAM);
     dist_ = heap_caps_calloc(NN, sizeof *dist_, MALLOC_CAP_SPIRAM);
     heap = heap_caps_calloc(HEAP_MAX, sizeof *heap, MALLOC_CAP_SPIRAM);
-    return mu && cell && odds && snap && cost && came && dist_ && heap;
+    return mu && cell && odds && keep && keep_odds && drawn && shape && snap && cost && came && dist_ && heap;
 }
 
 // ---- where she is, what she sees ----
@@ -98,18 +112,18 @@ static void put(int i, uint8_t v)
     if (v & CLIFF && !(cell[i] & CLIFF)) danger++;
     cell[i] = v;
     I.ver++;
-    dirty = true;
+    found = true;
 }
 static void score(int i, int d, bool near)      // evidence for (+) or against (-) a thing in this cell
 {
     if (i < 0) return;
     int s = odds[i] + d, top = near ? SCORE : odds[i] >= SURE ? odds[i] : SURE - 1;
     odds[i] = s < -CLEAR ? -CLEAR : s > top ? top : s;
+    found = true;
     int was = cell[i] & SCORE, is = odds[i] >= SURE ? SURE : odds[i] >= (was ? THING - 2 : THING) ? THING : 0;
     if (was == is || (was == SURE && is)) return;
     cell[i] = (cell[i] & ~SCORE) | is;
     I.ver++;
-    dirty = true;
     danger += is > was;
 }
 static void place_now(float mx, float my, float mh)             // she's at this spot of the map: works out T
@@ -130,29 +144,69 @@ static void whereami(void)
     while (h < -180) h += 360;
     I.h = lroundf(h * 10);
 }
-void map_feed(const body_t *b)
+static bool drives(uint8_t state) { return state == ST_DRIVE || state == ST_ROUTE; }
+static bool on_trip(void) { return I.nav == NAV_GOING || drives(last_state); }       // new tries on the way to B are the same trip
+static void forget(void) { memcpy(cell, keep, NN); memcpy(odds, keep_odds, NN); found = false; }
+static void settle(void)                        // what she found: once the trip is over it's learned, or forgotten
 {
-    LOCK();
+    if (!found || on_trip()) return;
+    bool other = memcmp(cell, keep, NN);
+    if (learn) { memcpy(keep, cell, NN); memcpy(keep_odds, odds, NN); found = false; dirty |= other; }
+    else forget();
+    I.ver += other;
+}
+static bool drawn_desk(float x, float y)        // everything within SHORT_MM of here is drawn as desk
+{
+    int cx = (int)floorf(x / MAP_CELL), cy = (int)floorf(y / MAP_CELL), r = SHORT_MM / MAP_CELL + 1;
+    for (int j = cy - r; j <= cy + r; j++) for (int i = cx - r; i <= cx + r; i++) {
+        float dx = fmaxf(0, fmaxf(i * MAP_CELL - x, x - (i + 1) * MAP_CELL)), dy = fmaxf(0, fmaxf(j * MAP_CELL - y, y - (j + 1) * MAP_CELL));
+        if (dx * dx + dy * dy > SHORT_MM * SHORT_MM) continue;
+        int k = idx((i + 0.5f) * MAP_CELL, (j + 0.5f) * MAP_CELL);
+        if (k < 0 || drawn[k] != D_GROUND) return false;
+    }
+    return true;
+}
+static void see(const body_t *b)
+{
     // half-read numbers (the Pico was just writing them): a jump must be there twice
     int jump = abs(b->x - hx) + abs(b->y - hy), dh = abs(b->h - hh);
     if (dh > 1800) dh = 3600 - dh;
     bool moved_far = known && b->state != ST_BOOT && (jump > 120 || dh > 400);
-    if (moved_far && ++bad_pose < 3) { UNLOCK(); return; }
+    if (moved_far && ++bad_pose < 3) return;
     bad_pose = 0;
     uint8_t ep = b->flags >> 1;
     bool fresh = !known || ep != epoch || (b->state == ST_BOOT && last_state != ST_BOOT);
+    if (on_trip()) just_on = false;
+    if (I.lost && drives(b->state) && !drives(last_state)) I.same_ok = false;       // she drives off without knowing: the old place is gone
+    bool new_why = b->why != last_why;
     last_state = b->state;
+    last_why = b->why;
     epoch = ep;
     hx = b->x; hy = b->y; hh = b->h;
     if (fresh) {
-        bool empty = true;
+        bool empty = just_on && !shapes;        // nothing to be wrong about: the map begins where she stands
         for (int i = 0; i < NN && empty; i++) empty = !cell[i];
         known = true;
-        if (empty) { place_now(0, 0, 0); I.lost = false; }
+        if (empty) { place_now(0, 0, 0); I.lost = false; I.same_ok = true; }
         else if (!I.lost) { I.lost = true; if (I.nav == NAV_GOING) { I.nav = NAV_STOPPED; way_n = 0; } I.ver++; }
     }
-    if (I.lost) { UNLOCK(); return; }
+    if (short_n >= SHORT_N && b->state != ST_ROUTE) {       // the desk ends sooner than drawn. She has backed off and stands: nothing of this trip counts
+        forget();
+        short_n = 0;
+        way_n = 0;
+        I.lost = true;
+        I.same_ok = false;
+        I.nav = NAV_SHORT;
+        I.ver++;
+        link_send(CMD_STOP, 0);                 // in case another way is still waiting for her
+    }
+    if (I.lost) return;
     whereami();
+    if (new_why && I.nav == NAV_GOING && (b->why == 1 || b->why == 2)) {
+        float x, y;
+        turn(rad(I.h / 10.0f), CORNER_X, b->why == 1 ? CORNER_Y : -CORNER_Y, &x, &y);
+        short_n += drawn_desk(I.x + x, I.y + y);
+    }
     // a drawn way stopped by something in front: that thing is on the map from now on, or the next way leads into it again (31 Dec, a leg: five stops)
     bool blocked = b->state == ST_STOPPED && b->why == 3;
     if (blocked && !front_seen && (b->flags & 1)) for (int k = -1; k <= 1; k++) {
@@ -164,7 +218,7 @@ void map_feed(const body_t *b)
     if (!(b->state == ST_GESTURE && b->why == 3)) front_seen = blocked;     // backing home from a stopped emote: still that stop
     if (b->state == ST_DRIVE) blind = false;
     bool on = (b->state == ST_DRIVE || b->state == ST_ROUTE) && (b->flags & 1) && !blind;
-    if (!on) { rise_n[0] = rise_n[1] = low_n[0] = low_n[1] = 0; stuck_seen = false; UNLOCK(); return; }
+    if (!on) { rise_n[0] = rise_n[1] = low_n[0] = low_n[1] = 0; stuck_seen = false; return; }
     float a = rad(I.h / 10.0f), x, y;
     // the ground she stands on
     for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) if (i * i + j * j <= 5) put(idx(I.x + i * MAP_CELL, I.y + j * MAP_CELL), SAFE);
@@ -204,6 +258,12 @@ void map_feed(const body_t *b)
         stuck_seen = true;
         for (int k = -2; k <= 2; k++) { turn(a, NOSE + 15, k * 20, &x, &y); int i = idx(I.x + x, I.y + y); if (i >= 0) { cell[i] |= FELT; score(i, SCORE + CLEAR, true); } }
     }
+}
+void map_feed(const body_t *b)
+{
+    LOCK();
+    see(b);
+    settle();
     UNLOCK();
 }
 
@@ -234,7 +294,26 @@ static void disc(int i, int hard, uint8_t in)
         if (cost[Y * N + X] < c) cost[Y * N + X] = c;
     }
 }
-static void costs(void)                         // snap -> cost: 255 = no, else what a step costs extra
+static void take(void)                          // for the planner, under LOCK
+{
+    memcpy(snap, cell, NN);
+    shaped = shapes;
+    if (shaped) memcpy(shape, drawn, NN);
+}
+static void drawn_costs(void)                   // the shapes on top: into cost, and into snap for who asks there
+{
+    for (int y = 1; y < N - 1; y++) for (int x = 1; x < N - 1; x++) {
+        int i = y * N + x;
+        uint8_t v = shape[i];
+        if (v != D_CLIFF && v != D_SURE) continue;
+        snap[i] = v == D_CLIFF ? snap[i] | CLIFF : (snap[i] & ~SCORE) | SURE;
+        cost[i] = 255;
+        bool rim = false;                       // keeping away from its rim is enough
+        for (int b = -N; b <= N && !rim; b += N) rim = shape[i + b - 1] != v || shape[i + b] != v || shape[i + b + 1] != v;
+        if (rim) disc(i, v == D_CLIFF ? HARD : HARD_T, 255);
+    }
+}
+static void costs(void)                         // snap, shape -> cost: 255 = no, else what a step costs extra
 {
     static uint32_t edge[600];
     int n = 0;
@@ -260,6 +339,7 @@ static void costs(void)                         // snap -> cost: 255 = no, else 
             if (cost[y * N + x] < 55) soft(y * N + x);          // else it's done already
         }
     }
+    if (shaped) drawn_costs();                  // last: a drawn edge is where it's drawn, it doesn't go on. And drawn ground doesn't end the guess above
 }
 static int heap_n;
 static void push(uint32_t f, uint32_t id)
@@ -339,7 +419,7 @@ static int plan(int sx, int sy, int gx, int gy, int16_t p[][2], bool *near, bool
     r[len++] = s;
     int n = 0;
     *all_known = true;
-    for (int k = 0; k < len; k++) if (!(snap[r[k]] & SAFE)) *all_known = false;
+    for (int k = 0; k < len; k++) if (!(snap[r[k]] & SAFE) && !(shaped && shape[r[k]] == D_GROUND)) *all_known = false;
     p[n][0] = sx; p[n++][1] = sy;
     for (int k = len - 1; k > 0;) {
         int far = k - 1, worst = cost[r[k]];
@@ -392,22 +472,25 @@ static int new_ground(int x, int y)             // % of the cells 10-30 cm aroun
     }
     return 100 * n / all;
 }
-static void end(uint8_t how) { LOCK(); I.nav = how; way_n = 0; I.ver++; UNLOCK(); }
+static bool over(unsigned trip) { return I.nav != NAV_GOING || trip != trip_n; }      // stopped, or another one has begun
+static void end(unsigned trip, uint8_t how) { LOCK(); if (!over(trip)) { I.nav = how; way_n = 0; I.ver++; } UNLOCK(); }
 static void send(bool goes_on)                  // plan from here and off she goes
 {
     static int16_t p[ROUTE_MAX][2];
     bool near = false, sure = false;
     LOCK();
-    memcpy(snap, cell, NN);
+    take();
+    unsigned trip = trip_n, seen = danger;
     map_info_t i = I;
     float th = T.h, tx = T.x, ty = T.y;
     bool look = LOOK_IF && !link_moving(link_body()) && hypotf(i.x - i.bx, i.y - i.by) > LOOK_FAR && new_ground(i.x, i.y) >= LOOK_NEW;
     UNLOCK();
     int n = hypotf(i.x - i.bx, i.y - i.by) < 15 ? -1 : plan(i.x, i.y, i.bx, i.by, p, &near, &sure);
-    if (n < 0 || (near && n > 0 && hypotf(i.x - p[n - 1][0], i.y - p[n - 1][1]) < 40)) { if (link_moving(link_body())) link_send(CMD_STOP, 0); end(near ? NAV_NEAR : NAV_THERE); return; }
+    if (over(trip) || short_n >= SHORT_N) return;           // while she planned
+    if (n < 0 || (near && n > 0 && hypotf(i.x - p[n - 1][0], i.y - p[n - 1][1]) < 40)) { if (link_moving(link_body())) link_send(CMD_STOP, 0); end(trip, near ? NAV_NEAR : NAV_THERE); return; }
     if (n < 2) {
         if (link_moving(link_body())) link_send(CMD_STOP, 0);
-        end(NAV_NOWAY);
+        end(trip, NAV_NOWAY);
         return;
     }
     int16_t own[ROUTE_MAX][2];                  // in her own x, y
@@ -417,16 +500,15 @@ static void send(bool goes_on)                  // plan from here and off she go
         own[k][0] = lroundf(x);
         own[k][1] = lroundf(y);
     }
-    if (I.nav != NAV_GOING) return;             // stopped meanwhile
     if (!link_path(own, n, (want_mode == 2 && sure ? 2 : 1) | 128 | (goes_on ? 64 : 0) | (look ? 32 : 0))) return;          // the link is busy: next tick
     LOCK();
-    bool stopped = I.nav != NAV_GOING;          // while link_path() waited: the Stop is already queued, ahead of the way
+    bool stopped = over(trip);                  // while link_path() waited: the Stop is already queued, ahead of the way
     if (!stopped) {
         memcpy(way, p, sizeof way);
         way_n = n;
         way_worst = plan_worst;
         I.ver++;
-        checked = danger;
+        checked = seen;                         // what came while she planned isn't in this way yet
     }
     UNLOCK();
     if (stopped) { link_send(CMD_STOP, 0); return; }        // so it's said again, last
@@ -435,12 +517,15 @@ static void send(bool goes_on)                  // plan from here and off she go
 }
 void map_tick(void)
 {
+    unsigned trip = trip_n;
+    int n = way_n;
     if (I.nav != NAV_GOING) return;
     body_t b = link_body();
     int64_t now = ms();
-    if (!b.online) { if (now - sent_at > 5000) end(NAV_STOPPED); return; }
-    if (!way_n) {                               // B is new
-        if (sent_at && now - sent_at > 4000) { end(NAV_STOPPED); return; }
+    if (!b.online) { if (now - sent_at > 5000) end(trip, NAV_STOPPED); return; }
+    if (short_n >= SHORT_N) return;             // map_feed ends this trip as soon as she stands
+    if (!n) {                                   // B is new
+        if (sent_at && now - sent_at > 4000) { end(trip, NAV_STOPPED); return; }
         if (!sent_at) sent_at = now;
         if (b.state != ST_ROUTE) send(I.tries > 0);
         return;
@@ -454,75 +539,131 @@ void map_tick(void)
             if (dh > 40 && dh < 3560) return;                   // turning on the spot: what she sees now is smeared, look again in a moment
             checked = danger;
             LOCK();
-            memcpy(snap, cell, NN);
+            take();
             UNLOCK();
             if (!way_free()) {
-                if (++turns > TURNS) { link_send(CMD_STOP, 0); end(NAV_GAVE_UP); return; }
+                if (++turns > TURNS) { link_send(CMD_STOP, 0); end(trip, NAV_GAVE_UP); return; }
                 send(true);
                 seen_going = true;
             }
         }
         return;
     }
-    if (!seen_going) { if (now - sent_at > 4000) end(NAV_STOPPED); return; }        // she hasn't started yet
+    if (!seen_going) { if (now - sent_at > 4000) end(trip, NAV_STOPPED); return; }        // she hasn't started yet
     if (b.state == ST_DOCKED && b.why == 10) {
-        end(hypotf(way[way_n - 1][0] - I.bx, way[way_n - 1][1] - I.by) > 25 ? NAV_NEAR : NAV_THERE);
+        end(trip, hypotf(way[n - 1][0] - I.bx, way[n - 1][1] - I.by) > 25 ? NAV_NEAR : NAV_THERE);
         return;
     }
     if (b.state == ST_STOPPED && ((b.why >= 1 && b.why <= 4) || b.why == 13 || b.why == 14)) {                         // edge, thing, stuck: it's on the map now
         // a thing on B, or right behind it: she stops ~14 cm (middle to thing) before it, closer she won't get
-        const int16_t *e = way[way_n - 1];
+        const int16_t *e = way[n - 1];
         bool taken = hypotf(e[0] - I.bx, e[1] - I.by) > 25;
-        if (b.why >= 3 && (taken ? hypotf(e[0] - I.x, e[1] - I.y) < 130 : I.tries >= 2 && hypotf(I.bx - I.x, I.by - I.y) < 90)) { end(NAV_NEAR); return; }
-        if (++I.tries > TRIES) { end(NAV_GAVE_UP); return; }
+        if (b.why >= 3 && (taken ? hypotf(e[0] - I.x, e[1] - I.y) < 130 : I.tries >= 2 && hypotf(I.bx - I.x, I.by - I.y) < 90)) { end(trip, NAV_NEAR); return; }
+        if (++I.tries > TRIES) { end(trip, NAV_GAVE_UP); return; }
         LOCK();
         way_n = 0;
         UNLOCK();
         sent_at = 0;
         return;
     }
-    end(NAV_STOPPED);
+    end(trip, NAV_STOPPED);
 }
 bool map_go(int x, int y, uint8_t mode)
 {
-    if (I.lost || !known || idx(x, y) < 0) return false;
-    blind = false;
+    if (idx(x, y) < 0) return false;
     LOCK();
-    I.bx = x; I.by = y; I.tries = 0; turns = 0;
-    want_mode = mode;
-    way_n = 0;
-    sent_at = 0;
-    I.nav = NAV_GOING;
-    I.ver++;
+    bool ok = known && !I.lost && short_n < SHORT_N;
+    if (ok) {
+        settle();                               // the last trip's, if no heartbeat came since
+        blind = false;
+        I.bx = x; I.by = y; I.tries = 0; turns = 0;
+        want_mode = mode;
+        way_n = 0;
+        short_n = 0;
+        sent_at = 0;
+        trip_n++;
+        I.nav = NAV_GOING;
+        I.ver++;
+    }
     UNLOCK();
-    return true;
+    return ok;
 }
-void map_stop(void) { if (I.nav == NAV_GOING) end(NAV_STOPPED); }
+void map_stop(void) { if (I.nav == NAV_GOING) end(trip_n, NAV_STOPPED); }
 void map_blind(bool on) { blind = on; }
-void map_place(int how)
+
+// ---- which map, and where on it ----
+static bool put_her(float x, float y, float h)  // under LOCK
 {
-    if (!known) return;
-    LOCK();
-    if (I.nav == NAV_GOING) { UNLOCK(); return; }
-    if (how == PLACE_NEW) { memset(cell, 0, NN); memset(odds, 0, NN); dirty = true; }
-    if (how == PLACE_SAME) place_now(I.x, I.y, I.h / 10.0f);
-    else place_now(0, 0, 0);
+    if (!known || on_trip()) return false;
+    place_now(x, y, h);
+    whereami();
+    just_on = false;
     I.lost = false;
+    I.same_ok = true;
     I.nav = NAV_NONE;
     I.ver++;
-    whereami();
+    return true;
+}
+bool map_put(spot_t s)
+{
+    LOCK();
+    bool ok = put_her(s.x, s.y, s.h / 10.0f);
+    UNLOCK();
+    return ok;
+}
+bool map_same(void)
+{
+    LOCK();
+    bool ok = I.same_ok && put_her(I.x, I.y, I.h / 10.0f);
+    UNLOCK();
+    return ok;
+}
+static void take_over(const mapdef_t *d, uint8_t **grid)        // under LOCK. *grid = the shapes in cells; the old ones come back in it
+{
+    uint8_t *old = drawn;
+    drawn = *grid;
+    *grid = old;
+    shapes = d->n_rect || d->n_line;
+    learn = d->learn;
+    danger++;                                   // is her way still free?
+    I.ver++;
+}
+void map_shapes(const mapdef_t *d)
+{
+    uint8_t *g = heap_caps_calloc(1, NN, MALLOC_CAP_SPIRAM);
+    if (g) mapdef_draw(d, g);                   // takes a while: not under LOCK
+    LOCK();
+    settle();                                   // by the switch as it was
+    if (g) take_over(d, &g);
+    else { mapdef_draw(d, drawn); take_over(d, &drawn); }       // no memory: she waits, but never drives by the old shapes
+    UNLOCK();
+    free(g);
+}
+void map_erase(const uint8_t *xy, int n)
+{
+    LOCK();
+    for (; n > 0; n--, xy += 4) {
+        int x = (int16_t)(xy[0] | xy[1] << 8), y = (int16_t)(xy[2] | xy[3] << 8), r = ERASE_MM / MAP_CELL + 1;
+        for (int j = -r; j <= r; j++) for (int i = -r; i <= r; i++) {
+            int k = idx(x + i * MAP_CELL, y + j * MAP_CELL);
+            if (k < 0 || hypotf(mid(k % N) - x, mid(k / N) - y) > ERASE_MM) continue;
+            dirty |= keep[k] != 0;
+            cell[k] = keep[k] = 0;
+            odds[k] = keep_odds[k] = 0;
+        }
+    }
+    I.ver++;
     UNLOCK();
 }
 map_info_t map_info(void) { return I; }
 
 // ---- to the phone / flash ----
-int map_pack(uint8_t *o)
+static int kind(uint8_t c) { return c & CLIFF ? 3 : (c & SCORE) >= THING ? 2 : c & SAFE ? 1 : 0; }
+static int pack(const uint8_t *from, uint8_t version, uint8_t *o)       // under LOCK
 {
-    LOCK();
     int x0 = N, y0 = N, x1 = -1, y1 = -1;
     for (int y = 0; y < N; y++) for (int x = 0; x < N; x++) {
-        uint8_t c = cell[y * N + x];
-        if (!(c & (SAFE | CLIFF)) && (c & SCORE) < THING) continue;
+        if (!kind(from[y * N + x])) continue;
         if (x < x0) x0 = x;
         if (x > x1) x1 = x;
         if (y < y0) y0 = y;
@@ -530,38 +671,80 @@ int map_pack(uint8_t *o)
     }
     int w = x1 < 0 ? 0 : x1 - x0 + 1, h = x1 < 0 ? 0 : y1 - y0 + 1;
     int16_t head[4] = {w ? x0 - N / 2 : 0, w ? y0 - N / 2 : 0, w, h};
-    o[0] = 'M'; o[1] = 1;
+    o[0] = 'M'; o[1] = version;
     memcpy(o + 2, head, 8);
-    int n = 10, k = 0;
-    memset(o + n, 0, (w * h + 3) / 4);
+    int n = 10, k = 0, bits = version == 1 ? 0 : (w * h + 7) / 8;
+    uint8_t *trip = o + n + (w * h + 3) / 4;
+    memset(o + n, 0, (w * h + 3) / 4 + bits);
     for (int y = 0; y < h; y++) for (int x = 0; x < w; x++, k++) {
-        uint8_t c = cell[(y0 + y) * N + x0 + x];
-        o[n + k / 4] |= (c & CLIFF ? 3 : (c & SCORE) >= THING ? 2 : c & SAFE ? 1 : 0) << (k % 4 * 2);
+        int i = (y0 + y) * N + x0 + x, c = kind(from[i]);
+        o[n + k / 4] |= c << (k % 4 * 2);
+        if (bits && c && !learn && c != kind(keep[i])) trip[k / 8] |= 1 << (k % 8);
     }
-    n += (w * h + 3) / 4;
+    return n + (w * h + 3) / 4 + bits;
+}
+int map_pack(uint8_t *o)
+{
+    LOCK();
+    int n = pack(cell, 2, o);
     o[n++] = way_n;
     memcpy(o + n, way, 4 * way_n);
     n += 4 * way_n;
     UNLOCK();
     return n;
 }
-bool map_unpack(const uint8_t *in, int len)
+int map_pack_cells(uint8_t *o)
+{
+    LOCK();
+    int n = pack(keep, 1, o);
+    UNLOCK();
+    o[n++] = 0;
+    return n;
+}
+static void unpack(const uint8_t *in, int len, uint8_t *c, int8_t *o)   // c, o are all zeros, and stay so when it's damaged
 {
     int16_t q[4];
-    if (len < 11 || in[0] != 'M' || in[1] != 1) return false;
+    if (len < 11 || in[0] != 'M' || in[1] != 1) return;
     memcpy(q, in + 2, 8);
     int x0 = q[0] + N / 2, y0 = q[1] + N / 2;
-    if (q[2] < 1 || q[3] < 1 || x0 < 0 || y0 < 0 || x0 + q[2] > N || y0 + q[3] > N || 10 + (q[2] * q[3] + 3) / 4 > len) return false;
-    LOCK();
+    if (q[2] < 1 || q[3] < 1 || x0 < 0 || y0 < 0 || x0 + q[2] > N || y0 + q[3] > N || 10 + (q[2] * q[3] + 3) / 4 > len) return;
     for (int y = 0, k = 0; y < q[3]; y++) for (int x = 0; x < q[2]; x++, k++) {
-        int v = in[10 + k / 4] >> (k % 4 * 2) & 3;
-        cell[(y0 + y) * N + x0 + x] = v == 3 ? CLIFF : v == 2 ? THING : v == 1 ? SAFE : 0;
-        odds[(y0 + y) * N + x0 + x] = v == 2 ? THING + 2 : 0;
+        int v = in[10 + k / 4] >> (k % 4 * 2) & 3, i = (y0 + y) * N + x0 + x;
+        c[i] = v == 3 ? CLIFF : v == 2 ? THING : v == 1 ? SAFE : 0;
+        o[i] = v == 2 ? THING + 2 : 0;
     }
-    I.lost = true;
-    I.ver++;
-    UNLOCK();
-    return true;
+}
+bool map_load(const mapdef_t *d, const uint8_t *cells, int len)
+{
+    uint8_t *g = heap_caps_calloc(1, NN, MALLOC_CAP_SPIRAM), *c = heap_caps_calloc(1, NN, MALLOC_CAP_SPIRAM);
+    int8_t *o = heap_caps_calloc(1, NN, MALLOC_CAP_SPIRAM);
+    bool ok = g && c && o;
+    if (ok) {
+        mapdef_draw(d, g);
+        unpack(cells, len, c, o);
+        LOCK();
+        ok = !on_trip();
+        if (ok) {                               // all of it at once: she never knows half of two maps
+            uint8_t *c0 = keep;
+            int8_t *o0 = keep_odds;
+            keep = c; keep_odds = o;
+            c = c0; o = o0;
+            take_over(d, &g);
+            forget();
+            if (known) just_on = false;
+            dirty = false;
+            way_n = 0;
+            short_n = 0;
+            I.lost = true;
+            I.same_ok = false;
+            I.nav = NAV_NONE;
+        }
+        UNLOCK();
+    }
+    free(g);
+    free(c);
+    free(o);
+    return ok;
 }
 bool map_worth_saving(void) { return dirty; }
 void map_saved(void) { dirty = false; }

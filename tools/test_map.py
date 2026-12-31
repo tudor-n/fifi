@@ -5,22 +5,37 @@ B = tempfile.mkdtemp()
 from sim_fifi import *
 import sim_fifi
 subprocess.run([FW + "/../head/sim/map/build.sh", B], check=True, stderr=subprocess.DEVNULL)
-NAV = ["none", "going", "there", "near", "no way", "gave up", "stopped"]
+NAV = ["none", "going", "there", "near", "no way", "gave up", "stopped", "short"]
+BOXES = {"desk": 1, "thing": 2}; LINES = {"wall": 2, "edge": 3}
+def mapdef(shapes, learn):      # "D": shapes = {"desk" / "thing": [(x0, y0, x1, y1)], "wall" / "edge": [[(x, y), ...]]}, one start point A = 0, 0, 0
+    k = shapes or {}; r = [(BOXES[n], q) for n in BOXES for q in k.get(n, ())]; l = [(LINES[n], q) for n in LINES for q in k.get(n, ())]
+    return b"D\1\0" + struct.pack("<BHB", learn, 0, 1) + b"T" + bytes([len(r)]) + b"".join(struct.pack("<Bhhhh", n, *q) for n, q in r) + bytes([len(l)]) + b"".join(bytes([n, len(q)]) + b"".join(struct.pack("<hh", *p) for p in q) for n, q in l) + b"\1\0" + bytes(6) + b"\0"
 class Head:
     """Plays the display: reads the shared memory every 40 ms, passes on what map.c sends (0.3 s later: planning takes time)."""
     n = 0
-    def __init__(s, load=None):
-        Head.n += 1; so = "%s/map%d.so" % (B, Head.n); subprocess.run(["cp", B + "/map.so", so]); s.c = ctypes.CDLL(so); s.c.map_go.restype = s.c.map_init.restype = s.c.map_unpack.restype = ctypes.c_bool      # own copy = fresh variables
-        s.c.map_init(); s.fronts = s.last = 0; s.q = []; s.beat = None; s.t = 0; s.due = 0; s.sent = []; s.fw = s.c
-        if load: assert s.c.map_unpack(load, len(load))
+    def __init__(s, load=None, shapes=None, learn=1):
+        Head.n += 1; so = "%s/map%d.so" % (B, Head.n); subprocess.run(["cp", B + "/map.so", so]); s.c = ctypes.CDLL(so); s.c.map_go.restype = s.c.map_init.restype = s.c.map_same.restype = s.c.map_worth_saving.restype = ctypes.c_bool      # own copy = fresh variables
+        s.c.map_init(); s.fronts = s.last = 0; s.q = []; s.beat = None; s.t = 0; s.due = 0; s.sent = []; s.modes = []; s.edges = s.edge = 0; s.watch = None; s.fw = s.c
+        assert s.load(shapes, learn, load)
+    def load(s, shapes=None, learn=1, cells=None): d = mapdef(shapes, learn); return s.c.t_load(d, len(d), cells, len(cells or b""))
+    def shapes(s, shapes=None, learn=1): d = mapdef(shapes, learn); s.c.t_shapes(d, len(d))
+    def put(s, x=0, y=0, h=0): return s.c.t_put(x, y, h)
+    def erase(s, *pts): s.c.map_erase(b"".join(struct.pack("<hh", *p) for p in pts), len(pts))
     def info(s): a = (ctypes.c_int * 9)(); s.c.t_info(a); return dict(zip("x y h lost nav tries bx by ver".split(), a))
-    def pack(s): b = ctypes.create_string_buffer(40000); n = s.c.map_pack(b); return b.raw[:n]
+    def raw(s): b = ctypes.create_string_buffer(40000); n = s.c.map_pack(b); return b.raw[:n]
+    def pack(s): p = s.raw(); n = math.prod(struct.unpack_from("<hh", p, 6)); return p[:10 + (n + 3) // 4] + p[10 + (n + 3) // 4 + (n + 7) // 8:]      # without the "only this trip" bits
+    def cells(s): b = ctypes.create_string_buffer(40000); n = s.c.map_pack_cells(b); return b.raw[:n]
+    def sees(s):      # {(x, y) of a cell's middle: (1 desk 2 thing 3 edge, only for this trip)}
+        p = s.raw(); x0, y0, w, n = struct.unpack_from("<hhhh", p, 2); t = 10 + (w * n + 3) // 4
+        return {((x0 + k % w) * 20 + 10, (y0 + k // w) * 20 + 10): (p[10 + k // 4] >> k % 4 * 2 & 3, p[t + k // 8] >> k % 8 & 1) for k in range(w * n) if p[10 + k // 4] >> k % 4 * 2 & 3}
     def step(s):
         s.t += 1; c = s.c
         ctypes.c_int64.in_dll(c, "now_us").value = W.us
         if s.t % 2 == 0 and M[2] != s.beat:
             s.beat = M[2]; now = M[3] == 5 and M[9] == remote.W_FRONT; s.fronts += now and not s.last; s.last = now; c.t_feed(M[3], M[9], M[7], *struct.unpack_from("<hhh", M, 10), M[29], M[30], M[31])
         if s.t % 5 == 0: c.map_tick()
+        e = M[9] in (1, 2); s.edges += e and not s.edge; s.edge = e
+        if s.watch: s.watch()
         o = ctypes.c_int.in_dll(c, "out_cmd")
         if o.value >= 0:
             if not s.due: s.due = s.t + 15
@@ -33,14 +48,14 @@ class Head:
                 o.value = -1
         if s.q and (M[18] == M[8] or W.us - W.cmd_at > 2e6):         # as link.c: the next one when she's taken the last (or after 2 s)
             v, p, mode = s.q.pop(0)
-            if v == hl.CMD_PATH: route(p, mode); s.sent.append(p)
+            if v == hl.CMD_PATH: route(p, mode); s.sent.append(p); s.modes.append(mode & 15)
             else: cmd(v)
 def show(h):
     p = h.pack(); x0, y0, w, n = struct.unpack_from("<hhhh", p, 2)
     for x in range(w - 1, -1, -1): out("   " + "".join(".o#^"[p[10 + (y * w + x) // 4] >> ((y * w + x) % 4 * 2) & 3] if (y * w + x) // 4 + 10 < len(p) else "?" for y in range(n - 1, -1, -1)))
-def trip(what, bx, by, want, secs=150, mode=1, script=(), head=None, near=30, **k):
+def trip(what, bx, by, want, secs=150, mode=1, script=(), head=None, near=30, put=False, **k):
     h = head or Head(); res = {}
-    def b(): assert h.c.map_go(bx, by, mode), "map_go refused"
+    def b(): assert not put or h.put(), "not put"; assert h.c.map_go(bx, by, mode), "map_go refused"
     def stop():
         if h.info()["nav"] != 1 and W.us > (S + 1) * 1e6 and not res: res["t"] = W.us / 1e6 - S; W.script[:] = [(W.us / 1e6 + 1.5, W.script[-1][1])]
     k["each"] = lambda: W.done // 1000 % 20 == 0 and (h.step(), stop())
@@ -139,7 +154,7 @@ def looked(): return max(sum(abs(q[3] - p[3]) for p, q in zip(W.trail, W.trail[1
 L = [(350, 50, 450, 160)]
 trip("free way: goes without looking round", 800, 0, "there", desk=D); check("  ", looked() < 60, "%.0f deg" % looked())
 h = trip("stopped at something, new place: looks round", 900, 200, "there", desk=D, boxes=L, low=L); check("  once around, on the spot", 330 < looked() < 700, "%.0f deg" % looked())
-i = h.info(); go([(S, lambda: h.c.map_place(1)), (S + .1, lambda: h.c.map_go(900, 200, 1))], S + 40, desk=D, boxes=L, low=L, each=lambda: W.done // 1000 % 20 == 0 and h.step()); check("  knows the place now: doesn't", NAV[h.info()["nav"]] == "there" and looked() < 150, NAV[h.info()["nav"]], "%.0f deg" % looked())
+i = h.info(); go([(S, h.put), (S + .1, lambda: h.c.map_go(900, 200, 1))], S + 40, desk=D, boxes=L, low=L, each=lambda: W.done // 1000 % 20 == 0 and h.step()); check("  knows the place now: doesn't", NAV[h.info()["nav"]] == "there" and looked() < 150, NAV[h.info()["nav"]], "%.0f deg" % looked())
 E = (-300, -80, 1300, 500); h = trip("looks round next to an edge", 900, 200, "there", desk=E, boxes=L, low=L); p = h.pack(); x0, y0, w, n = struct.unpack_from("<hhhh", p, 2)
 check("  turns the other way at the edge, has it on the map", looked() > 200 and any(p[10 + k // 4] >> (k % 4 * 2) & 3 == 3 and abs((y0 + k // w) * 20 + 10 + 80) < 25 for k in range(w * n)), "%.0f deg" % looked())
 trip("touched while looking round", 900, 200, "there", desk=D, boxes=L, low=L, script=[(9.5, press), (14, press)]); check("  stands still until touched again", abs(at(S + 13.8)[3] - at(S + 11)[3]) < 1 and looked() > 330, "%.0f deg" % looked())
@@ -151,10 +166,10 @@ feed(hl.IDLE, 0, 255); feed(hl.STOPPED, 0, 14); check("  the next stop in front 
 # a second trip on the same map: she knows it now, no more stops
 h = Head(); box = [(350, -300, 450, 80)]
 trip("map run 1", 800, 0, "there", desk=D, boxes=box, head=h); p = h.pack()
-h2 = Head(load=p); check("map saved + loaded: asks where she is", h2.info()["lost"] == 1 and len(p) < 12000, len(p), "bytes")
-def there(): h2.c.map_place(1)
+h2 = Head(load=h.cells()); check("map saved + loaded: asks where she is", h2.info()["lost"] == 1 and len(p) < 12000, len(p), "bytes")
+def there(): h2.put()
 go([(S, there)], S + .5, each=lambda: W.done // 1000 % 20 == 0 and h2.step()); check("  put on A", h2.info()["lost"] == 0, h2.info())
-def again(): h2.c.map_place(1); assert h2.c.map_go(800, 0, 2)
+def again(): h2.put(); assert h2.c.map_go(800, 0, 2)
 i0 = h2.info(); go([(S, again)], S + 40, desk=D, boxes=box, each=lambda: W.done // 1000 % 20 == 0 and h2.step()); i = h2.info()
 check("  run 2: round it without a stop", NAV[i["nav"]] == "there" and "fi_stut" not in clips() and i["tries"] <= 1 and not W.hits, NAV[i["nav"]], i["tries"], clips())
 # mapping while driven by hand
@@ -169,4 +184,122 @@ for k in range(25):
     r = NAV[h.info()["nav"]]; tot[r] = tot.get(r, 0) + 1
     if W.fell or r in ("going", "stopped") or (r == "there" and math.hypot(W.x - b[0], W.y - b[1]) > (40 if h.info()["tries"] < 3 else 70)): check("random desk %d" % k, False, r, "%.0f mm from B, bumped %d ms" % (math.hypot(W.x - b[0], W.y - b[1]), W.hits), W.fell, b, bs, clips()); show(h)
 check("25 random desks: never falls, never hangs", True, tot)
+# ---- layers: what's drawn, what she learned, what she finds on this trip ----
+def near_box(b, x, y): return math.hypot(x - max(b[0], min(x, b[2])), y - max(b[1], min(y, b[3])))
+# (planned to the cell; with her real motors she's 2-3 mm off, so the checks leave that much)
+def inside(d, t0=S): return min(min(x - d[0], d[2] - x, y - d[1], d[3] - y) for t, x, y, *_ in W.trail if t > t0)       # mm her middle kept from its edges
+def round_(b): return min(near_box(b, x, y) for t, x, y, *_ in W.trail if t > S)
+h = trip("desk drawn, auto learn off, normal speed", 900, -300, "there", desk=D, mode=2, head=Head(shapes={"desk": [D]}, learn=0), put=True); check("  known ground: the first way at speed 2", h.modes[0] == 2, h.modes)
+h = trip("  no desk drawn", 900, -300, "there", desk=D, mode=2); check("  not known: crawls", h.modes[0] == 1, h.modes)
+Q = (350, -80, 450, 80)
+h = trip("drawn obstacle that isn't there", 800, 0, "there", desk=D, head=Head(shapes={"desk": [D], "thing": [Q]}, learn=0), put=True); check("  round it, 8 cm off, no stop", round_(Q) >= 75 and "fi_stut" not in clips(), "%.0f mm" % round_(Q), clips())
+h = trip("drawn edge, a line on a floor", 800, 0, "there", desk=D, head=Head(shapes={"edge": [[(400, -200), (400, 200)]]}), put=True); check("  12 cm off", round_((400, -200, 400, 200)) >= 115, "%.0f mm" % round_((400, -200, 400, 200)))
+for learn in (0, 1):
+    h = Head(shapes={"desk": [D]}, learn=learn); was = h.cells()
+    trip("box, not drawn, auto learn %s" % "off on".split()[learn], 800, 0, "there", desk=D, boxes=L, low=L, head=h, put=True); first = clips().count("fi_stut")
+    check("  stopped for it; %s" % ("learned" if learn else "forgotten afterwards"), first and (h.cells() != was) == learn and h.c.map_worth_saving() == learn, first, len(h.cells()), "bytes")
+    trip("  the same trip again", 800, 0, "there", desk=D, boxes=L, low=L, head=h, put=True); check("  %s" % ("no stop" if learn else "stops for it again"), ("fi_stut" in clips()) != learn, clips())
+h = Head(shapes={"desk": [D]}, learn=0); L2 = [(350, 50, 450, 160), (700, -60, 800, 60)]; known = {}
+def watch():
+    i = h.info(); t = [q for q, v in h.sees().items() if v[0] == 2]
+    for k, b in enumerate(L2):
+        if any(near_box(b, *q) < 25 for q in t): known.setdefault(k, i["tries"])
+    if 1 in known and "both" not in known: known["both"] = any(near_box(L2[0], *q) < 25 for q in t), i["nav"]
+h.watch = watch; trip("two boxes one behind the other, auto learn off", 1050, 0, "there", desk=D, boxes=L2, low=L2, head=h, put=True)
+check("  the first is still known at the second, nothing at the end", known.get("both") == (True, 1) and known[0] < known[1] and not h.sees(), known, len(h.sees()))
+for learn in (0, 1):
+    h = Head(shapes={"desk": [D]}, learn=learn); got = {}; bx = [(400, -60, 500, 60)]
+    def things(): return sum(v[0] == 2 for v in h.sees().values())
+    def each():
+        if W.done // 1000 % 20: return
+        h.step()
+        if M[3] == hl.DRIVE: got["end"] = W.us; got["seen"] = things()
+        if W.us > got.get("end", 9e18) + 2e6: got.setdefault("after", things())
+    go([(S - .5, h.put)] + sticks(S, S + 3, 100, 0) + sticks(S + 3, S + 3.5, 0, 0), S + 12, desk=D, boxes=bx, each=each)
+    check("sticks, a box, auto learn %s: %s 2 s after the drive" % (("off", "gone") if not learn else ("on", "still there")), got.get("seen") and "after" in got and bool(got["after"]) == learn, got)
+# the desk ends sooner than drawn
+long = (-300, -500, 1500, 500)
+for learn, mode in ((0, 1), (1, 1), (0, 2), (1, 2)):
+    h = trip("desk drawn 200 mm too long, learn %d, mode %d: straight at its end" % (learn, mode), 1350, 0, "no way/near/short", near=999, secs=300, desk=D, mode=mode, head=Head(shapes={"desk": [long]}, learn=learn), put=True)
+    check("  one or two edge stops, no more", 1 <= h.edges <= 2, h.edges)      # both corners see the edge at once: then B is too close to it, and that's the end after the first
+    h = Head(shapes={"desk": [long]}, learn=learn); trip("desk drawn 200 mm too long: a trip in the middle", 500, 200, "there", desk=D, mode=mode, head=h, put=True); was = h.cells(); h.c.map_saved(); h.edges = 0
+    trip("  learn %d, mode %d: to its far end" % (learn, mode), 1350, 200, "short", secs=300, desk=D, mode=mode, head=h, put=True); i = h.info()
+    check("  two edge stops, lost, nothing learned from it", h.edges == 2 and i["lost"] and not h.c.t_same_ok() and not h.c.map_same() and h.cells() == was and not h.c.map_worth_saving() and h.pack()[1:-1] == b"\2" + was[2:-1], h.edges, i)
+    check("  goes nowhere before she's put on a start point", not h.c.map_go(500, 0, 1) and h.info()["nav"] == 7 and h.put() and h.c.map_go(500, 0, 1))
+E = Head(shapes={"desk": [long]}); got = {}
+def each():
+    if W.done // 1000 % 20 == 0:
+        E.step()
+        if E.edges == 2 and "p" not in got: got["p"] = W.us; W.script.insert(0, (W.us / 1e6 + .3, press))
+go([(S, E.put), (S, lambda: E.c.map_go(1350, 200, 1))], S + 90, desk=D, each=each); i = E.info()
+check("touched while she backs off from the second edge: the same", "p" in got and i["nav"] == 7 and i["lost"] and not W.fell and not E.pack()[6], i, M[9])
+def fed(*stops):      # (why, mm her left / right corner is inside the drawn edge at x = 1000), 0 = why is 0 in between
+    h = Head(shapes={"desk": [(-300, -500, 1000, 500)]}); f = lambda st, why, x: h.c.t_feed(st, why, 1, x, 0, 0, 255, 0, 0)
+    ctypes.c_int64.in_dll(h.c, "now_us").value = 1000000; f(hl.IDLE, 0, 0); assert h.put() and h.c.map_go(900, 0, 1)
+    for x in range(0, 900, 100): f(hl.ROUTE, 0, x)
+    for s in stops: f(hl.ROUTE, *((0, 800) if s == 0 else (s[0], 1000 - s[1] - 70)))
+    f(hl.STOPPED, 1, 850); return h.info()
+for what, want, stops in (("60 mm inside, twice", 1, ((1, 60), 0, (1, 60))), ("20 mm inside, twice", 0, ((1, 20), 0, (1, 20))), ("60 mm, then 20", 0, ((1, 60), 0, (2, 20))), ("left, then right", 1, ((1, 60), 0, (2, 60))), ("one stop, said twice", 0, ((1, 60), (1, 60)))):
+    i = fed(*stops); check("edges by hand: %-22s %s" % (what, "the desk ends sooner" if want else "carries on"), (i["nav"], i["lost"]) == ((7, 1) if want else (1, 0)), i)
+def past_edge(shapes):      # an edge right across at x = 470, only seen under her two corners: how far to the side does she go to get past it?
+    h = Head(shapes=shapes); f = lambda st, x, rise: h.c.t_feed(st, 0, 1, x, 0, 0, 255, rise, rise); ctypes.c_int64.in_dll(h.c, "now_us").value = 1000000
+    f(hl.IDLE, 0, 0); assert h.put()
+    for x, rise in [(x, 0) for x in range(0, 400, 50)] + [(400, 199)] * 2: f(hl.DRIVE, x, rise)
+    f(hl.IDLE, 300, 0); assert h.c.map_go(900, 0, 1); h.c.map_tick(); q = (ctypes.c_int16 * 104).in_dll(h.c, "out_xy"); return max(abs(q[2 * k + 1]) for k in range(ctypes.c_int.in_dll(h.c, "out_n").value))
+a, b = past_edge(None), past_edge({"desk": [(-1500, -1500, 1500, 1500)]}); check("an edge on drawn ground goes on in a straight line, as on any other", a > 400 and b > 400, a, b)
+s_ = (-300, -500, 1100, 500); h = trip("desk drawn 200 mm too short", 1050, 0, "near", near=99, desk=D, head=Head(shapes={"desk": [s_]}), put=True); check("  12 cm inside what's drawn", inside(s_) >= 115, "%.0f mm" % inside(s_))
+# start in the corner of the desk
+C = (-60, -70, 1540, 930); h = Head(shapes={"desk": [C]}, learn=0); got = {}
+def back(): got["out"] = NAV[h.info()["nav"]], math.hypot(W.x - 600, W.y - 400), min(W.x + 60, W.y + 70); got["ok"] = h.c.map_go(0, 0, 1)
+go([(S, h.put), (S, lambda: h.c.map_go(600, 400, 1)), (S + 60, back)], S + 120, desk=C, each=lambda: W.done // 1000 % 20 == 0 and h.step())
+check("starts in the corner: gets out", got["out"][0] == "there" and got["out"][1] < 30 and not W.fell, got, W.fell or "")
+check("  sent back there: as close as she can get", got["ok"] and NAV[h.info()["nav"]] == "near" and inside(C, S + 60) >= 115 and math.hypot(W.x, W.y) < 130, NAV[h.info()["nav"]], "%.0f mm from the edge, %.0f from B" % (inside(C, S + 60), math.hypot(W.x, W.y)))
+# neither layer overwrites the other
+h = Head(shapes={"thing": [(200, -50, 300, 50)]}); go([(S - .5, h.put)] + sticks(S, S + 5, 100, 0), S + 8, desk=D, each=lambda: W.done // 1000 % 20 == 0 and h.step()); check("sticks over a drawn obstacle's place: desk seen there", W.x > 350 and h.sees().get((250, 10), (0,))[0] == 1, "%.0f" % W.x)
+trip("  still goes round it", 700, 0, "there", desk=D, head=h, put=True); check("  8 cm off", round_((200, -50, 300, 50)) >= 75, "%.0f mm" % round_((200, -50, 300, 50)))
+h.erase(*[(x, y) for x in range(150, 360, 20) for y in range(-100, 110, 20)]); check("the eraser: learned cells go, there and nowhere else", not any(150 < x < 350 and abs(y) < 100 for x, y in h.sees()) and h.sees() and h.c.map_worth_saving() and h.cells()[2:-1] == h.pack()[2:-1], len(h.sees()))
+trip("  the shape stays", 700, 0, "there", desk=D, head=h, put=True); check("  8 cm off", round_((200, -50, 300, 50)) >= 75, "%.0f mm" % round_((200, -50, 300, 50)))
+was = h.cells(); h.shapes({"desk": [D]}, 0); i = h.info(); check("shapes changed: her place stays", not i["lost"] and abs(i["x"] - W.x) < 30 and h.cells() == was, i)
+trip("auto learn switched off", 700, 300, "there", desk=D, head=h, put=True); check("  what was learned before stays, nothing new", h.cells() == was and len(was) > 50 and h.pack()[2:-1] == was[2:-1], len(was), "bytes")
+h2 = Head(load=was); check("learned cells: saved, loaded, the same", h2.cells() == was and h2.info()["lost"] == 1)
+h2 = Head(load=was[:len(was) // 2]); check("  half of them: none", not h2.sees() and not h2.pack()[6])
+# another map
+idle = lambda h, x=0, ep=0, st=hl.IDLE: h.c.t_feed(st, 0, 1 | ep << 1, x, 0, 0, 255, 0, 0)
+h = Head(); ctypes.c_int64.in_dll(h.c, "now_us").value = 1000000; idle(h); check("switch-on, empty map: she's at 0, 0, 0", not h.info()["lost"])
+assert h.c.map_go(600, 0, 1); check("another map during a trip: refused", not h.load({"thing": [Q]}) and not h.put() and not h.c.map_same() and h.info()["nav"] == 1 and not h.info()["lost"])
+h.c.map_stop(); check("  after it: lost, no trip, not even 'she hasn't moved'", h.load() and h.info()["lost"] == 1 and h.info()["nav"] == 0 and not h.c.map_go(600, 0, 1) and not h.c.map_same())
+idle(h, 0, 1); check("  lifted: an empty map isn't enough any more", h.info()["lost"] == 1); check("  put somewhere: goes", h.put(100, 50, 900) and [h.info()[k] for k in "xyh"] == [100, 50, 900] and h.c.map_go(600, 0, 1))
+h.c.map_stop(); idle(h); check("lifted, not moved: the place from before", h.info()["lost"] == 1 and h.c.t_same_ok() and h.c.map_same() and [h.info()[k] for k in "xyh"] == [100, 50, 900], h.info())
+idle(h, 0, 1); idle(h, 0, 1, hl.DRIVE); idle(h, 100, 1); check("  driven with the sticks since: not known", h.info()["lost"] == 1 and not h.c.map_same())
+h = Head(shapes={"desk": [D]}); idle(h); check("switch-on with a drawn map: asks", h.info()["lost"] == 1 and not h.c.map_go(600, 0, 1))
+# ... just while she works out a way on the old one: at every UNLOCK of map_tick() another task stops her, changes the map and sends her off again
+new = mapdef({"thing": [Q]}, 1); ok = []
+for k in range(1, 6):
+    h = Head(shapes={"desk": [D]}); c = h.c; I = lambda n: ctypes.c_int.in_dll(c, n); ctypes.c_int64.in_dll(c, "now_us").value = 1000000; idle(h); assert h.put() and c.map_go(900, 0, 1)
+    ctypes.memmove((ctypes.c_uint8 * 256).in_dll(c, "other"), new, len(new)); I("other_n").value = len(new); (ctypes.c_int * 2).in_dll(c, "other_b")[:] = 700, 0; I("at_unlock").value = k; c.map_tick()
+    if I("at_unlock").value: break
+    i = h.info(); clean = I("other_ok").value and I("out_cmd").value != hl.CMD_PATH and not h.pack()[-1] and i["nav"] == 1 and i["bx"] == 700; I("out_cmd").value = -1; c.map_tick()
+    p = [tuple((ctypes.c_int16 * 104).in_dll(c, "out_xy")[2 * j:2 * j + 2]) for j in range(I("out_n").value)]
+    ok.append(clean and I("out_cmd").value == hl.CMD_PATH and p[-1] == (700, 0) and min(near_box(Q, a[0] + (b[0] - a[0]) * u / 50, a[1] + (b[1] - a[1]) * u / 50) for a, b in zip(p, p[1:]) for u in range(51)) >= 78)
+h = Head(shapes={"desk": [D]}); c = h.c; ctypes.c_int64.in_dll(c, "now_us").value = 1000000; idle(h); assert h.put() and c.map_go(900, 0, 1)
+ctypes.memmove((ctypes.c_uint8 * 256).in_dll(c, "other"), new, len(new)); I("other_n").value = len(new); I("at_unlock").value = I("only_shapes").value = 1; c.map_tick(); first = I("out_cmd").value; I("out_cmd").value = -1
+for k in range(8): ctypes.c_int64.in_dll(c, "now_us").value += 100000; idle(h, 0, 0, hl.ROUTE); c.map_tick()
+check("a new shape while she plans: a way round it straight after", first == hl.CMD_PATH and I("out_cmd").value == hl.CMD_PATH and h.pack()[-1 - 4 * I("out_n").value] == I("out_n").value > 2, I("out_n").value)
+check("another map while she plans: never the old way, then one across the new map", len(ok) >= 2 and all(ok), ok)
+# only for this trip
+for learn in (0, 1):
+    h = Head(shapes={"desk": [D]}, learn=learn); got = {}
+    def watch():
+        t = [v[1] for v in h.sees().values() if v[0] == 2]
+        if h.info()["nav"] == 1 and t: got["bits"] = got.get("bits", set()) | set(t)
+    h.watch = watch; trip("the phone's map, auto learn %s" % "off on".split()[learn], 800, 0, "there", desk=D, boxes=[Q], head=h, put=True)
+    check("  a new box is %s, none after the trip" % ("there to stay" if learn else "marked 'only this trip'"), got.get("bits") == {1 - learn} and not any(v[1] for v in h.sees().values()) and bool(h.sees()) == learn, got)
+random.seed(int(os.environ.get("SEED", 11))); tot = {}
+for k in range(25):
+    bs = [(x, y, x + random.randint(40, 200), y + random.randint(40, 200)) for x, y in [(random.randint(200, 1000), random.randint(-450, 300)) for _ in range(random.randint(1, 5))]]
+    b = random.randint(300, 1150), random.randint(-380, 380); drawn = tuple(q + random.randint(-50, 50) for q in D); h = Head(shapes={"desk": [drawn]}, learn=0)
+    go([(S, h.put), (S, lambda: h.c.map_go(b[0], b[1], 1 + k % 2))], S + 200, desk=D, boxes=bs, each=lambda: W.done // 1000 % 20 == 0 and h.step() or (W.us > (S + 1) * 1e6 and h.info()["nav"] != 1 and W.script and W.script.__setitem__(slice(None), [(W.us / 1e6, W.script[-1][1])]) if W.done // 1000 % 100 == 0 else None))
+    r = NAV[h.info()["nav"]]; tot[r] = tot.get(r, 0) + 1
+    if W.fell or r in ("none", "going", "stopped"): check("random drawn desk %d" % k, False, r, W.fell, b, drawn, bs, clips()); show(h)
+check("25 random desks, drawn up to 5 cm off: never falls, never hangs", True, tot)
 sim_fifi.finish()

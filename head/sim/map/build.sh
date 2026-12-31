@@ -15,5 +15,6 @@ typedef void *SemaphoreHandle_t;
 #define portMAX_DELAY 0
 #define xSemaphoreCreateMutex() ((void *)1)
 #define xSemaphoreTake(m, t) (void)(m)
-#define xSemaphoreGive(m) (void)(m)' > "$B/inc/freertos/semphr.h"
-gcc -O2 -g -Wall -Wextra -fPIC -shared ${SAN:-} -I"$B/inc" shim.c ../../main/map.c -lm -o "$B/map.so"
+void unlocked(void);
+#define xSemaphoreGive(m) ((void)(m), unlocked())' > "$B/inc/freertos/semphr.h"
+gcc -O2 -g -Wall -Wextra -fPIC -shared ${SAN:-} -I"$B/inc" shim.c ../../main/map.c ../../main/mapdef.c -lm -o "$B/map.so"
