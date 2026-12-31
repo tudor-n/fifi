@@ -64,6 +64,7 @@ svg.i{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke
 #spd small{font:400 14px Inter;color:var(--muted);margin-left:5px;letter-spacing:0}
 .chip{height:44px;padding:0 20px;border-radius:22px;background:var(--surface);font-weight:500;font-size:16px;white-space:nowrap;flex:none}
 .chip.on{background:var(--ink);color:var(--bg)}
+.chip.off{opacity:.4}
 .sl{position:relative;flex:1;height:44px;border-radius:22px;background:var(--surface);overflow:hidden;touch-action:none;cursor:pointer}
 .sl:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .sl[aria-disabled=true]{opacity:.4;cursor:default}
@@ -87,6 +88,28 @@ svg.i{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke
 #map .note{position:absolute;left:0;right:0;top:32%;text-align:center;color:var(--muted);padding:0 40px;pointer-events:none}
 .chips{display:flex;gap:8px;overflow-x:auto;margin:0 -16px 16px;padding:0 16px;scrollbar-width:none;flex:none}
 #draw .big{font-size:34px}#draw .sub{min-height:46px}
+#mname{display:flex;align-items:center;gap:6px;height:44px;margin-top:-6px;padding:0 8px;flex:none;align-self:flex-start;max-width:100%;color:var(--muted);font-weight:500}
+#mname span,#list .use span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#mname i{font-style:normal}
+@media (max-height:480px){#mname{margin:-44px 0 0 110px;max-width:50%}}   /* a phone sideways: beside the title */
+/* maps */
+#list{flex:1;min-height:0;overflow-y:auto;margin-top:8px;scrollbar-width:none}
+#list .row{background:var(--surface);border-radius:16px;margin-bottom:8px}
+#list .top{display:flex}
+#list .use{flex:1;min-width:0;min-height:68px;padding:10px 0 10px 16px;text-align:left;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:12px}
+#list .use span{font-weight:600;font-size:18px}
+#list .use small{grid-area:2/1}
+#list .use b{grid-area:1/2/3/3;font-weight:500;font-size:14px;color:var(--ok)}
+#list .use small{font-size:14px;color:var(--muted)}
+#list .more{width:56px;flex:none;padding-bottom:10px;font-weight:600;font-size:20px;color:var(--muted)}
+#list .acts{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:0 12px 12px}
+#list .acts.name{grid-template-columns:minmax(0,1fr) auto}
+#list .row .chip:not(.on){background:var(--bg)}
+#list .row input{font:inherit;letter-spacing:inherit;color:inherit;background:var(--bg);border:0;border-radius:22px;height:44px;width:100%;padding:0 18px;-webkit-user-select:text;user-select:text}
+#list .row input:focus{outline:2px solid var(--accent)}
+#mnote{min-height:30px;flex:none}
+#maps .bar{margin-top:8px}
+#maps .pill{font-size:16px;line-height:1.2;padding:0 12px}
 @media (max-height:640px){#draw .big{font-size:24px}#draw .sub{min-height:0}.big{font-size:32px}.bar{margin-top:12px}}
 @media (prefers-reduced-motion:reduce){.face .bl{animation:none}}
 </style></head><body>
@@ -117,6 +140,7 @@ svg.i{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke
 
 <main class="scr" id="draw" hidden>
   <div class="head"><span class="title">Send her</span><button class="link" id="dclose">Close</button></div>
+  <button class="press" id="mname" hidden><span></span><i aria-hidden="true">›</i></button>
   <div id="map"><canvas></canvas><div class="note" id="note"></div></div>
   <div class="chips" id="chips"></div>
   <div class="words" aria-live="polite"><div class="big" id="rbig"></div><div class="sub" id="rsub"></div></div>
@@ -125,6 +149,15 @@ svg.i{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke
     <button class="pill main press" id="run">Run route</button>
     <button class="round press" id="save" aria-label="Save route"></button></div>
 </main>
+
+<main class="scr" id="maps" hidden>
+  <div class="head"><span class="title">Maps</span><button class="link" id="mclose">Close</button></div>
+  <div id="list"></div>
+  <div class="tip" id="mnote" aria-live="polite"></div>
+  <div class="bar"><button class="pill press" id="mdraw"></button><button class="pill press" id="mdrive"></button></div>
+</main>
+
+<main class="scr" id="edit" hidden></main>
 
 <main class="scr" id="settings" hidden>
   <div class="head"><span class="title">Settings</span><button class="link" id="sclose">Close</button></div>
@@ -178,9 +211,20 @@ function connect(){
   try{ws=new WebSocket(`ws://${location.host}/ws`)}catch(e){setTimeout(connect,1500);return}
   const me=ws;
   me.binaryType="arraybuffer";
-  me.onmessage=e=>{heard=performance.now();if(typeof e.data!=="string"){readMap(e.data);return}S=JSON.parse(e.data);update()};
-  me.onclose=()=>{if(ws===me)setTimeout(connect,700)};
+  me.q=[];me.lose=()=>{for(const f of me.q.splice(0))f({r:"lost"})};
+  me.onmessage=e=>{if(ws!==me)return;heard=performance.now();
+    const a=typeof e.data==="string"?JSON.parse(e.data):e.data;
+    if(a.st!==undefined){S=a;update()}else if(a.byteLength&&new Uint8Array(a)[0]===77)readMap(a);else me.q.shift()?.(a)};
+  me.onclose=()=>{me.lose();if(ws===me)setTimeout(connect,700)};
+  listLv=linesLv=-1;defAt="";                                            // she may have been switched off: ask for it all again
 }
+// a question -> her answer: an object, or the bytes. She answers every message in turn, so what isn't her state or her cells
+// belongs to the first question waiting. {r:"lost"} = the link dropped, or nothing came for 3 s. Then a new link: a late answer
+// can't be taken for the next one's
+const ask=m=>new Promise(done=>{const me=ws;if(!say(m)){done({r:"lost"});return}
+  const t=setTimeout(()=>{me.lose();if(ws===me){me.close();connect()}},3000);
+  me.q.push(a=>{clearTimeout(t);done(a)})});
+const sendMap=bytes=>ask(bytes);
 const link=()=>S!==null&&performance.now()-heard<1500;
 const say=m=>{if(ws&&ws.readyState===1&&ws.bufferedAmount<200){ws.send(m);sent=performance.now();return true}return false};
 const BOOT=0,IDLE=1,GESTURE=2,ROUTE=3,DOCKED=4,STOPPED=5,LOW=6,UPDATE=7,DRIVE=8;
@@ -200,6 +244,7 @@ function words(){
     case UPDATE:return["Updating","Give her a minute"]}
   if(S.why===10)return["She's there","Ready for the next one"];
   return["Ready when you are",S.why===7||S.why===5||S.why>14?w:""]}
+const moving=()=>!!(link()&&S.on&&([GESTURE,ROUTE,DRIVE].includes(S.st)||S.nav===1));
 const free=()=>link()&&S.on&&[IDLE,DOCKED,STOPPED,DRIVE].includes(S.st);
 let seenRoute=0,routeT=0,lastSt=-1;
 function text(el,s){if(el.textContent!==s)el.textContent=s}
@@ -208,27 +253,32 @@ function update(){
   const now=performance.now();
   if(S){setTheme(S.th);
     if(S.st!==lastSt){if(S.st===ROUTE)routeT=now;lastSt=S.st}
-    seenRoute=S.st===ROUTE?now-routeT:0;track()}
+    seenRoute=S.st===ROUTE?now-routeT:0;if(S.map!==onMap)otherMap();track();sync()}
   const live=link()&&S.on;
   drawFace(live?S.f:13,scr==="drive"?-34*steer/100:0);
   battery($("#batt"));battery($("#dbatt"));
   const[a,b]=words();text($("#hbig"),a);text($("#hsub"),b);
   const mv=live&&running();
   $("#hstop").hidden=$("#sstop").hidden=!mv;$("#toDraw").hidden=$("#toDrive").hidden=mv;$("#toDraw").disabled=$("#toDrive").disabled=!free();
-  if(scr==="drive")driveText();if(scr==="draw")drawText();if(scr==="settings")setText();
+  if(scr==="drive")driveText();if(scr==="draw")drawText();if(scr==="maps")mapsText();if(scr==="settings")setText();
 }
 setInterval(()=>{if(!link())update()},400);
-setInterval(()=>{const n=performance.now();if(S&&S.ver!==mapVer&&(scr==="drive"||scr==="draw")&&n-mapAsked>400){mapAsked=n;say("m")}else if(n-sent>=190)say("p")},50);
+setInterval(()=>{const n=performance.now();if(S&&S.ver!==mapVer&&["drive","draw","maps"].includes(scr)&&n-mapAsked>400){mapAsked=n;say("m")}else if(n-sent>=190)say("p")},50);
 
 // ---- screens ----
-function show(n){scr=n;for(const k of["home","drive","draw","settings"])$("#"+k).hidden=k!==n;redraw=true;fit();update()}
+function show(n){scr=n;said=null;for(const k of["home","drive","draw","maps","edit","settings"])$("#"+k).hidden=k!==n;redraw=true;fit();update()}
 function open(n){history.pushState(n,"");show(n)}
-addEventListener("popstate",()=>{release();show("home")});
+addEventListener("popstate",e=>{release();
+  if(scr==="edit"&&editing){
+    if(Editor.changed()){history.pushState("edit","");Editor.leave();return}
+    editing=false;Editor.close();show("maps");return}
+  if(e.state==="edit"){history.back();return}                            // forward: what was drawn there is gone
+  show(["draw","maps"].includes(e.state)?e.state:"home")});
 $("#toDrive").onclick=()=>{trail.length=0;armed=false;setMode(1);setSafe(true);open("drive");
   const r=document.documentElement.requestFullscreen;if(r&&matchMedia("(pointer:coarse)").matches)r.call(document.documentElement).then(()=>screen.orientation.lock("landscape")).catch(()=>{})};
-$("#toDraw").onclick=()=>{open("draw");centre()};
+$("#toDraw").onclick=()=>{near=false;open("draw");centre();chips()};
 const back=()=>{if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});history.back()};
-$("#dx").onclick=back;$("#dclose").onclick=back;$("#sclose").onclick=back;
+$("#dx").onclick=back;$("#dclose").onclick=back;$("#mclose").onclick=back;$("#sclose").onclick=back;
 $("#toSet").onclick=()=>open("settings");
 $("#hstop").onclick=$("#sstop").onclick=()=>say("s");
 
@@ -333,18 +383,20 @@ function robot(g,x,y,deg,k){             // from above, 118 mm; deg = her headin
 function grid(g,w,h,ox,oy,k,step){g.strokeStyle=T.obstacle;g.lineWidth=1;g.beginPath();
   for(let x=ox%(step*k);x<w;x+=step*k){g.moveTo(x,0);g.lineTo(x,h)}for(let y=oy%(step*k);y<h;y+=step*k){g.moveTo(0,y);g.lineTo(w,y)}g.stroke()}
 // ---- her map (head/main/map.c): frame = A at 0,0, x the way she looked there, y left, mm ----
+// version 2 also says which cells are only for this trip
 let map=null,mapVer=-1,mapAsked=0,plan=[];
 function readMap(b){
   const d=new DataView(b);if(d.getUint8(0)!==77)return;
-  const x0=d.getInt16(2,true),y0=d.getInt16(4,true),w=d.getInt16(6,true),h=d.getInt16(8,true),u=new Uint8Array(b,10);let n=10+((w*h+3)>>2);
+  const x0=d.getInt16(2,true),y0=d.getInt16(4,true),w=d.getInt16(6,true),h=d.getInt16(8,true),u=new Uint8Array(b,10);let n=10+((w*h+3)>>2),trip=null;
+  if(d.getUint8(1)>1){trip=new Uint8Array(b,n);n+=(w*h+7)>>3}
   plan=[];const c=d.getUint8(n++);for(let i=0;i<c;i++,n+=4)plan.push([d.getInt16(n,true),d.getInt16(n+2,true)]);
   mapVer=S?S.ver:-1;map=null;redraw=true;
   if(!w)return;
   const cv=document.createElement("canvas");cv.width=w;cv.height=h;const g=cv.getContext("2d");
-  map={cv,x0,y0,th:theme,u,w,h};paintMap()}
+  map={cv,x0,y0,th:theme,u,trip,w,h};paintMap()}
 function paintMap(){const g=map.cv.getContext("2d");g.clearRect(0,0,map.w,map.h);map.th=theme;
-  const C=[null,T.ink+"17",T.chip,T.caution];
-  for(let k=0;k<map.w*map.h;k++){const v=map.u[k>>2]>>(k%4*2)&3;if(v){g.fillStyle=C[v];g.fillRect(k%map.w,k/map.w|0,1,1)}}}
+  const C=[null,T.ink+"17",T.chip,T.caution],half=[null,T.ink+"0C",T.chip+"80",T.caution+"80"];
+  for(let k=0;k<map.w*map.h;k++){const v=map.u[k>>2]>>(k%4*2)&3;if(v){g.fillStyle=(map.trip&&map.trip[k>>3]>>(k%8)&1?half:C)[v];g.fillRect(k%map.w,k/map.w|0,1,1)}}}
 // view v = [x, y, heading] drawn at (hx, hy), heading up, k px per mm
 const seen=(v,k,hx,hy)=>{const c=Math.cos(v[2]*Math.PI/180),s=Math.sin(v[2]*Math.PI/180);
   return{to:p=>{const dx=p[0]-v[0],dy=p[1]-v[1];return[hx-k*(dy*c-dx*s),hy-k*(dx*c+dy*s)]},
@@ -355,24 +407,60 @@ function mark(g,[x,y],t,fill,ink,ang){                       // A with an arrow,
   if(ang!==undefined){g.save();g.translate(x,y);g.rotate(ang);g.fillStyle=fill;g.beginPath();g.moveTo(-7,-13);g.lineTo(0,-24);g.lineTo(7,-13);g.fill();g.restore()}
   g.fillStyle=fill;g.beginPath();g.arc(x,y,14,0,7);g.fill();g.fillStyle=ink;g.font="600 15px Inter";g.textAlign="center";g.textBaseline="middle";g.fillText(t,x,y+.5)}
 const line=(g,V,p,c,t)=>{if(p.length<2)return;g.strokeStyle=c;g.lineWidth=t;g.beginPath();p.forEach((q,i)=>i?g.lineTo(...V.to(q)):g.moveTo(...V.to(q)));g.stroke()};
+// ---- her maps and saved lines: asked for when her state says they've changed, while a screen that shows them is open ----
+let onMap,list=null,listLv=-1,def=null,defAt="",lines=null,linesLv=-1,syncing=false,syncAt=0;      // def: the map she's on
+const has=()=>!!S&&S.map!==undefined;                                    // an older firmware has one map and no list
+const starts=()=>has()?def?def.starts:{}:{A:[0,0,0]};
+const hasDesk=()=>has()&&!!def&&def.rects.some(r=>r.k===1);
+async function getMap(i){const a=await ask("n,"+i);try{return MapDef.unpack(a)}catch(e){return null}}
+async function sync(){
+  if(syncing||!has()||!link()||performance.now()<syncAt||!["drive","draw","maps","edit"].includes(scr))return;
+  syncing=true;let news=false;
+  const at=[S.map,S.rev,S.lv].join();                                    // lv too: a deleted map's number and rev may come back as another map
+  if(defAt!==at){const d=await getMap(S.map);
+    if(d&&d.i===S.map){if(def&&d.rev<=def.rev&&!same(d,def))otherMap();def=d;if(at===[d.i,d.rev,S.lv].join())defAt=at}news=true}
+  if(scr!=="drive"&&listLv!==S.lv){const a=await ask("n");if(a.maps){list=a;listLv=a.lv}news=true}
+  if(scr==="draw"&&linesLv!==S.lv){const lv=S.lv,a=await ask("k");try{lines=MapDef.unpackLines(a);linesLv=lv}catch(e){}news=true}
+  if(scr==="draw"&&linesLv===S.lv&&!moving()&&saved.some(r=>!r.kept)){await carry();news=true}
+  syncing=false;if(news){syncAt=performance.now()+300;redraw=true;update()}}
+// she's on another map: nothing placed on the old one counts
+function otherMap(){onMap=S.map;def=null;defAt="";map=null;mapVer=-1;plan=[];trail.length=0;cam=null;near=false;onto=null;clean()}
+function shapes(g,v,k){if(!has()||!def)return;
+  const desks=def.rects.filter(r=>r.k===1),quad=(r,o=0)=>{[[r.x0-o,r.y0-o],[r.x1+o,r.y0-o],[r.x1+o,r.y1+o],[r.x0-o,r.y1+o]].forEach((p,i)=>i?g.lineTo(...v.to(p)):g.moveTo(...v.to(p)));g.closePath()};
+  if(desks.length){g.save();g.fillStyle=T.ink+"17";g.beginPath();desks.forEach(r=>quad(r));g.fill();
+    for(const r of desks){g.beginPath();g.rect(-1e4,-1e4,3e4,3e4);quad(r,.5/k);g.clip("evenodd")}      // the edge goes round all desks together
+    g.strokeStyle=T.caution;g.lineWidth=6;g.beginPath();desks.forEach(r=>quad(r));g.stroke();g.restore()}
+  g.fillStyle=T.chip;for(const r of def.rects)if(r.k===2){g.beginPath();quad(r);g.fill()}
+  for(const l of def.lines)line(g,v,l.p,l.k===2?T.chip:T.caution,Math.max(3,(l.k===2?20:8)*k))}
+const markStarts=(g,v,deg)=>{for(const[c,p]of Object.entries(starts()))mark(g,v.to(p),c,T.muted,T.surface,(deg-p[2]/10)*Math.PI/180)};
 let cam=null;
 function drawTrail(){
   const[g,w,h]=ctxOf($("#card canvas"));if(!S)return;
   const k=.22;if(!cam||Math.hypot(S.x-cam[0],S.y-cam[1])>1000)cam=[S.x,S.y];          // up = the way A looks
   cam[0]+=(S.x-cam[0])*.2;cam[1]+=(S.y-cam[1])*.2;
   const V=seen([cam[0],cam[1],0],k,w/2,h/2+16),[ax,ay]=V.to([0,0]),me=V.to([S.x,S.y]);
-  grid(g,w,h,((ax%22)+22)%22,((ay%22)+22)%22,k,100);V.paint(g);
+  grid(g,w,h,((ax%22)+22)%22,((ay%22)+22)%22,k,100);shapes(g,V,k);V.paint(g);if(has())markStarts(g,V,0);
   line(g,V,[...trail,[S.x,S.y]],T.ok,7);
   robot(g,me[0],me[1],S.h/10,k*1.3)}
 
 // ---- send her: to a spot (she finds the way) or along a drawn line. Everything here in the map's frame ----
 let tool="spot",strokes=[],width=1000,rmode=1,sel=null,asked=0,ran=null,drawing=null,B=null,start=null,view=[0,0,0],wipe=0,done=false;
+let near=false,goal=null,onto=null,seen7=false,said=null,saving=false;   // near: not the whole desk. goal: the start point B is on. onto: the one she's put on
 let saved=[];try{saved=JSON.parse(localStorage.fifiRoutes||"[]")}catch(e){}
 const keep=()=>{try{localStorage.fifiRoutes=JSON.stringify(saved)}catch(e){}};
-const box=()=>$("#map").getBoundingClientRect(),home=()=>[$("#map").clientWidth/2,$("#map").clientHeight*.72],mapK=()=>$("#map").clientWidth/width;
-const V=()=>seen(view,mapK(),...home());
+const box=()=>$("#map").getBoundingClientRect();
+// what the drawing shows: [view, px per mm, x, y]. A desk upright and whole, else around her
+function sight(){const w=$("#map").clientWidth,h=$("#map").clientHeight;
+  if(near||!hasDesk())return[view,w/width,w/2,h*.72];
+  const[x0,y0,x1,y1]=MapDef.box(def);const m=Math.min(48,h/4);return[[(x0+x1)/2,(y0+y1)/2,0],Math.min((w-m)/(y1-y0),(h-m)/(x1-x0)),w/2,h/2]}
+const mapK=()=>sight()[1],V=()=>seen(...sight());
 const pose=()=>S?[S.x,S.y,S.h/10]:[0,0,0];
-function centre(){view=pose();redraw=true}
+const shell=()=>list?list.sh:null;
+// where she stands isn't known: not even that she hasn't been moved
+const astray=()=>lost()&&has()&&!S.kp;
+const spotOf=c=>c&&def?def.starts[c]:null;
+const stand=()=>astray()&&spotOf(onto)||pose();
+function centre(){view=stand();redraw=true}
 const rel=(p,o)=>{const a=o[2]*Math.PI/180,x=p[0]-o[0],y=p[1]-o[1];return[x*Math.cos(a)+y*Math.sin(a),y*Math.cos(a)-x*Math.sin(a)]};
 const abs=(p,o)=>{const a=o[2]*Math.PI/180;return[o[0]+p[0]*Math.cos(a)-p[1]*Math.sin(a),o[1]+p[0]*Math.sin(a)+p[1]*Math.cos(a)]};
 const raw=()=>[(start||pose()).slice(0,2),...strokes.flat()];
@@ -387,41 +475,88 @@ const running=()=>!!(link()&&S.on&&(S.st===ROUTE||S.nav===1));
 const lost=()=>link()&&S.on&&!!S.lost;
 const at=e=>{const b=box();return V().from(e.clientX-b.left,e.clientY-b.top)};
 function fresh(){ran=null;asked=0;start=null;done=false}
-$("#map").onpointerdown=e=>{if(drawing!==null||running()||lost())return;if(sel!==null){sel=null;strokes=[];chips()}
+function clean(){fresh();B=null;strokes=[];sel=null;view=stand();redraw=true}
+// a tap within 24 px of a start point means that point
+function aim(e){B=at(e);goal=null;let d=24/mapK();if(!has())return;
+  for(const[c,p]of Object.entries(starts())){const l=Math.hypot(p[0]-B[0],p[1]-B[1]);if(l<=d){d=l;goal=c}}
+  if(goal)B=starts()[goal].slice(0,2)}
+$("#map").onpointerdown=e=>{if(drawing!==null||running()||lost())return;said=null;if(sel!==null){sel=null;strokes=[];chips()}
   if(ran)strokes=[];fresh();drawing=e.pointerId;$("#map").setPointerCapture(e.pointerId);
-  if(tool==="spot")B=at(e);else strokes.push([at(e)]);redraw=true;drawText()};
-$("#map").onpointermove=e=>{if(e.pointerId!==drawing)return;if(tool==="spot"){B=at(e);redraw=true;return}
+  if(tool==="spot")aim(e);else strokes.push([at(e)]);redraw=true;drawText()};
+$("#map").onpointermove=e=>{if(e.pointerId!==drawing)return;if(tool==="spot"){aim(e);redraw=true;return}
   const s=strokes[strokes.length-1],p=at(e),l=s[s.length-1];if(Math.hypot(p[0]-l[0],p[1]-l[1])*mapK()>3)s.push(p);redraw=true};
 $("#map").onpointerup=$("#map").onpointercancel=e=>{if(e.pointerId!==drawing)return;drawing=null;if(tool==="line"&&len(raw())<30)strokes.pop();redraw=true;drawText()};
 $("#undo").onclick=()=>{if(tool==="spot")B=null;else{strokes.pop();sel=null}fresh();chips();redraw=true;drawText()};
 $("#run").onclick=()=>{
   if(running()){say("s");return}
-  if(lost()){say("a,1");setTimeout(centre,500);return}
+  if(lost()){if(!has()){say("a,1");setTimeout(centre,500)}else if(onto)order("a,1,"+"ABCDEF".indexOf(onto));return}
   start=pose();ran=[start.slice(0,2)];done=false;
   if(say(tool==="spot"?`g,${rmode},${Math.round(B[0])},${Math.round(B[1])}`:`r,${rmode},`+points().flat().join()))asked=performance.now();drawText()};
 const ICON={save:'<path d="M7 4h10a1 1 0 011 1v15l-6-4.5L6 20V5a1 1 0 011-1z"/>',del:'<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>'};
-$("#save").onclick=()=>{if(sel!==null){saved.splice(sel,1);sel=null;strokes=[]}
-  else{let n=1;while(saved.some(r=>r.n==="Route "+n))n++;const o=start||pose();saved.push({n:"Route "+n,s:strokes.map(s=>s.map(p=>rel(p,o).map(Math.round))),w:width});sel=saved.length-1}
+// ---- saved lines: hers since she keeps maps, before that the phone's. Points from where she stands, mm ----
+const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const oneLine=p=>{let t=2,q=[[0,0],...p.map(q=>q.map(Math.round))];for(;q.length>256;t*=1.3)q=thin(q,t);return q.slice(1)};
+const phones=()=>has()?saved.filter(r=>r.kept):saved;                    // kept: she had no room for it
+const routes=()=>[...(has()&&lines||[]).map(l=>({id:l.slot,n:l.name,s:[l.points]})),...phones().map(r=>({...r,id:r.n+"@"+saved.indexOf(r)}))];
+const freeName=()=>{let n=1;while(routes().some(r=>r.n==="Route "+n))n++;return"Route "+n};
+// the phone's lines go to her, once. "lost" = maybe she has it: her lines are read again before it's sent again
+async function carry(){
+  for(const r of saved.filter(r=>!r.kept)){const p=oneLine(r.s.flat());
+    if(!lines.some(l=>l.name===r.n&&same(l.points,p))){
+      const a=lines.length>=MapDef.limits.saved?{r:"full"}:await ask(MapDef.packLine(undefined,r.n,p));
+      if(a.r==="full"||a.r==="bad"){r.kept=1;keep();continue}
+      if(a.r!=="ok"){linesLv=-1;return}
+      lines.push({slot:a.i,name:r.n,points:p})}
+    saved.splice(saved.indexOf(r),1);keep()}}
+async function saveLine(){
+  const s=strokes,n=s.length,p=oneLine(s.flat().map(q=>rel(q,start||pose())));let l=lines.find(l=>same(l.points,p));
+  if(!l){const name=freeName(),a=lines.length>=MapDef.limits.saved?{r:"full"}:await ask(MapDef.packLine(undefined,name,p));
+    if(a.r!=="ok"){linesLv=-1;tell("Not saved",a.r==="full"?"12 lines is the most. Delete one first":WHYNOT[a.r]);return}
+    lines.push(l={slot:a.i,name,points:p})}
+  if(strokes===s&&s.length===n)sel=l.slot}
+async function dropLine(){const id=sel,a=await ask("y,"+id);if(a.r!=="ok"&&a.r!=="bad"){tell("Not deleted",WHYNOT[a.r]);return}      // bad: it's gone already
+  lines=lines.filter(l=>l.slot!==id);if(sel===id){sel=null;strokes=[]}}
+// the narrowest width that shows all of a line
+const widthFor=p=>[1000,2000].find(w=>{const k=$("#map").clientWidth/w,h=$("#map").clientHeight;return p.every(([x,y])=>Math.abs(y)*k<w*k/2-12&&x*k<h*.72-12&&-x*k<h*.28-12)})||4000;
+const WHYNOT={moving:"Not while she's moving",busy:"She's still busy with the last one. Try again",old:"It was changed on another phone. Try again",full:"10 maps is the most",lost:"No answer from her. Try again",bad:"That didn't work. Try again"};
+function tell(a,b){said={a,b,till:performance.now()+4000};update()}
+async function order(m){const a=await ask(m);if(a.r==="ok")seen7=true;else tell("That didn't work",a.r==="bad"&&m[2]==="1"?"She doesn't fit there any more":WHYNOT[a.r])}
+$("#save").onclick=async()=>{
+  if(has()&&typeof sel!=="string"){if(saving)return;saving=true;drawText();await(sel!==null?dropLine():saveLine());saving=false;chips();redraw=true;drawText();return}
+  if(sel!==null){saved.splice(+sel.split("@").pop(),1);sel=null;strokes=[]}
+  else{const n=freeName(),o=start||pose();saved.push({n,s:strokes.map(s=>s.map(p=>rel(p,o).map(Math.round))),w:width});sel=n+"@"+(saved.length-1)}
   keep();chips();redraw=true;drawText()};
-function chips(){const c=$("#chips");c.innerHTML="";
+const standsOk=c=>!shell()||MapDef.fits(def,def.starts[c],shell());
+function chips(){const c=$("#chips");c.innerHTML="";if(sel!==null&&!routes().some(r=>r.id===sel))sel=null;
   const add=(t,on,f,any)=>{const b=document.createElement("button");b.className="chip press"+(on?" on":"");b.textContent=t;b.onclick=()=>{if(!running()||any){f();chips();redraw=true;drawText()}};c.append(b)};
   const clear=()=>{if(performance.now()-wipe<3000){wipe=0;say("a,0");B=null;strokes=[];sel=null;fresh();trail.length=0;setTimeout(centre,500)}else{wipe=performance.now();setTimeout(chips,3100)}};
   const wiping=performance.now()-wipe<3000&&wipe>0;
+  if(lost()&&has()){const st=Object.keys(starts());
+    if(!spotOf(onto))onto=st.find(standsOk)||st[0]||null;
+    for(const c of st){add(c,c===onto,()=>{onto=c;seen7=true;said=null;view=stand()});if(!standsOk(c))$("#chips").lastChild.classList.add("off")}
+    if(S.kp)add("She hasn't moved",false,()=>order("a,2"));return}
   if(lost()){add("She hasn't moved",false,()=>{say("a,2");setTimeout(centre,500)});add(wiping?"Sure? The old map goes":"New map from here",wiping,clear);return}
   const pick=t=>()=>{if(tool!==t){tool=t;fresh();sel=null;strokes=[];B=null}};
   add("To a spot",tool==="spot",pick("spot"));add("Draw a line",tool==="line",pick("line"));
   add(rmode===1?"Crawl":"Normal",false,()=>rmode=3-rmode);
-  add(`${width/1000} m wide`,false,()=>width=width===1000?2000:width===2000?4000:1000,true);
-  add("Centre",false,centre,true);
-  if(tool==="line")saved.forEach((r,i)=>add(r.n,sel===i,()=>{fresh();centre();if(sel===i){sel=null;strokes=[]}else{sel=i;const o=pose();strokes=r.s.map(s=>s.map(p=>abs(p,o)));width=r.w}}));
-  add(wiping?"Sure? Tap again":"New map",wiping,clear)}
+  if(hasDesk()){add("Whole desk",!near,()=>near=false,true);add("Around her",near,()=>{near=true;centre()},true)}
+  else{add(`${width/1000} m wide`,false,()=>width=width===1000?2000:width===2000?4000:1000,true);
+    add("Centre",false,centre,true)}
+  if(tool==="line")routes().forEach(r=>add(r.n,sel===r.id,()=>{fresh();centre();if(sel===r.id){sel=null;strokes=[]}else{sel=r.id;const o=pose();strokes=r.s.map(s=>s.map(p=>abs(p,o)));width=r.w||widthFor(r.s.flat())}}));
+  if(!has())add(wiping?"Sure? Tap again":"New map",wiping,clear)}
 const metres=L=>L<995?Math.round(L/10)+" cm":(L/1000).toFixed(1)+" m";
-let wasLost=false;
+let wasLost=false,chipsFor="";
 function drawText(){
+  if(S&&S.nav!==7)seen7=false;
+  if(lost()!==wasLost){wasLost=lost();if(has()&&!wasLost)clean();else if(wasLost){onto=null;near=false}}
+  const now=[wasLost,has(),S&&S.kp,defAt,listLv,linesLv].join();if(now!==chipsFor){chipsFor=now;chips();if(astray())centre()}
   const go=running(),wait=asked&&performance.now()-asked<4000&&!go&&!done,spot=tool==="spot",have=spot?!!B:strokes.length>0,wild=!spot&&have&&!go&&!ran&&!points();
-  if(lost()!==wasLost){wasLost=lost();chips()}
+  $("#mname").hidden=!has();text($("#mname span"),def?def.name:"Maps");
   let a,b;
   if(go){asked=0;done=true;[a,b]=words()}
+  else if(said&&performance.now()<said.till){a=said.a;b=said.b}
+  else if(S&&S.nav===7&&!seen7&&(lost()||done&&ran)){a="The desk ends sooner than you drew it";b="Is she on the right start point?"}
+  else if(lost()&&has()){a="Where is she?";b=!def||!shell()?"":!onto?"No start point yet. Draw one on this map first":standsOk(onto)?MapDef.setDown(def,onto,shell()):"She doesn't fit there any more"}
   else if(lost()){a="Where is she?";b="Put her on A, facing the way its arrow points"}
   else if(wait){a=spot?"Finding a way":"Off she goes";b="Hands off"}
   else if(asked&&!done){a="She didn't start";b=S&&(S.no||S.busy)?"She's busy, or another phone is driving her":(WHY[S&&S.why]||"Try again")}
@@ -429,28 +564,78 @@ function drawText(){
     if(spot&&S.nav===3){a="As close as she can get";b="Something's on that spot, or right next to it"}
     if(spot&&S.nav===4){a="No way there";b="It's blocked all round on her map"}
     if(spot&&S.nav===5){a="She gave up";b="Too many dead ends. Drive her closer, or pick another spot"}}
-  else if(!have){a="Where to?";b=spot?"Tap a spot. She finds the way and remembers what she meets":"Draw with your finger, starting from her"}
+  else if(!have){a="Where to?";b=spot?"Tap a spot. She finds the way"+(S&&S.learn===0?"":" and remembers what she meets"):"Draw with your finger, starting from her"}
   else if(wild){a="Too many bends";b="Undo, and draw it a bit simpler"}
-  else if(spot){a=metres(Math.hypot(B[0]-pose()[0],B[1]-pose()[1]))+" away";b=rmode===2?"Normal speed only where she's been before":"She goes round everything on her map"}
+  else if(spot){a=goal?"To "+goal:metres(Math.hypot(B[0]-pose()[0],B[1]-pose()[1]))+" away";b=rmode===2?"Normal speed only where she's been before":"She goes round everything on her map"}
   else{const L=len(raw());a=`${metres(L)}, about ${Math.round(L/(rmode===1?85:150)+3)} s`;b="She follows your line. Hands off once you start"}
   if(!link()||!S.on)[a,b]=words();
-  text($("#rbig"),a);text($("#rsub"),b);$("#note").hidden=!!map||have;text($("#note"),"Her map is empty. It fills up as she drives");
-  const r=$("#run");text(r,go?"Stop":lost()?"She's on A":spot?"Go there":"Run route");r.classList.toggle("stop",go);
-  r.disabled=!go&&(!free()||S.st===DRIVE||(!lost()&&(!have||wait||wild)));
-  $("#undo").disabled=go||!have||lost();$("#save").hidden=spot||lost();$("#save").disabled=go||!have;
+  text($("#rbig"),a);text($("#rsub"),b);$("#note").hidden=!!map||have||has()&&(mapVer<0||!S.learn||lost()||!!def&&def.rects.length+def.lines.length>0);text($("#note"),"Her map is empty. It fills up as she drives");
+  const r=$("#run");text(r,go?"Stop":lost()?has()&&!onto?"No start point":"She's on "+(onto||"A"):spot?"Go there":"Run route");r.classList.toggle("stop",go);
+  r.disabled=!go&&(!free()||S.st===DRIVE||(lost()?has()&&!(def&&shell()&&onto&&standsOk(onto)):!have||wait||wild));
+  $("#undo").disabled=go||!have||lost();$("#save").hidden=spot||lost();$("#save").disabled=go||!have||saving||has()&&!lines;
   const ic=sel!==null?"del":"save";if($("#save").dataset.i!==ic){$("#save").dataset.i=ic;$("#save").innerHTML=`<svg class="i" viewBox="0 0 24 24">${ICON[ic]}</svg>`;$("#save").setAttribute("aria-label",ic==="del"?"Delete route":"Save route")}}
 function drawMap(){
-  if(!B&&!strokes.length&&!ran&&drawing===null)view=pose();          // follows her until something's placed
-  const[g,w,h]=ctxOf($("#map canvas")),k=mapK(),[hx,hy]=home(),v=V(),me=pose();
-  grid(g,w,h,hx,hy,k,width>2000?500:100);v.paint(g);
-  mark(g,v.to([0,0]),"A",T.muted,T.surface,view[2]*Math.PI/180);
+  if(!B&&!strokes.length&&!ran&&drawing===null)view=stand();         // follows her until something's placed
+  const[g,w,h]=ctxOf($("#map canvas")),[eye,k,hx,hy]=sight(),v=seen(eye,k,hx,hy),me=pose();
+  grid(g,w,h,hx,hy,k,w/k>2000?500:100);shapes(g,v,k);v.paint(g);markStarts(g,v,eye[2]);
   if(ran&&running()){const l=ran[ran.length-1];if(Math.hypot(me[0]-l[0],me[1]-l[1])>4)ran.push(me.slice(0,2))}
   if(tool==="line"&&strokes.length){const p=raw(),e=v.to(p[p.length-1]),c=ran?T.muted:T.ok;line(g,v,p,c,ran?5:9);
     g.fillStyle=c;g.beginPath();g.arc(...e,10,0,7);g.fill();g.fillStyle=T.surface;g.beginPath();g.arc(...e,4.5,0,7);g.fill()}
   if(tool==="spot"&&B){if(!ran){g.setLineDash([2,12]);line(g,v,[me,B],T.ok,5);g.setLineDash([])}else if(running())line(g,v,plan,T.muted,5)}
   if(ran)line(g,v,ran,T.ok,9);
-  if(tool==="spot"&&B)mark(g,v.to(B),"B",T.ok,T.surface);
-  robot(g,...v.to(me),me[2]-view[2],Math.max(k,.17))}
+  if(tool==="spot"&&B)mark(g,v.to(B),goal||"B",T.ok,T.surface);
+  if(!astray())robot(g,...v.to(me),me[2]-eye[2],Math.max(k,.17));
+  const p=lost()&&spotOf(onto);if(p)mark(g,v.to(p),onto,T.ok,T.surface,(eye[2]-p[2]/10)*Math.PI/180)}      // where to put her
+
+// ---- the list of her maps. Names are what somebody typed: text, never HTML ----
+let openRow=null,naming=null,sure=0,working=false,editing=false,listFor="";     // naming: what's typed for a new name
+const cleanName=v=>{let q=[...v.replace(/[\x00-\x1f"\\]/g,"")].slice(0,MapDef.limits.name);while(new TextEncoder().encode(q.join("")).length>MapDef.limits.nameBytes)q.pop();return q.join("")};
+const count=n=>n+(n===1?" start point":" start points");
+const asking=()=>sure>0&&performance.now()-sure<3000;
+function el(tag,cls,t,f){const e=document.createElement(tag);e.className=cls;if(t)e.textContent=t;if(f)e.onclick=f;return e}
+// something for her to do with her maps -> did she take it? If not, the list says why
+async function job(m){if(working)return false;working=true;said=null;update();const a=await(typeof m==="function"?m():ask(m));working=false;
+  if(a.r!=="ok")tell("",WHYNOT[a.r]||WHYNOT.bad);else update();return a.r==="ok"}
+async function useMap(m){if(!m.s){edit(m.i);return}
+  if((m.i===S.map||await job("u,"+m.i))&&scr==="maps")back()}
+async function rename(i){const name=cleanName(naming||"").trim();if(!name)return;
+  if(await job(async()=>{const m=await getMap(i);if(!m)return{r:"lost"};m.name=name;return sendMap(MapDef.pack(m,[]))}))openRow=naming=null;update()}
+async function edit(i){let m=null;
+  if(i!==null&&!await job(async()=>({r:(m=await getMap(i))?"ok":"lost"})))return;
+  if(scr!=="maps"||moving())return;
+  editing=true;openRow=naming=null;open("edit");
+  Editor.open(m,{sh:list.sh,names:list.maps.map(m=>m.n),learned:i!==null&&i===S.map?map:null,moving,onSave:sendMap,
+    onClose:()=>{if(editing){editing=false;show("maps");history.back()}}})}
+function mapRow(m){
+  const r=el("div","row"),top=el("div","top"),use=el("button","use press","",()=>useMap(m)),more=el("button","more press","…",()=>{openRow=openRow===m.i?null:m.i;naming=null;sure=0;update()});
+  use.append(el("span","",m.n),el("small","",m.s?(m.a?"Auto learn, ":"")+count(m.s):"No start point yet"));if(m.i===S.map)use.append(el("b","","in use"));
+  more.setAttribute("aria-label","More for "+m.n);more.setAttribute("aria-expanded",openRow===m.i);top.append(use,more);r.append(top);
+  if(openRow!==m.i)return r;
+  const chip=(a,t,f,type)=>{const b=el("button","chip press",t,f);b.dataset.a=a;b.type=type||"button";return b};
+  if(naming!==null){const f=el("form","acts name"),i=el("input","");i.value=naming;i.setAttribute("aria-label","Name");i.enterKeyHint="done";i.autocomplete="off";
+    const typed=()=>{const v=cleanName(i.value);if(v!==i.value)i.value=v;naming=v;mapsText()};
+    i.oninput=e=>{if(!e.isComposing)typed()};i.addEventListener("compositionend",typed);
+    f.onsubmit=e=>{e.preventDefault();if(!moving())rename(m.i)};f.append(i,chip("save","Save",null,"submit"));r.append(f);return r}
+  const acts=el("div","acts"),del=chip("delete",asking()?"Sure? Tap again":"Delete",async()=>{
+    if(!asking()){sure=performance.now();setTimeout(update,3050);update();return}
+    sure=0;if(await job("x,"+m.i))openRow=null;update()});
+  del.classList.toggle("on",asking());
+  acts.append(chip("edit","Edit",()=>edit(m.i)),chip("rename","Rename",()=>{naming=m.n;update();const i=$("#list input");if(i){i.focus();i.select()}}),
+    chip("copy","Copy",async()=>{if(await job("c,"+m.i))openRow=null;update()}),del);
+  r.append(acts);return r}
+function mapsText(){
+  const maps=list?list.maps:[],full=maps.length>=MapDef.limits.maps,now=JSON.stringify([maps,S&&S.map,openRow,naming!==null,asking()]);
+  if(now!==listFor){listFor=now;const typing=document.activeElement===$("#list input")&&naming!==null;
+    $("#list").replaceChildren(...maps.map(mapRow));if(typing)$("#list input")?.focus()}
+  const off=!list||!link()||!S.on||moving()||working;
+  text($("#mdraw"),full?"10 maps is the most":"Draw a map");text($("#mdrive"),full?"10 maps is the most":"New map by driving");
+  $$("#maps .bar button,#list button").forEach(b=>b.disabled=off);
+  if(full)$$("#maps .bar button,#list [data-a=copy]").forEach(b=>b.disabled=true);
+  const s=$("#list [data-a=save]");if(s&&!(naming||"").trim())s.disabled=true;
+  text($("#mnote"),!link()||!S.on?words()[0]:moving()?"Not while she's moving":said&&performance.now()<said.till?said.b:"")}
+$("#mname").onclick=()=>{openRow=naming=null;sure=0;said=null;open("maps")};
+$("#mdraw").onclick=()=>edit(null);
+$("#mdrive").onclick=async()=>{if(await job("w")&&scr==="maps")back()};
 chips();
 (function frame(){if(redraw){redraw=false;if(scr==="drive")drawTrail();if(scr==="draw")drawMap()}requestAnimationFrame(frame)})();
 document.addEventListener("contextmenu",e=>e.preventDefault());document.addEventListener("gesturestart",e=>e.preventDefault());

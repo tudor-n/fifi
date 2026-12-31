@@ -108,13 +108,12 @@ function answer(t) {
     if (!lines.some(l => l.slot === +q[1])) return no("bad");
     lines = lines.filter(l => l.slot !== +q[1]); changed(); return ok;
   }
-  if (t === "a,1") { home(); her.ver++; return; }                                  // today's page, until it sends a,1,k
   if (t === "a,2") {                                                               // she hasn't moved: only when she knows where that was
     const why = cant() || (her.lost && !her.kp ? "bad" : null);
     if (why) return no(why);
     her.lost = 0; her.ver++; return ok;
   }
-  if (t[0] === "a") {                                                              // a,1,k: she stands on start point k. An old page's a,0 is bad
+  if (t[0] === "a") {                                                              // a,1,k: she stands on start point k. An old page's a,0 and a,1 are bad
     q = t.match(/^a,1,([0-5])$/);
     const at = q && here().starts[LETTERS[+q[1]]];
     const why = !q ? "bad" : cant() || (at && M.fits(here(), at, SH) ? null : "bad");
