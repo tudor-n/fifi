@@ -25,6 +25,7 @@ static inline bool link_moving(body_t b) { return b.online && (b.state == ST_GES
 // driving: sticks -100..100 (+ = forward / right), mode 1 crawl, 2 normal (+4 = safety off: her sensors don't stop her; +8 * n = n * 20 mm/s instead), 255 stop. Passed on once: when the phone goes quiet, she stops
 void link_drive(int8_t throttle, int8_t steer, uint8_t mode);
 int link_steer(void);                       // the steering just passed on, 0 when it's old
+void link_touch(void);                      // CMD_TOUCH again, for a finger that stays: only into an empty queue
 void link_volume(uint8_t percent, bool say);    // 0-100, say = she says "fifi" at it. Never behind the commands
 #define ROUTE_MAX 52
 bool link_path(const int16_t (*xy)[2], int n, uint8_t mode);        // a drawn route: mm forward, mm left

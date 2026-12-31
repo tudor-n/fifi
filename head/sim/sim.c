@@ -21,6 +21,7 @@ body_t link_body(void) { return body; }
 static uint8_t cmd[64][2]; static int cmds;
 void link_send(uint8_t c, uint8_t a) { if (cmds < 64) { cmd[cmds][0] = c; cmd[cmds++][1] = a; } }
 static int steer;
+void link_touch(void) { link_send(CMD_TOUCH, 0); }        // (link.c: only into an empty queue)
 int link_steer(void) { return steer; }
 static int sent(uint8_t c) { int n = 0; for (int i = 0; i < cmds; i++) n += cmd[i][0] == c; return n; }
 int touch_fingers(void) { return fingers; }
@@ -113,7 +114,19 @@ int main(int c, char **v)
     screens_command("settings"); run(500); pt.x = 240; pt.y = 216; fingers = 1; run(100);
     body = (body_t){.online = true, .state = ST_ROUTE, .mv = 8000, .mood = 255}; run(300); pt.x = 400; run(100); fingers = 0; run(100);
     check("she drives off mid-drag: the bar lets go", face_now() == FACE_DRIVING && settings_get().volume == 50 && !vol_say);
-    body = (body_t){0}; run(500); settings_volume(100, false); settings_light(100); run(100);
+    body = (body_t){0}; run(500);
+    // a held bar: the body hears of the finger again and again, or a later knock reads as a tap on her
+    body = (body_t){.online = true, .state = ST_IDLE, .mv = 8000, .mood = 255}; screens_command("settings"); run(500);
+    cmds = 0; pt.x = 240; pt.y = 216; fingers = 1; run(3000);
+    int told = sent(CMD_TOUCH); check("bar held 3 s, finger still: told 1 + 5-6 times", told >= 6 && told <= 7 && cmds == told);
+    fingers = 0; run(60); check("  and once on lift", sent(CMD_TOUCH) == told + 1 && cmds == told + 1);
+    cmds = 0; pt.y = 360; fingers = 1; run(1200); check("brightness bar too", sent(CMD_TOUCH) == 3); fingers = 0; run(60);
+    pt.y = 216; fingers = 1; run(100); body.state = ST_ROUTE; run(100); cmds = 0; run(1500); fingers = 0; run(100);
+    check("she moves off under a held bar: not told any more", !cmds);
+    screens_command("settings"); run(500); cmds = 0; fingers = 1; run(1500); fingers = 0; run(100);
+    check("bar pressed while she moves: pause only", !sent(CMD_TOUCH) && sent(CMD_PAUSE) == 1);
+    body.state = ST_IDLE; screens_command("auto"); run(2500); cmds = 0; tap(100, 240); check("short tap elsewhere: told once", sent(CMD_TOUCH) == 1);
+    run(700); body = (body_t){0}; run(500); settings_volume(100, false); settings_light(100); run(100);
     fingers = 3; run(2300); fingers = 0; run(500); check("three fingers = debug", face_now() == FACE_NONE); shot("debug");
     fingers = 3; run(2300); fingers = 0; run(700); check("again closes it", face_now() == FACE_IDLE);
 #define BODY(...) (body = (body_t){.online = true, .mv = 8000, .mood = 255, __VA_ARGS__})

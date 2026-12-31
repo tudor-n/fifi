@@ -311,6 +311,7 @@ static void open_status(void)
 #define BAR_Y(i) (180 + 144 * (i))
 static lv_obj_t *v_bar[2], *v_num[2];
 static int drag = -1;                               // the bar under the finger: it keeps the press until the finger lifts
+static int64_t told;                                // when the body last heard of this finger
 static void fill_settings(void)
 {
     settings_t s = settings_get();
@@ -422,6 +423,14 @@ static void start_tour(void)
 }
 
 // ---- touch ----
+// a finger held on a bar knocks on her body long after the press: said again in time, or that's a tap on her (emote, motors on)
+static void still_touching(int64_t now)
+{
+    body_t b = link_body();
+    if (!b.online || link_moving(b)) return;
+    link_touch();
+    told = now;
+}
 static void open_tab(int i) { if (i == 0) open_status(); else if (i == 1) open_settings(); else open_theme(); }
 static void delivery_choice(int i) { close_sheet(); if (i == 0) face_play(FACE_LOVE, 2400); }
 static int64_t tap_at;                              // one tap so far: it goes to the body when no second one follows
@@ -463,6 +472,7 @@ static void on_touch(lv_event_t *e)
         }
         if (map_info().nav == NAV_GOING) { map_stop(); eaten = true; break; }        // she's thinking about the next way: enough
         if (link_body().online) link_send(CMD_TOUCH, 0);      // the body feels the knock too: this tells it what it was
+        told = now;
         if (trip_n) { trip_end(); eaten = true; break; }
         press(hit(p));
         drag = bar_at(p);
@@ -470,7 +480,11 @@ static void on_touch(lv_event_t *e)
     case LV_EVENT_PRESSING:
         if (eaten) break;
         // a bar's press is no tap or swipe; its sheet may be gone by now (she drove off)
-        if (drag >= 0) { if (open_ == S_SETTINGS && touch_fingers() < 3) slide(p.x); break; }
+        if (drag >= 0) {
+            if (now - told >= 500) still_touching(now);
+            if (open_ == S_SETTINGS && touch_fingers() < 3) slide(p.x);
+            break;
+        }
         if (touch_fingers() >= 3) { press(-1); break; }
         if (hit(p) != hit(p0)) press(-1);
         if (open_ == S_NONE && now - t0 > 120) face_look((p.x - 240) / 240.0f, (p.y - 240) / 240.0f);
@@ -479,6 +493,7 @@ static void on_touch(lv_event_t *e)
         face_look_auto();
         press(-1);
         if (drag >= 0) {                            // let go: now she says it (not while driving)
+            still_touching(now);                    // the lift knocks too
             if (drag == 0) settings_volume(settings_get().volume, !link_moving(link_body()));
             drag = -1;
             break;

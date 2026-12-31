@@ -120,6 +120,9 @@ void link_send(uint8_t cmd, uint8_t arg)
     xQueueSend(q, c, 0);
 }
 
+// repeats never pile up while the Pico is busy: they'd fill the 4 places, and a Stop would be lost or wait behind them
+void link_touch(void) { if (!uxQueueMessagesWaiting(q)) link_send(CMD_TOUCH, 0); }
+
 void link_drive(int8_t t, int8_t s, uint8_t mode)
 {
     portENTER_CRITICAL(&mux);
