@@ -11,7 +11,7 @@ class Head:
     n = 0
     def __init__(s, load=None):
         Head.n += 1; so = "%s/map%d.so" % (B, Head.n); subprocess.run(["cp", B + "/map.so", so]); s.c = ctypes.CDLL(so); s.c.map_go.restype = s.c.map_init.restype = s.c.map_unpack.restype = ctypes.c_bool      # own copy = fresh variables
-        s.c.map_init(); s.beat = None; s.t = 0; s.due = 0; s.sent = []; s.fw = s.c
+        s.c.map_init(); s.fronts = s.last = 0; s.beat = None; s.t = 0; s.due = 0; s.sent = []; s.fw = s.c
         if load: assert s.c.map_unpack(load, len(load))
     def info(s): a = (ctypes.c_int * 9)(); s.c.t_info(a); return dict(zip("x y h lost nav tries bx by ver".split(), a))
     def pack(s): b = ctypes.create_string_buffer(40000); n = s.c.map_pack(b); return b.raw[:n]
@@ -19,7 +19,7 @@ class Head:
         s.t += 1; c = s.c
         ctypes.c_int64.in_dll(c, "now_us").value = W.us
         if s.t % 2 == 0 and M[2] != s.beat:
-            s.beat = M[2]; c.t_feed(M[3], M[9], M[7], *struct.unpack_from("<hhh", M, 10), M[29], M[30], M[31])
+            s.beat = M[2]; now = M[3] == 5 and M[9] == remote.W_FRONT; s.fronts += now and not s.last; s.last = now; c.t_feed(M[3], M[9], M[7], *struct.unpack_from("<hhh", M, 10), M[29], M[30], M[31])
         if s.t % 5 == 0: c.map_tick()
         o = ctypes.c_int.in_dll(c, "out_cmd")
         if o.value >= 0:
@@ -76,6 +76,11 @@ trip("Stop on the phone", 900, 0, "stopped", desk=D, script=[(4, lambda: frame(0
 def lift(): W.held = True; W.roll = 25
 h = trip("lifted on the way", 900, 0, "stopped", desk=D, script=[(4, lift)]); check("  then she doesn't know where she is", h.info()["lost"] == 1 or M[7] >> 1 != 0, h.info())
 trip("box put down while she drives", 900, 0, "there", desk=D, script=[(3, lambda: W.boxes.append((500, -60, 600, 60)))])
+# a thing right at her nose when she gets to see it (31 Dec: Tudor's leg, five stops in the same place): the first stop puts it on the map.
+# (Close up, a corner may still touch it while she turns away)
+for gap in (12, 25, 45, 65):
+    def leg(gap=gap): x, y, c, q = W.x, W.y, math.cos(math.radians(W.h)), math.sin(math.radians(W.h)); X, Y = x + (65 + gap + 40) * c, y + (65 + gap + 40) * q; W.boxes.append((X - 40, Y - 40, X + 40, Y + 40))
+    h = trip("suddenly %d mm in front of her nose" % gap, 900, 0, "there", desk=D, script=[(4, leg)]); check("  doesn't drive at it a second time", h.fronts == 1, h.fronts, "front stops,", clips().count("fi_stut"), "stops")
 # looking around once something stopped her
 def looked(): return max(sum(abs(q[3] - p[3]) for p, q in zip(W.trail, W.trail[1:]) if q[0] > S and math.hypot(q[1] - x, q[2] - y) < 15) for x, y in {(round(q[1], -1), round(q[2], -1)) for q in W.trail if q[0] > S})      # most deg turned on one spot
 L = [(350, 50, 450, 160)]

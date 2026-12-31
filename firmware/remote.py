@@ -174,6 +174,7 @@ class Cruise:
             return
         self.f.log("corners: nearest without a thing left %d right %d mm (limit %d), standing still %s" % (
             self.close["left"], self.close["right"], THING_RISE, self.f.tof.noise))
+        self.f.log("front: under 45 cm by the sensor's mark (times, lowest; only 11, 8, 10 count) %s" % self.f.tof.lows)
 
     def thing(self):
         """Corner with something standing at it, or None."""
@@ -465,6 +466,8 @@ class Remote:
         t = f.tof if f is not None else None
         if t is not None and t.base:
             d = t.mm["front"]
+            if d is not None and t.before is not None:
+                d = max(d, t.before)             # here too two readings must agree, or a single bad one gets on the map
             m[29] = 255 if d is None or d >= 2500 else d // 10
             for i, n in ((30, "left"), (31, "right")):
                 q = (t.mm[n] or t.base[n]) - t.base[n]

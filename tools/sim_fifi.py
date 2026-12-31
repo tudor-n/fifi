@@ -12,6 +12,7 @@ class World:
         s.held = False; s.roll = 0.0; s.volt = 7.6; s.pushed = False; s.stuck = False; s.boxes = []; s.low = []; s.fell = None; s.fell_t = 0; s.hits = 0; s.each = None
         s.real = True if os.environ.get("REAL") else None              # True or {what differs from REAL}: her measured motors instead of perfect ones (test_straight.py)
         s.deaf = s.spin = s.blind = s.blip = False; s.drop = 850; s.pitch = 0.0; s.acc = s.body = 0.0      # deaf: right encoder disc fell off. spin: stuck on something, the wheels turn and count, she doesn't move. blind: the distance sensors don't answer. blip: one wild corner reading. drop: mm further away what's under the edge reads (30 Dec: 55, a low step). pitch: deg, + = nose up
+        s.ghost = None; s.alone = False      # ghost: (how often, mark) the front sensor says something near with nothing there; alone: never two in a row
         s.gyro = s.slip = 1.0; s.soft = 0; s.base = {"left": 52, "right": 38}; s.guide = None      # gyro reads x this / she gets this far per counted mm / mm over which an edge comes into view / x of her corner guide's back stop
 W = World(); W.reset()
 # left 113 / right 91.5 rpm at 45 % (6 Dec), start to turn at ~29 %, sensor edges bunched in pairs. Guessed: drag that changes over a wheel turn, tau = how slowly they answer
@@ -116,7 +117,8 @@ sys.modules["machine"] = m
 v = types.ModuleType("vl53l0x")
 class VL:
     n = 0
-    def __init__(s, bus): s.name = ("front", "left", "right")[VL.n % 3]; VL.n += 1; s.next = 0
+    mark = 11                                          # what the sensor says about its last reading (11 = good)
+    def __init__(s, bus): s.name = ("front", "left", "right")[VL.n % 3]; VL.n += 1; s.next = 0; s.was = False
     def set_address(s, a): pass
     def init(s):
         if W.blind: raise OSError(5)
@@ -131,7 +133,7 @@ class VL:
         c, q = math.cos(math.radians(W.h)), math.sin(math.radians(W.h))
         at = lambda f, l: (W.x + f * c - l * q, W.y + f * q + l * c)
         if s.name == "front":
-            best = 8190
+            best = 8190; s.mark = 11
             for a in (-10, -5, 0, 5, 10):                  # her cone
                 a = math.radians(W.h + a); X, Y = at(65, 0); dx, dy = math.cos(a), math.sin(a)
                 for b in W.boxes:
@@ -142,7 +144,10 @@ class VL:
                         else: u = sorted(((m0 - p) / e, (m1 - p) / e)); lo, hi = max(lo, u[0]), min(hi, u[1])
                     if lo < hi: best = min(best, lo)
             if best < 8190: return max(5, int(best + random.gauss(0, 3)))
-            if not W.wall: return 8190
+            if not W.wall or W.ghost and c * (W.wall - at(65, 0)[0]) > 400:
+                s.was = W.ghost is not None and not (W.alone and s.was) and random.random() < W.ghost[0]
+                if s.was: s.mark = W.ghost[1]; return random.randint(5, 150)
+                s.mark = 4; return 8190
             nx, ny = at(65, 0)
             if c < .2: return 8190
             return max(5, int((W.wall - nx) / c + random.gauss(0, 2)))

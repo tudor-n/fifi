@@ -96,6 +96,7 @@ THING_N = 3
 CORNER_NORMAL = {"left": (46, 62), "right": (29, 45)}     # on a flat desk: left 52-56, right 35-38 (63 left = her wheel at the edge)
 FRONT_STOP = 60                           # mm: something right in front (forward drives only)
 FRONT_N = 4
+FRONT_MARKS = (11, 8, 10)     # the front sensor's own mark: good, or too close to measure. Any other = it saw nothing (31 Dec: false 3-15 cm)
 GYRO_SCALE = 1.0                          # true rate / gyro rate; MPU-6500 sensitivity is +/-3 % from the
                                           # factory - measure with main_spin.py (4 turns each way)
 
@@ -131,6 +132,8 @@ class Tofs:
             s.start_continuous()
             self.s[n] = s
         self.mm = {n: None for n in self.NAMES}
+        self.before = None                     # front: the reading before mm["front"]
+        self.lows = {}                         # front, for the log: mark -> how often it came with less than 45 cm, the lowest
         self.base = {}
         self.hits = {n: 0 for n in self.NAMES}
         self.near = {"left": 0, "right": 0}
@@ -150,6 +153,14 @@ class Tofs:
                 self.errors += 1
                 continue
             if v is not None:
+                if n == "front":
+                    k = self.s[n].mark
+                    if v < 450:
+                        c = self.lows.get(k, (0, 999))
+                        self.lows[k] = (c[0] + 1, min(c[1], v))
+                    if k not in FRONT_MARKS:
+                        v = 8190
+                    self.before = self.mm[n]
                 self.mm[n] = v
                 new.append(n)
         return new

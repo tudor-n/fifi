@@ -28,6 +28,7 @@
 #define THING 5             // score from which it counts: probably something. What it says from further than NEAR_BY goes up to SURE - 1 only
 #define SURE 10             // ... seen from close by, or felt
 #define NEAR_BY 250         // mm
+#define STOP_AT 80          // mm: nearer than this in front stops her on a drawn way (remote.py FRONT_KEEP + 10)
 #define MAYBE 50            // cost of going where there's probably something: worth a look before a long way round
 
 #ifndef LOOK_IF
@@ -52,7 +53,7 @@ static node_t *heap;
 static SemaphoreHandle_t mu;
 static struct { float x, y, h; } T;             // her own x, y -> map: turn by h, then move
 static map_info_t I;
-static bool blind, dirty, known, stuck_seen;
+static bool blind, dirty, known, stuck_seen, front_seen;
 static uint8_t epoch, last_state;
 static int hx, hy, hh;                          // last good pose in her own numbers
 static int bad_pose, rise_n[2], low_n[2];
@@ -152,6 +153,15 @@ void map_feed(const body_t *b)
     }
     if (I.lost) { UNLOCK(); return; }
     whereami();
+    // a drawn way stopped by something in front: that thing is on the map from now on, or the next way leads into it again (31 Dec, a leg: five stops)
+    bool blocked = b->state == ST_STOPPED && b->why == 3;
+    if (blocked && !front_seen && (b->flags & 1)) for (int k = -1; k <= 1; k++) {
+        float x, y;
+        turn(rad(I.h / 10.0f), NOSE + (b->front * 10 < STOP_AT ? b->front * 10 : STOP_AT) + 5, k * 20, &x, &y);
+        int i = idx(I.x + x, I.y + y);
+        if (i >= 0 && !(cell[i] & CLIFF)) score(i, SCORE + CLEAR, true);
+    }
+    front_seen = blocked;
     if (b->state == ST_DRIVE) blind = false;
     bool on = (b->state == ST_DRIVE || b->state == ST_ROUTE) && (b->flags & 1) && !blind;
     if (!on) { rise_n[0] = rise_n[1] = low_n[0] = low_n[1] = 0; stuck_seen = false; UNLOCK(); return; }

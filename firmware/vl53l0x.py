@@ -83,6 +83,8 @@ class VL53L0X:
         self.addr = addr
         self.timeout_ms = timeout_ms
         self.stop_variable = 0
+        self.mark = 11                           # what the sensor says about poll_mm()'s last reading (ST: "device range status"): 11 = good,
+                                                 # 4 = hardly anything came back, 6 / 9 = echo from too far off, 8 / 10 = too close to measure
 
     # ---- register access
     def _w(self, reg, val):
@@ -251,6 +253,7 @@ class VL53L0X:
         """Continuous mode: the newest reading in mm if one is ready, else None (one 1-byte read)."""
         if not (self._r(RESULT_INTERRUPT_STATUS) & 0x07):
             return None
-        mm = self._r16(RESULT_RANGE_STATUS + 10)
+        d = self.i2c.readfrom_mem(self.addr, RESULT_RANGE_STATUS, 12)      # its mark and the distance in one go: they belong together
         self._w(SYSTEM_INTERRUPT_CLEAR, 0x01)
-        return mm
+        self.mark = d[0] >> 3 & 15
+        return d[10] << 8 | d[11]
