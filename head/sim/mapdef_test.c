@@ -273,6 +273,27 @@ static void draw(void)
     mapdef_draw(&m, cells);
     check("an edge line beats an obstacle", at(70, 0) == D_CLIFF);
 
+    // she must not slip through a slanted line: from end to end its cells touch with whole sides
+    all = true;
+    srand(2);
+    for (int i = 0; i < 2000 && all; i++) {
+        static int next[MAP_N * MAP_N];
+        m = (mapdef_t){ .n_rect = i & 1, .rect = { { SHAPE_DESK, -3000, -3000, 3000, 3000 } }, .n_line = 1, .line = { { i & 2 ? SHAPE_EDGE : SHAPE_THING, 3, 0 } } };
+        for (int k = 0; k < 3; k++) { m.pt[k][0] = rand() % 1200 - 600; m.pt[k][1] = rand() % 1200 - 600; }
+        mapdef_draw(&m, cells);
+        uint8_t v = i & 2 ? D_CLIFF : D_SURE;
+        int n = 0, a = ((m.pt[0][1] + 3200) / 20) * MAP_N + (m.pt[0][0] + 3200) / 20, b = ((m.pt[2][1] + 3200) / 20) * MAP_N + (m.pt[2][0] + 3200) / 20;
+        bool there = false;
+        if (cells[a] == v) { next[n++] = a; cells[a] = 1; }
+        while (n) {
+            int c = next[--n];
+            there = there || c == b;
+            for (int q = 0; q < 4; q++) { int o = c + (int[]){ 1, -1, MAP_N, -MAP_N }[q]; if (cells[o] == v) { next[n++] = o; cells[o] = 1; } }
+        }
+        all = there;
+    }
+    check("slanted lines: no gap at a corner", all);
+
     m = (mapdef_t){ .n_rect = 2, .rect = { { SHAPE_DESK, -3000, -3000, 3000, 3000 }, { SHAPE_THING, -3000, -3000, 3000, 3000 } },
                     .n_line = 1, .line = { { SHAPE_EDGE, 5, 0 } }, .pt = { { -3000, -3000 }, { 3000, -3000 }, { 3000, 3000 }, { -3000, 3000 }, { -3000, -3000 } } };
     mapdef_draw(&m, cells);
