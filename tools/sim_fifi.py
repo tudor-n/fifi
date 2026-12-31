@@ -9,7 +9,7 @@ class World:
     def reset(s):
         s.us = s.done = 0; s.x = s.y = s.h = 0.0; s.vl = s.vr = 0.0; s.pl = s.pr = 0.0; s.duty = {}; s.pins = {}; s.timers = []
         s.desk = (-5000, -5000, 5000, 5000); s.wall = None; s.script = []; s.said = []; s.level = 100; s.levels = []; s.faces = []; s.trail = []; s.knock = 0
-        s.held = False; s.roll = 0.0; s.volt = 7.6; s.pushed = False; s.stuck = False; s.boxes = []; s.low = []; s.fell = None; s.fell_t = 0; s.hits = 0; s.each = None; s.presses = 0; s.cmd_at = 0
+        s.held = False; s.roll = 0.0; s.volt = 7.6; s.pushed = False; s.stuck = False; s.boxes = []; s.low = []; s.fell = None; s.fell_t = 0; s.hits = 0; s.each = None; s.queue = []; s.cmd_at = 0
         s.real = True if os.environ.get("REAL") else None              # True or {what differs from REAL}: her measured motors instead of perfect ones (test_straight.py)
         s.deaf = s.spin = s.blind = s.blip = False; s.drop = 850; s.pitch = 0.0; s.acc = s.body = 0.0      # deaf: right encoder disc fell off. spin: stuck on something, the wheels turn and count, she doesn't move. blind: the distance sensors don't answer. blip: one wild corner reading. drop: mm further away what's under the edge reads (30 Dec: 55, a low step). pitch: deg, + = nose up
         s.ghost = None; s.alone = False      # ghost: (how often, mark) the front sensor says something near with nothing there; alone: never two in a row
@@ -69,7 +69,7 @@ def adv(us):                      # time and physics always move together, 1 ms 
             W.trail.append((W.us / 1e6, W.x, W.y, W.h, (W.vl + W.vr) / 2))
             f = M[4], M[3]
             if not W.faces or W.faces[-1][1:] != f: W.faces.append((W.us / 1e6,) + f)
-        if W.presses and M[18] == M[8] and W.done // 1000 % 20 == 0: W.presses -= 1; cmd(hl.CMD_PAUSE)
+        if W.queue and M[18] == M[8] and W.done // 1000 % 20 == 0: W.queue.pop(0)[1]()
         if W.each: W.each()
         for t in W.timers:
             if W.done // 1000 % t.p == 0: t.cb(t)
@@ -185,8 +185,10 @@ def route(pts, mode=1):
     struct.pack_into("<I", M, 42, binascii.crc32(d, binascii.crc32(bytes(M[40:42])))); cmd(hl.CMD_PATH)
 def vol(p, say=False): M[254] = p | 128 * say; M[255] = M[254] ^ 0x5A      # the display's volume bytes
 def tap(): W.knock = W.us + 8000
-def press(merge=False):      # a finger on her screen while she moves: queued, one command at a time (link.c). merge: link.c's rule, no second PAUSE behind an unread one
-    if not (merge and (W.presses or M[18] != M[8] and M[16] == hl.CMD_PAUSE)): W.presses += 1
+def send(do, start=False): W.queue.append((start, do))      # as link.c: queued, one command at a time
+def press():      # a finger on her screen while she moves. 1 = carry on, only when she's seen waiting and nothing is about to start her (link.c)
+    on = M[1] >> 7 and not any(s for s, _ in W.queue) and not (M[18] != M[8] and M[16] in (hl.CMD_GO, hl.CMD_TAP, hl.CMD_PATH))
+    send(lambda: cmd(hl.CMD_PAUSE, int(on)))
 def go(script, secs, novol=False, **k):
     W.reset(); M[:] = bytes(256); novol or vol(100); seq[0] = 0; VL.n = 0; fifi.hook = None
     for a, b in k.items(): setattr(W, a, b)

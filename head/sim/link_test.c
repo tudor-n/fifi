@@ -66,11 +66,11 @@ static uint8_t mem[256] = {0xF1};
 static bool dead, hung;                 // dead = reads fail; hung = reads fine, the heartbeat stands
 static int fail_next, tries, enters, sent_n, seq_seen;
 static int64_t tried_at;
-static uint8_t sent_cmd[64];            // every command written, once each
+static uint8_t sent_cmd[64], sent_arg[64];      // every command written, once each
 static int i2c_master_transmit(void *d, const uint8_t *w, int n, int ms)
 {
     memcpy(mem + w[0], w + 1, n - 1);
-    if (w[0] == 18 && mem[18] != seq_seen) { seq_seen = mem[18]; sent_cmd[sent_n++ % 64] = mem[16]; }
+    if (w[0] == 18 && mem[18] != seq_seen) { seq_seen = mem[18]; sent_cmd[sent_n % 64] = mem[16]; sent_arg[sent_n++ % 64] = mem[17]; }
     if (w[0] == 20) enters++;
     return ESP_OK;
 }
@@ -94,7 +94,7 @@ static bool moving(void) { return link_moving(link_body()); }
 static bool moving_all(int ms) { bool ok = moving(); for (; ms > 0; ms -= 5) { run(5); ok = ok && moving(); } return ok; }
 static void next_read(void) { int n = tries; while (tries == n) run(1); }
 static void take(void) { mem[8] = mem[18]; }
-static void settle(void) { dead = hung = false; fail_next = 0; mem[3] = ST_IDLE; for (int i = 0; i < 50; i++) { take(); run(100); } }
+static void settle(void) { dead = hung = false; fail_next = 0; mem[1] = 1; mem[3] = ST_IDLE; for (int i = 0; i < 50; i++) { take(); run(100); } }
 static const int16_t XY[2][2] = {{0, 0}, {300, 0}};
 static void start_of(int c) { if (c == CMD_PATH) link_path(XY, 2, 1); else link_send(c, 1); }
 
@@ -145,11 +145,22 @@ int main(void)
     }
     settle(); start_of(CMD_TAP); run(100); dead = true; run(2500); dead = false; run(200); check("  also when the link was gone as it was dropped", mem[16] == CMD_NONE);
     settle(); start_of(CMD_TAP); run(100); dead = true; run(2500); link_send(CMD_STOP, 0); dead = false; run(200); check("  and never over the command after it", mem[16] == CMD_STOP);
-    // a second PAUSE behind one she hasn't read isn't queued: she'd read it as "carry on"
-    settle(); sent_n = 0; link_send(CMD_PAUSE, 0); run(100); link_send(CMD_PAUSE, 0); run(100); link_send(CMD_PAUSE, 0); run(100); take(); run(200); take(); run(200);
-    check("three PAUSEs before she reads: she gets one", sent_n == 1);
-    link_send(CMD_PAUSE, 0); run(100); check("  the next one after she has read it goes", sent_n == 2);
-    settle(); link_send(CMD_PAUSE, 0); run(2500); sent_n = 0; seq_seen = -1; link_send(CMD_PAUSE, 0); run(100); check("  and after one that was dropped", sent_n == 1);
+    // what a PAUSE means is said as it's pressed: 1 = carry on, only when she's seen waiting and nothing is about to start her
+    settle(); mem[3] = ST_ROUTE; run(200); sent_n = 0; link_pause(); run(100); take(); run(100); check("not waiting: PAUSE says stop", sent_n == 1 && sent_arg[0] == 0 && !link_body().waiting);
+    mem[1] = 129; run(100); check("her \"waiting\" is read", link_body().waiting);
+    sent_n = 0; link_pause(); run(100); take(); run(100); check("  PAUSE says carry on", sent_n == 1 && sent_cmd[0] == CMD_PAUSE && sent_arg[0] == 1);
+    dead = true; run(200); sent_n = 0; link_pause(); dead = false; run(100); check("  also after a bad read: the last good one counts", sent_n == 1 && sent_arg[0] == 1);
+    for (int i = 0; i < 3; i++) {
+        char f[80];
+        settle(); sent_n = 0; link_pause(); run(100); start_of(S[i].c); mem[1] = 129; run(100); link_pause(); run(100);
+        take(); run(100); take(); run(100); take(); run(100);
+        snprintf(f, 80, "a PAUSE unread, %s behind it, a PAUSE: all three go, both \"stop\"", S[i].n);
+        check(f, sent_n == 3 && sent_cmd[0] == CMD_PAUSE && sent_cmd[1] == S[i].c && sent_cmd[2] == CMD_PAUSE && !sent_arg[0] && !sent_arg[2]);
+        settle(); mem[1] = 129; run(100); start_of(S[i].c); run(100); take(); run(100); sent_n = 0; link_pause(); run(100);
+        snprintf(f, 80, "  waiting seen, but %s was just taken: stop", S[i].n); check(f, sent_n == 1 && !sent_arg[0]);
+    }
+    settle(); mem[3] = ST_ROUTE; mem[1] = 129; run(200); sent_n = 0; link_pause(); run(100); take(); dead = true; run(100); mem[1] = 1; link_pause(); run(100); dead = false; run(200); take(); run(100);
+    check("taken but the ack unread: the next press still goes", sent_n == 2 && sent_cmd[1] == CMD_PAUSE);
     // volume and the updater
     settle(); link_volume(40, false); run(100); check("a volume change is written", mem[254] == 40 && mem[255] == (40 ^ 0x5A));
     mem[3] = ST_UPDATE; run(100); link_volume(20, false); run(1500); check("  not to the updater", mem[254] == 40);

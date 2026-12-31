@@ -42,16 +42,16 @@ for n, p in R.items():
         e = math.hypot(W.x - p[-1][0], W.y - p[-1][1])
         check("route %-18s speed %d" % (n, mode), clips() == ["fifi", "fifi", "fifi_fi"] and off(p) < 45 and e < 25, "off by max %.0f mm, end %.0f mm, %.0f s" % (off(p), e, next(q[0] for q in reversed(W.faces) if q[2] == hl.DOCKED) - S), clips())
 p = R["straight"]
-go([(S, lambda: route(p)), (S + 2.5, lambda: cmd(hl.CMD_PAUSE)), (S + 7, lambda: cmd(hl.CMD_PAUSE))], S + 15)
+go([(S, lambda: route(p)), (S + 2.5, lambda: cmd(hl.CMD_PAUSE)), (S + 7, press)], S + 15)
 check("route touched: stops, fi?, touched again: arrives", clips() == ["fifi", "fifi", "fi_q", "fifi_fi"] and abs(at(S + 6.9)[1] - at(S + 4)[1]) < 1 and abs(W.x - 300) < 20, clips())
 # two quick touches: the second one isn't "carry on" before she has asked "fi?" (31 Dec)
 long = [(0, 0), (400, 0)]
-def presses(what, *at, merge=False):
-    go([(S, lambda: route(long))] + [(S + t, lambda: press(merge)) for t in at], S + 14); check("%s: she stays" % what, W.x < 150 and clips().count("fi_q") == 1 and "fifi_fi" not in clips(), "x %.0f" % W.x, clips())
+def presses(what, *at):
+    go([(S, lambda: route(long))] + [(S + t, press) for t in at], S + 14); check("%s: she stays" % what, W.x < 150 and clips().count("fi_q") == 1 and "fifi_fi" not in clips(), "x %.0f" % W.x, clips())
 presses("touched twice, 0.05 and 0.6 s after sending her off", .05, .6)
 presses("touched twice, 0.3 and 0.7 s", .3, .7)
-presses("three quick touches", .1, .5, .8, merge=True)
-presses("three touches, the last two while she asks", .5, 1.25, 1.45, merge=True)
+presses("three quick touches", .1, .5, .8)
+presses("three touches, the last two while she asks", .5, 1.25, 1.45)
 go([(S, lambda: route(long, 2)), (S + 2, press), (S + 2.06, press)], S + 14); check("touched twice while she eases to a stop from full speed: stays", W.x < 330 and clips().count("fi_q") == 1 and "fifi_fi" not in clips(), "x %.0f" % W.x, clips())
 def asking(do, after=.1):      # once she starts her "fi?"
     t = []
@@ -62,6 +62,44 @@ def asking(do, after=.1):      # once she starts her "fi?"
 go([(S, lambda: route(long)), (S + 2, press)], S + 8, each=asking(lambda: cmd(hl.CMD_STOP))); check("Stop while she asks \"fi?\": heard", M[9] == remote.W_PHONE and M[3] == hl.IDLE and W.x < 150, "why %d x %.0f" % (M[9], W.x), clips())
 go([(S, lambda: route(long)), (S + 2, press)], S + 16, each=asking(press, 1)); check("touched, she asks, touched again: carries on", abs(W.x - 400) < 25 and clips()[-1] == "fifi_fi", "x %.0f" % W.x, clips())
 go([(S, tap), (S + 1.7, press)], S + 20, each=asking(press, 1.5)); check("  an emote too: carries on, back in place", clips().count("fi_q") == 1 and math.hypot(W.x, W.y) < 15 and M[9] != remote.W_TOUCH, clips(), "x %.0f why %d" % (W.x, M[9]))
+# the press says what it means (31 Dec): only arg 1, and only once she has asked "fi?", carries on
+go([(S, lambda: route(long)), (S + 2, lambda: cmd(hl.CMD_PAUSE, 1))], S + 14); check("\"carry on\" while she's going: stops her", W.x < 150 and clips().count("fi_q") == 1 and "fifi_fi" not in clips(), "x %.0f" % W.x, clips())
+go([(S, lambda: route(long, 2)), (S + 2, press), (S + 2.06, lambda: cmd(hl.CMD_PAUSE, 1))], S + 14); check("\"carry on\" before she has asked: stays", W.x < 330 and "fifi_fi" not in clips(), "x %.0f" % W.x, clips())
+go([(S, lambda: route(long)), (S + 2, press)], S + 14, each=asking(lambda: cmd(hl.CMD_PAUSE, 0), 1)); check("\"stop\" while she waits (an old display): stays", W.x < 150 and "fifi_fi" not in clips(), "x %.0f" % W.x, clips())
+for what, end, secs in (("Stop on the phone", [(7, lambda: frame(0, 0, 255))], 12), ("nobody for 60 s", [], 70), ("lifted, then answered", [(7, lift), (9, press)], 14)):
+    was = []
+    go([(S, lambda: route(long)), (S + 2, press), (S + 6, lambda: was.append(M[1] >> 7))] + [(S + t, f) for t, f in end], S + secs)
+    check("waiting, then %s: said, then not any more" % what, was == [1] and not M[1] >> 7 and M[3] != hl.ROUTE, was, M[1], M[3])
+# ... and a second press while a new way from the map waits behind her "fi?"
+def late():
+    t = []
+    def each():
+        if not t and W.said and W.said[-1][1] == "fi_q": t.append(W.us)
+        if len(t) == 1 and W.us > t[0] + 5e4: t.append(0); route([(100, 0), (600, 10)], 1 | 128 | 64)
+        if len(t) == 2 and W.us > t[0] + 2e5: t.append(0); press()
+    return each
+go([(S, lambda: route([(0, 0), (600, 0)], 1 | 128)), (S + 3, press)], S + 20, each=late()); check("touched again during \"fi?\", a new way waiting: stays", W.x < 200 and "fifi_fi" not in clips(), "x %.0f" % W.x, clips())
+# a press she hasn't read yet, a new start behind it, and a press to stop that one
+_b = fifi.Fifi.brake
+for what, start in (("a drawn route", lambda: route([(0, 0), (400, 0)])), ("an emote", lambda: cmd(hl.CMD_TAP)), ("the keyboard route", lambda: cmd(hl.CMD_GO, 1))):
+    t = []; got = []
+    def brake(f, ms=150):
+        if ms == 150 and W.us > S * 1e6 and not t: t.append(W.us)
+        _b(f, ms)
+    def each():
+        d = (W.us - t[0]) / 1e6 if t else 0
+        if not got and d > .03: got.append(0); press()
+        if len(got) == 1 and d > .6: got.append(0); send(start, True)
+        if len(got) == 2 and d > .9: got.append((W.x, W.y, W.h)); press()
+        if len(got) > 2: x, y, h = got[2]; got.append((math.hypot(W.x - x, W.y - y), abs(W.h - h))) if W.done % 20000 == 0 else None
+    fifi.Fifi.brake = brake
+    go([(S, lambda: route([(0, 0), (200, 0)]))], S + 22, each=each)
+    mm, deg = map(max, zip(*got[3:])) if got[3:] else (-1, -1)
+    check("stopped late, then %s, touched: stays" % what, 0 <= mm < 30 and deg < 30, "moved %.0f mm, turned %.0f deg after it" % (mm, deg), clips())
+fifi.Fifi.brake = _b
+# a finger that says PAUSE or STOP knocks on her too: no emote for that
+for n, c in (("PAUSE", hl.CMD_PAUSE), ("STOP", hl.CMD_STOP)):
+    go([(S, tap), (S + .03, lambda: cmd(c))], S + 8); check("the knock of a finger that sent %s: no emote" % n, clips() == ["fifi"], clips())
 go([(S, lambda: route(p)), (S + 2.5, lambda: frame(0, 0, 255))], S + 8); check("route, Stop on the phone", W.x < 200 and clips()[-1] == "fi_q" and M[9] == remote.W_PHONE, "x %.0f" % W.x, clips())
 go([(S, lambda: route([(0, 0), (500, 0)]))], S + 12, boxes=lo, low=lo); check("route past a low thing at her corner: stops, backs off ~4 cm, not more", W.hits == 0 and M[9] == remote.W_LTHING and 25 < max(q[1] for q in W.trail) - W.x < 75, "back %.0f mm" % (max(q[1] for q in W.trail) - W.x), M[9], clips())
 go([(S, lambda: route(p))], S + 10, wall=250); check("route into a wall: stops", W.x < 135 and clips()[-1] == "fi_stut" and M[9] == remote.W_FRONT, "x %.0f" % W.x)
@@ -84,7 +122,7 @@ go([(S, low)], S + 20); check("battery low", clips()[-1] == "fii_sleepy" and cli
 go([], 10, volt=6.3); check("switched on with an empty battery: stays awake and says so", clips() == ["fii_sleepy"] and M[3] == hl.LOWBATT and M[2] > 20, clips())
 # the keyboard route: no mat, no keyboard here, only: starts from the button, can be touched / stopped, sensors + wheels work after it
 # ... touched or stopped while she still says "hands off": she doesn't go (31 Dec)
-def press(at, what): go([(S, lambda: cmd(hl.CMD_GO, 1)), (at, what)], at + 5, each=drove)
+def pressed(at, what): go([(S, lambda: cmd(hl.CMD_GO, 1)), (at, what)], at + 5, each=drove)
 def drove():
     if any(abs(W.duty.get(a, 0) - W.duty.get(b, 0)) > .01 for a, b in ((17, 18), (27, 19))): motors.append(W.us)
 motors = []; go([(S, lambda: cmd(hl.CMD_GO, 1))], S + 6)
@@ -93,7 +131,7 @@ pause, stop = lambda: cmd(hl.CMD_PAUSE), lambda: cmd(hl.CMD_STOP)
 for n, t, what, why in (("touched 0.2 s in", off + .2, pause, remote.W_TOUCH), ("touched 1.4 s in", off + 1.4, pause, remote.W_TOUCH),
                         ("touched during the fifi", said + .3, pause, remote.W_TOUCH), ("Stop on the phone 0.5 s in", off + .5, stop, remote.W_PHONE)):
     if os.path.exists("fifi_log.txt"): os.remove("fifi_log.txt")
-    motors = []; press(t, what)
+    motors = []; pressed(t, what)
     check("Keyboard route, %s: she doesn't go" % n, not motors and W.pl == W.pr == 0 and not os.path.exists("fifi_log.txt") and M[3] == hl.IDLE and M[9] == why and clips() == ["fifi", "fifi", "fi_q"],
           "motors %s, route log %s, state %d why %d" % ("on" if motors else "never", os.path.exists("fifi_log.txt"), M[3], M[9]), clips())
 # ... and she still knows where she is: turned first, then drives on after it
@@ -104,6 +142,6 @@ check("  turned before it: heading still right after", "fi_q" in clips() and W.h
 go([(S, lambda: cmd(hl.CMD_GO, 1))] + [(S + 200, tap)], S + 215); done = open("fifi_log.txt").read()
 check("Keyboard route button: runs, ends, says it", clips()[1] == "fifi" and "motors off" in done and clips()[2] in ("fifi_fi", "fi_stut"), clips(), [l for l in done.split("\n") if l.startswith(("DONE", "SAFETY", "ERROR"))])
 check("  an emote works after it", len(clips()) == 4 and clips()[3] in names, clips())
-go([(S, lambda: cmd(hl.CMD_GO, 1)), (S + 7, lambda: cmd(hl.CMD_PAUSE)), (S + 12, lambda: cmd(hl.CMD_PAUSE)), (S + 20, lambda: frame(0, 0, 255))], S + 30)
+go([(S, lambda: cmd(hl.CMD_GO, 1)), (S + 7, lambda: cmd(hl.CMD_PAUSE)), (S + 12, press), (S + 20, lambda: frame(0, 0, 255))], S + 30)
 check("  touched, carried on, stopped by the phone", "fi_q" in clips() and abs(at(S + 11.9)[1] - at(S + 9)[1]) < 2 and at(S + 15)[1] != at(S + 11)[1] and M[9] == remote.W_PHONE, clips(), M[9])
 sim_fifi.finish()

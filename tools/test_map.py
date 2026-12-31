@@ -75,7 +75,7 @@ for stop in (0, 1):
     if not stop: check("a way sent off: kept", last == hl.CMD_PATH and kept >= 2 and NAV[h.info()["nav"]] == "going", last)
     else: check("Stop while it's sent off: Stop last, no way kept", last == hl.CMD_STOP and not kept and NAV[h.info()["nav"]] == "stopped", last, kept, NAV[h.info()["nav"]])
 h = trip("close along an edge", 900, -380, "there", desk=D)
-trip("touched, again = carries on", 600, 0, "there", desk=D, script=[(4, lambda: cmd(hl.CMD_PAUSE)), (9, lambda: cmd(hl.CMD_PAUSE))])
+trip("touched, again = carries on", 600, 0, "there", desk=D, script=[(4, press), (9, press)])
 trip("Stop on the phone", 900, 0, "stopped", desk=D, script=[(4, lambda: frame(0, 0, 255))])
 def lift(): W.held = True; W.roll = 25
 h = trip("lifted on the way", 900, 0, "stopped", desk=D, script=[(4, lift)]); check("  then she doesn't know where she is", h.info()["lost"] == 1 or M[7] >> 1 != 0, h.info())
@@ -112,6 +112,28 @@ def touched(what, at_, ms, boxes=(), low=(), leg=True):
 for ms in (30, 150, 300, 380): touched("%d ms after she began to stop for something in front" % ms, "halt", ms)
 touched("in the last brake of backing off", "back", 50, boxes=[(350, 55, 450, 160)], low=[(350, 55, 450, 160)], leg=False)
 fifi.Fifi._halt, fifi.Fifi.brake, remote.Remote.back_off = _halt, _brake, _back
+# touched just before she stops by herself at an edge: tick() takes it, and the edge stop comes while she eases down
+_step = remote.Cruise.step; ev = []
+def step(c, a, b):
+    try: return _step(c, a, b)
+    except BaseException as e: ev.append((W.us, str(e))); raise
+remote.Cruise.step = step
+def edge(pre):
+    h = Head(); got = {}; ev.clear(); random.seed(3)
+    def each():
+        if W.done // 1000 % 20 == 0: h.step()
+        if pre is not None and "p" not in got and W.us >= t0 - pre * 1000: press(); got["p"] = W.x
+        if "p" in got: got["far"] = max(got.get("far", 0), W.x - got["p"])
+    go([(S, lambda: h.c.map_go(700, 0, 1))], S + 30, desk=(-300, -300, 450, 300), each=each)
+    return h, got
+edge(None); t0 = ev[0][0]; check("the first stop on this desk is an edge", ev[0][1].startswith("EDGE"), ev[0][1])
+for pre in (120, 80, 40, 20):
+    h, got = edge(pre); nav = NAV[h.info()["nav"]]
+    check("touched %d ms before the edge stop: trip over" % pre, got.get("far", 999) < 20 and nav == "stopped" and M[3] == hl.IDLE and M[9] == remote.W_TOUCH, "%.0f mm on, %s, state %d why %d" % (got.get("far", -1), nav, M[3], M[9]))
+remote.Cruise.step = _step
+# ... and a touch that was answered doesn't call off what comes later on the same trip
+def in_front(): x, y, c, q = W.x, W.y, math.cos(math.radians(W.h)), math.sin(math.radians(W.h)); X, Y = x + 130 * c, y + 130 * q; W.boxes.append((X - 40, Y - 40, X + 40, Y + 40))
+h = trip("touched, carried on, then something in front", 900, 0, "there", desk=D, script=[(4, press), (9, press), (12, in_front)]); check("  stopped for it, and went round", h.fronts >= 1, h.fronts, clips())
 # looking around once something stopped her
 def looked(): return max(sum(abs(q[3] - p[3]) for p, q in zip(W.trail, W.trail[1:]) if q[0] > S and math.hypot(q[1] - x, q[2] - y) < 15) for x, y in {(round(q[1], -1), round(q[2], -1)) for q in W.trail if q[0] > S})      # most deg turned on one spot
 L = [(350, 50, 450, 160)]
@@ -120,7 +142,7 @@ h = trip("stopped at something, new place: looks round", 900, 200, "there", desk
 i = h.info(); go([(S, lambda: h.c.map_place(1)), (S + .1, lambda: h.c.map_go(900, 200, 1))], S + 40, desk=D, boxes=L, low=L, each=lambda: W.done // 1000 % 20 == 0 and h.step()); check("  knows the place now: doesn't", NAV[h.info()["nav"]] == "there" and looked() < 150, NAV[h.info()["nav"]], "%.0f deg" % looked())
 E = (-300, -80, 1300, 500); h = trip("looks round next to an edge", 900, 200, "there", desk=E, boxes=L, low=L); p = h.pack(); x0, y0, w, n = struct.unpack_from("<hhhh", p, 2)
 check("  turns the other way at the edge, has it on the map", looked() > 200 and any(p[10 + k // 4] >> (k % 4 * 2) & 3 == 3 and abs((y0 + k // w) * 20 + 10 + 80) < 25 for k in range(w * n)), "%.0f deg" % looked())
-trip("touched while looking round", 900, 200, "there", desk=D, boxes=L, low=L, script=[(9.5, lambda: cmd(hl.CMD_PAUSE)), (14, lambda: cmd(hl.CMD_PAUSE))]); check("  stands still until touched again", abs(at(S + 13.8)[3] - at(S + 11)[3]) < 1 and looked() > 330, "%.0f deg" % looked())
+trip("touched while looking round", 900, 200, "there", desk=D, boxes=L, low=L, script=[(9.5, press), (14, press)]); check("  stands still until touched again", abs(at(S + 13.8)[3] - at(S + 11)[3]) < 1 and looked() > 330, "%.0f deg" % looked())
 # a second trip on the same map: she knows it now, no more stops
 h = Head(); box = [(350, -300, 450, 80)]
 trip("map run 1", 800, 0, "there", desk=D, boxes=box, head=h); p = h.pack()

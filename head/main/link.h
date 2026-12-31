@@ -15,6 +15,7 @@ typedef struct {
     uint8_t front, left, right;     // cm (255 = nothing); mm the corners read above the desk
     uint16_t mv;            // battery, real mV
     bool starting;          // a GO / TAP / PATH is on its way: she isn't moving yet, but she's about to
+    bool waiting;           // she has asked "fi?" and waits: a touch now means carry on
     bool answers;           // the Pico's link hardware answers (also when her program has ended)
     unsigned ok, bad, resent;
 } body_t;
@@ -26,6 +27,9 @@ static inline bool link_moving(body_t b) { return b.online && (b.starting || b.s
 // driving: sticks -100..100 (+ = forward / right), mode 1 crawl, 2 normal (+4 = safety off: her sensors don't stop her; +8 * n = n * 20 mm/s instead), 255 stop. Passed on once: when the phone goes quiet, she stops
 void link_drive(int8_t throttle, int8_t steer, uint8_t mode);
 int link_steer(void);                       // the steering just passed on, 0 when it's old
+// what a PAUSE means, decided as the finger lands: 1 = carry on (she's been seen waiting and nothing is about to start her), 0 = stop
+static inline uint8_t link_pause_arg(body_t b) { return b.waiting && !b.starting; }
+void link_pause(void);
 void link_touch(void);                      // CMD_TOUCH again, for a finger that stays: only into an empty queue
 void link_volume(uint8_t percent, bool say);    // 0-100, say = she says "fifi" at it. Never behind the commands
 #define ROUTE_MAX 52

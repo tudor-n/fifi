@@ -460,7 +460,7 @@ static void on_touch(lv_event_t *e)
         if (link_moving(link_body())) {             // any touch while moving: she stops and looks at you, again = carry on
             eaten = true;
             tap_at = 0;
-            link_send(CMD_PAUSE, 0);
+            link_pause();
             break;
         }
         // she's thinking about the next way: enough. Or her link is gone in the middle of one: the Stop is for when it's back

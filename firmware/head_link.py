@@ -1,7 +1,7 @@
 # fifi body <-> head link (22 Dec): the Pico is an I2C TARGET (addr 0x42) on the display's bus: SDA GP2 (pin 4),
 # SCL GP3 (pin 5), GND pin 3. The hardware serves a small shared memory by itself, also while she's driving.
 # The head (ESP32-S3, master) polls the status and writes commands. Same layout in head/main/link.h.
-#   0 magic 0xF1   1 version   2 heartbeat (+1 per update)   3 state   4 mood (255 = head decides)
+#   0 magic 0xF1   1 version, +128 = she has asked "fi?" and waits (remote.py)   2 heartbeat (+1 per update)   3 state   4 mood (255 = head decides)
 #   5-6 battery mV (real, little endian)   7 flags (bit 0 ToF ok, bit 1 USB in)   8 ack = seq of the last command taken
 #   16 command   17 argument   18 seq - the head writes 16+17 first, then a NEW seq
 #   9-15, 19, 24-31, 40-253: driving from the phone, see remote.py
@@ -12,7 +12,7 @@ import updater                   # boot.py already runs the link: same memory, s
 ADDR = 0x42
 BOOT, IDLE, GESTURE, ROUTE, DOCKED, STOPPED, LOWBATT, UPDATE, DRIVE = range(9)
 # TOUCH = a finger just landed (ignore the knock), TAP = one tap on the screen, GO 1 = keyboard route, PATH = drawn route,
-# PAUSE = touched while moving (again = carry on)
+# PAUSE = touched while moving: argument 0 = stop, 1 = carry on (pressed while byte 1 said she waits)
 CMD_NONE, CMD_TAP, CMD_GO, CMD_STOP, CMD_VOLUME, CMD_TOUCH, CMD_PATH, CMD_PAUSE = range(8)
 
 

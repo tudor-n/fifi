@@ -24,6 +24,7 @@ body_t link_body(void) { return body; }
 static uint8_t cmd[64][2]; static int cmds;
 void link_send(uint8_t c, uint8_t a) { if (cmds < 64) { cmd[cmds][0] = c; cmd[cmds++][1] = a; } }
 static int steer;
+void link_pause(void) { link_send(CMD_PAUSE, link_pause_arg(body)); }   // (link.c: the same line)
 void link_touch(void) { link_send(CMD_TOUCH, 0); }        // (link.c: only into an empty queue)
 int link_steer(void) { return steer; }
 static int sent(uint8_t c) { int n = 0; for (int i = 0; i < cmds; i++) n += cmd[i][0] == c; return n; }
@@ -198,6 +199,9 @@ int main(int c, char **v)
     BODY(.state = ST_ROUTE, .mood = FACE_DRIVING); run(600); check("driving", face_now() == FACE_DRIVING); shot("route");
     cmds = 0; tap(240, 240); check("touch while moving = pause", sent(CMD_PAUSE) == 1 && cmds == 1); body.mood = FACE_IDLE; run(700); check("looks at you", face_now() == FACE_IDLE && cmds == 1);
     tap(240, 240); run(600); check("touch again = carry on", sent(CMD_PAUSE) == 2 && cmds == 2); body.mood = FACE_TURN_R; run(300); check("turning, as the body says", face_now() == FACE_TURN_R);
+    BODY(.state = ST_ROUTE, .waiting = true); run(100); cmds = 0; tap(240, 240); check("she's seen waiting: the touch says carry on", cmds == 1 && cmd[0][0] == CMD_PAUSE && cmd[0][1] == 1); run(600);
+    BODY(.state = ST_ROUTE); run(100); cmds = 0; tap(240, 240); check("not waiting: it says stop", cmds == 1 && cmd[0][0] == CMD_PAUSE && cmd[0][1] == 0); run(600);
+    BODY(.state = ST_ROUTE, .waiting = true, .starting = true); run(100); cmds = 0; tap(240, 240); check("waiting, but a start is on its way: stop", cmds == 1 && cmd[0][1] == 0); run(600);
     BODY(.state = ST_STOPPED); run(300); mapi.nav = NAV_GOING; cmds = 0; tap(240, 240); check("touched while she plans: trip over, no emote", mapi.nav == NAV_STOPPED); run(700); check("  really", !sent(CMD_TAP));
     BODY(.state = ST_DOCKED, .mood = FACE_ARRIVED); run(1500); check("arrived", face_now() == FACE_ARRIVED); run(3500); check("then idle", face_now() == FACE_IDLE);
     BODY(.state = ST_STOPPED, .mood = FACE_STARTLED); run(300); check("stopped = startled", face_now() == FACE_STARTLED); shot("blocked"); run(2500); check("then idle", face_now() == FACE_IDLE);

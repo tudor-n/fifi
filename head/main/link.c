@@ -22,7 +22,6 @@ static uint8_t path[6 + 4 * ROUTE_MAX];     // n, mode, crc, points
 static int path_len;
 static struct { uint8_t pct; int64_t say; } vol = {100, 0};    // say = until when "say it" is held
 static int starts;                          // GO / TAP / PATH queued or not yet taken
-static int pauses;                          // ... and PAUSEs: never more than one
 static int64_t t_taken;                     // one was just taken: she has 600 ms to show the move (0 = none waited for)
 static bool is_start(uint8_t c) { return c == CMD_GO || c == CMD_TAP || c == CMD_PATH; }
 
@@ -54,14 +53,14 @@ static void task(void *arg)
         xSemaphoreTake(lock, portMAX_DELAY);
         int64_t now = esp_timer_get_time();
         uint8_t reg = 0, m[32] = {0};
-        bool news = false, took = false, acked = false, good = i2c_master_transmit_receive(dev, &reg, 1, m, sizeof m, 30) == ESP_OK && m[0] == 0xF1;
+        bool news = false, took = false, good = i2c_master_transmit_receive(dev, &reg, 1, m, sizeof m, 30) == ESP_OK && m[0] == 0xF1;
         if (good) {
             ok++;
             t_good = now;
             news = m[2] != beat;
             if (news) { beat = m[2]; t_beat = now; }
             if (!pending) { seq = m[8]; synced = true; }              // continue from the Pico's last ack
-            else if (m[8] == seq) { pending = false; acked = true; took = is_start(out[0]); ESP_LOGI(TAG, "command %d taken", out[0]); }
+            else if (m[8] == seq) { pending = false; took = is_start(out[0]); ESP_LOGI(TAG, "command %d taken", out[0]); }
         } else bad++;
         uint8_t state = good ? m[3] : body.state;      // a bad read says nothing: the last one known
         // one bad read isn't "offline": a touch in that time still has to stop her
@@ -75,13 +74,12 @@ static void task(void *arg)
         bool was = body.online;
         body.online = online;
         if (took) { starts--; t_taken = now; }
-        if (acked && out[0] == CMD_PAUSE) pauses--;
         if (!online || shown || now - t_taken >= 600000) t_taken = 0;      // moving, or she refused
         body.starting = online && (starts || t_taken);
         body.answers = good;
         body.ok = ok;
         body.bad = bad;
-        if (good) { body.state = m[3]; body.mood = m[4]; body.mv = m[5] | m[6] << 8; body.flags = m[7]; body.why = m[9];
+        if (good) { body.waiting = m[1] >> 7; body.state = m[3]; body.mood = m[4]; body.mv = m[5] | m[6] << 8; body.flags = m[7]; body.why = m[9];
             body.x = m[10] | m[11] << 8; body.y = m[12] | m[13] << 8; body.h = m[14] | m[15] << 8;
             body.speed = (int8_t)m[19] * 4; body.front = m[29]; body.left = m[30]; body.right = m[31]; }
         bool steer = drv.fresh && good && now - drv.at < 150000;      // never pass on an old one
@@ -113,10 +111,7 @@ static void task(void *arg)
         if (pending && now - t_send > 2000000) {
             pending = false;
             scrub = is_start(out[0]);
-            portENTER_CRITICAL(&mux);
-            if (scrub) starts--;
-            if (out[0] == CMD_PAUSE) pauses--;
-            portEXIT_CRITICAL(&mux);
+            if (scrub) { portENTER_CRITICAL(&mux); starts--; portEXIT_CRITICAL(&mux); }
             ESP_LOGW(TAG, "command %d not taken", out[0]);
         }
         // the volume: after the sticks and commands. Not to the updater: its answers use these bytes
@@ -150,20 +145,17 @@ body_t link_body(void)
 void link_send(uint8_t cmd, uint8_t arg)
 {
     uint8_t c[2] = {cmd, arg};
-    bool start = is_start(cmd), pause = cmd == CMD_PAUSE;
-    // a start is said before it's in the queue: from now on a press must pause her
-    portENTER_CRITICAL(&mux);
-    bool again = pause && pauses;      // she hasn't read the last one: a second behind it would mean "carry on"
-    if (start) { starts++; body.starting = true; }
-    if (pause && !again) pauses++;
-    portEXIT_CRITICAL(&mux);
-    if (!again && xQueueSend(q, c, 0) != pdTRUE) {          // full: nothing is on its way
+    bool start = is_start(cmd);
+    // said before it's in the queue: from now on a press must pause her
+    if (start) { portENTER_CRITICAL(&mux); starts++; body.starting = true; portEXIT_CRITICAL(&mux); }
+    if (xQueueSend(q, c, 0) != pdTRUE && start) {          // full: nothing is on its way
         portENTER_CRITICAL(&mux);
-        if (start) body.starting = --starts || t_taken;
-        if (pause) pauses--;
+        body.starting = --starts || t_taken;
         portEXIT_CRITICAL(&mux);
     }
 }
+
+void link_pause(void) { link_send(CMD_PAUSE, link_pause_arg(link_body())); }
 
 // repeats never pile up while the Pico is busy: they'd fill the 4 places, and a Stop would be lost or wait behind them
 void link_touch(void) { if (!uxQueueMessagesWaiting(q)) link_send(CMD_TOUCH, 0); }

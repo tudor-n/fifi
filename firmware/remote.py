@@ -403,6 +403,8 @@ class Remote:
     # ---- what the head sees ----
     def set(self, state, face=AUTO, why=None):
         self.state = state
+        self.asked = False                       # a new state: whatever she was waiting for is over
+        self.waiting(False)
         m = self.m
         if why is not None:
             m[9] = why
@@ -546,12 +548,14 @@ class Remote:
             return None
         if c[0] == hl.CMD_TOUCH:
             self.touched = time.ticks_ms()
+        elif c[0] in (hl.CMD_PAUSE, hl.CMD_STOP):     # a finger knocks on her too: no tap of that
+            self.touched = time.ticks_ms()
+            if c[0] == hl.CMD_PAUSE:             # touched while she was stopping by herself: nothing to pause, the trip is off
+                self.called_off = True
         elif c[0] == hl.CMD_TAP:
             return ("tap",)
         elif c[0] == hl.CMD_GO:
             return ("go", c[1])
-        elif c[0] == hl.CMD_PAUSE:               # touched while she was stopping by herself: nothing to pause, the trip is off
-            self.called_off = True
         elif c[0] == hl.CMD_PATH:
             r = self.route()
             if r:
@@ -570,11 +574,13 @@ class Remote:
         if fr and fr[2] == 255:
             raise SafetyStop("PHONE: stop")
         c = self.link.command()
-        if c and c[0] == hl.CMD_PAUSE:           # "carry on" only once she has asked "fi?": before that it's the same "stop" again
-            if self.go or self.asked:
-                self.go, self.go_t, self.asked = not self.go, now, False
-                if self.go:
-                    self.face(self.was)
+        if c and c[0] == hl.CMD_PAUSE:           # the press says which: a finger never guesses from what she happens to do
+            if self.go:
+                self.go, self.go_t, self.asked, self.called_off = False, now, False, True
+            elif c[1] == 1 and self.asked:       # carry on: seen waiting, after her "fi?"
+                self.go, self.go_t, self.asked, self.called_off = True, now, False, False
+                self.waiting(False)
+                self.face(self.was)
         elif c and c[0] == hl.CMD_STOP:
             raise SafetyStop("PHONE: stop")
         elif c and c[0] == hl.CMD_PATH:
@@ -586,12 +592,10 @@ class Remote:
                 self.was = self.m[4]
                 self.face(IDLE)                  # she looks at you
             if stopped:
-                self.asked = True
                 f.stop()
                 self.say("fi_q")
-                m = self.m
-                if m[18] != m[8] and m[16] == hl.CMD_PAUSE:     # pressed while she was still asking: no answer. A Stop or a way waits for the next step
-                    self.link.command()
+                self.asked = True
+                self.waiting(True)               # only now: a touch while she was still asking is no answer
         if time.ticks_diff(now, self.go_t) > PAUSE_MAX:
             raise SafetyStop("TOUCH: stopped by hand")
         return 0
@@ -608,8 +612,13 @@ class Remote:
         elif self.m[4] in (TURN_L, TURN_R):
             self.face(self.was_t)
 
+    def waiting(self, on):
+        """Heartbeat byte 1, bit 7: she has asked "fi?" and waits. The head reads it as a finger lands."""
+        self.m[1] = 129 if on else 1             # bits 0-6: the version, 1
+
     def begin(self):
         self.go, self.asked, self.was = True, False, AUTO
+        self.waiting(False)
         self.newpath = None
 
     # ---- RC ----
