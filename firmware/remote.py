@@ -574,7 +574,8 @@ class Remote:
         if fr and fr[2] == 255:
             raise SafetyStop("PHONE: stop")
         c = self.link.command()
-        if c and c[0] == hl.CMD_PAUSE:           # the press says which: a finger never guesses from what she happens to do
+        if c and c[0] in (hl.CMD_PAUSE, hl.CMD_TOUCH):   # the press says which: a finger never guesses from what she happens to do
+            # TOUCH: the head still took her to be standing (just off, or lag). Its argument is 0: it stops, never carries on
             if self.go:
                 self.go, self.go_t, self.asked, self.called_off = False, now, False, True
             elif c[1] == 1 and self.asked:       # carry on: seen waiting, after her "fi?"

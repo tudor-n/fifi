@@ -143,6 +143,11 @@ i = h.info(); go([(S, lambda: h.c.map_place(1)), (S + .1, lambda: h.c.map_go(900
 E = (-300, -80, 1300, 500); h = trip("looks round next to an edge", 900, 200, "there", desk=E, boxes=L, low=L); p = h.pack(); x0, y0, w, n = struct.unpack_from("<hhhh", p, 2)
 check("  turns the other way at the edge, has it on the map", looked() > 200 and any(p[10 + k // 4] >> (k % 4 * 2) & 3 == 3 and abs((y0 + k // w) * 20 + 10 + 80) < 25 for k in range(w * n)), "%.0f deg" % looked())
 trip("touched while looking round", 900, 200, "there", desk=D, boxes=L, low=L, script=[(9.5, press), (14, press)]); check("  stands still until touched again", abs(at(S + 13.8)[3] - at(S + 11)[3]) < 1 and looked() > 330, "%.0f deg" % looked())
+# an emote stopped by something in front backs home as GESTURE (31 Dec): then STOPPED again, still the same stop: nothing new on the map
+h = Head(); feed = lambda st, x, front: h.c.t_feed(st, remote.W_FRONT, 1, x, 0, 0, front, 0, 0)
+feed(hl.IDLE, 0, 255); feed(hl.STOPPED, 50, 8); p = h.pack(); feed(hl.GESTURE, 30, 10); feed(hl.STOPPED, 0, 14)
+check("emote stopped, backed home: one mark on the map", h.pack() == p)
+feed(hl.IDLE, 0, 255); feed(hl.STOPPED, 0, 14); check("  the next stop in front is marked again", h.pack() != p)
 # a second trip on the same map: she knows it now, no more stops
 h = Head(); box = [(350, -300, 450, 80)]
 trip("map run 1", 800, 0, "there", desk=D, boxes=box, head=h); p = h.pack()

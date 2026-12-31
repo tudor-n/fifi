@@ -161,7 +161,7 @@ void map_feed(const body_t *b)
         int i = idx(I.x + x, I.y + y);
         if (i >= 0 && !(cell[i] & CLIFF)) score(i, SCORE + CLEAR, true);
     }
-    front_seen = blocked;
+    if (!(b->state == ST_GESTURE && b->why == 3)) front_seen = blocked;     // backing home from a stopped emote: still that stop
     if (b->state == ST_DRIVE) blind = false;
     bool on = (b->state == ST_DRIVE || b->state == ST_ROUTE) && (b->flags & 1) && !blind;
     if (!on) { rise_n[0] = rise_n[1] = low_n[0] = low_n[1] = 0; stuck_seen = false; UNLOCK(); return; }

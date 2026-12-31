@@ -531,9 +531,10 @@ static void tick(lv_timer_t *t)
                    b.speed || steer ? FACE_DRIVING : FACE_IDLE) : 255;
     if ((st != last || want != mood) && !trip_n) {
         bool brief = want == FACE_STARTLED || (want == FACE_ARRIVED && st != ST_GESTURE);     // then she looks at you again
+        bool again = brief && want == mood && (st == ST_GESTURE || last == ST_GESTURE);        // backing home after a stopped emote: said already
         face_set(brief ? FACE_IDLE : want != 255 ? want : st == ST_ROUTE ? FACE_DRIVING : st == ST_GESTURE ? FACE_HAPPY :
                  st == ST_LOWBATT ? FACE_LOW : st == ST_UPDATE ? FACE_ASLEEP : FACE_IDLE);
-        if (brief) face_play(want, want == FACE_ARRIVED ? 4000 : 2000);
+        if (brief && !again) face_play(want, want == FACE_ARRIVED ? 4000 : 2000);
         else if (last != 255 && want != mood && want != 255) face_play(FACE_IDLE, 0);
         if (last != 255 && st != last && (link_moving(b) || st == ST_STOPPED || st == ST_LOWBATT)) { touched = now; if (open_ != S_NONE) close_sheet(); }
         last = st;

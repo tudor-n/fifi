@@ -132,7 +132,7 @@ void link_start(void)
 {
     esp_log_level_set("i2c.master", ESP_LOG_NONE);                    // a missing Pico isn't an error
     lock = xSemaphoreCreateMutex();
-    q = xQueueCreate(4, 2);
+    q = xQueueCreate(8, 2);
     xTaskCreate(task, "link", 4096, NULL, 4, NULL);
 }
 body_t link_body(void)
@@ -157,7 +157,7 @@ void link_send(uint8_t cmd, uint8_t arg)
 
 void link_pause(void) { link_send(CMD_PAUSE, link_pause_arg(link_body())); }
 
-// repeats never pile up while the Pico is busy: they'd fill the 4 places, and a Stop would be lost or wait behind them
+// repeats never pile up while the Pico is busy: they'd fill the 8 places, and a Stop would be lost or wait behind them
 void link_touch(void) { if (!uxQueueMessagesWaiting(q)) link_send(CMD_TOUCH, 0); }
 
 void link_drive(int8_t t, int8_t s, uint8_t mode)

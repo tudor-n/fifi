@@ -117,6 +117,62 @@ for i in range(12):
     random.seed(i); go([(S, tap), (S + 14, tap), (S + 28, tap)] + sticks(S + 44, S + 45, 100, 0), S + 49)
     if not (len(clips()) == 4 and 60 < W.x < 125): check("emotes then driving, seed %d" % i, False, clips(), "x %.0f" % W.x); break
 else: check("12 x three emotes, then the sticks", True)
+# touched in an emote (31 Dec). "yay" every time: out of the guide, wiggle, back
+ALL = personality.GESTURES; personality.GESTURES = [g for g in ALL if g[0] == "yay"]
+def finger(): press() if M[3] in (hl.GESTURE, hl.ROUTE, hl.DRIVE) else cmd(hl.CMD_TOUCH)    # screens.c: by what it takes her to be doing
+def block(gap, y0=-40, y1=40, low=False):      # something appears gap mm ahead of her nose (low: only her corners see it)
+    b = (W.x + 65 + gap, y0, W.x + 145 + gap, y1); W.boxes.append(b); low and W.low.append(b)
+def edge(): W.desk = (-5000, -5000, W.x + 50, 5000)
+for what, thing in (("something at a front corner", lambda: block(5, 30, 120, True)), ("something in front", lambda: block(15)), ("the desk's edge", edge)):
+    got = {}
+    def each():
+        if "p" not in got and W.x > 30: finger(); got["p"] = 1
+        if "t" not in got and W.said and W.said[-1][1] == "fi_q": got["t"] = W.us + 5e5
+        if "t" in got and "at" not in got and W.us > got["t"]: thing(); got["at"] = W.x, W.y; got["far"] = 0
+        if "at" in got: got["far"] = max(got["far"], math.hypot(W.x - got["at"][0], W.y - got["at"][1]))
+    halted_ = []; h_ = fifi.Fifi._halt; fifi.Fifi._halt = lambda f: (halted_.append(M[9]), h_(f))
+    go([(S, tap)], S + 8, each=each); fifi.Fifi._halt = h_; check("waiting in an emote, then %s: doesn't move" % what, got.get("far", 99) < 3, "%.0f mm" % got.get("far", -1), clips(), "why", M[9], "guards fired", len(halted_))
+_halt = fifi.Fifi._halt; halted = []
+def halt(f): halted.append(W.us); _halt(f)
+fifi.Fifi._halt = halt
+def stopped(at=(), secs=10):     # an emote with something in front of it; at: (when(got) -> bool, then this) one after the other
+    got = {"i": 0, "n": 0}; halted.clear(); random.seed(5)
+    def each():
+        if not got["n"] and W.x > 2: block(70); got["n"] = 1
+        if got["i"] < len(at) and at[got["i"]][0](got): at[got["i"]][1](got); got["i"] += 1
+    go([(S, tap)], S + secs, each=each)
+    return got
+def mark(got): got["t"], got["x"], got["lo"], got["hi"] = W.us, W.x, 1e9, -1e9
+def watch(got):
+    if "t" in got and W.us > got["t"] + 6e5: got["lo"], got["hi"] = min(got["lo"], W.x), max(got["hi"], W.x)
+    return False
+stopped(); first = halted[0]
+check("an emote stopped by something in front, nobody touches: backs home", abs(W.x) < 8 and clips() == ["fifi", "fifi_yay", "fi_stut"] and M[3] == hl.STOPPED and M[9] == remote.W_FRONT and M[4] == remote.STARTLED, "x %.0f state %d why %d face %d" % (W.x, M[3], M[9], M[4]), clips())
+for ms in (80, 40):
+    seen = []
+    def pressed_(got): finger(); got["t"] = W.us
+    def span(got):
+        if "t" in got and W.us > got["t"] + 6e5: seen.append(W.x)
+        return False
+    got = stopped([(lambda g: W.us >= first - ms * 1000, pressed_), (span, None)])
+    check("touched %d ms before the front stop of an emote: stays" % ms, seen and max(seen) - min(seen) < 3 and W.x > 8, "moved %.0f mm, x %.0f" % (max(seen) - min(seen), W.x), clips())
+backing = lambda g: halted and W.vl + W.vr < -30
+def down(got): finger(); got["t"], got["x"] = W.us, W.x
+got = stopped([(backing, down)])
+check("touched while backing home: stops, fi?", got["x"] - W.x < 15 and W.x > 8 and "fi_q" in clips(), "%.0f mm on, x %.0f" % (got.get("x", 0) - W.x, W.x), clips())
+got = stopped([(backing, down), (lambda g: "fi_q" in clips() and M[1] >> 7, lambda g: g.__setitem__("t", W.us + 5e5)), (lambda g: W.us > g["t"], lambda g: finger())], 14)
+check("  touched again: home, stopped by what was in front", abs(W.x) < 8 and M[3] == hl.STOPPED and M[9] == remote.W_FRONT and M[4] == remote.STARTLED, "x %.0f state %d why %d face %d" % (W.x, M[3], M[9], M[4]), clips())
+fifi.Fifi._halt = _halt
+# a finger lands after a knock on her body, or the screen is behind: it says TOUCH, she may be off already
+for after in (.1, .25):
+    go([(S, tap), (S + after, lambda: cmd(hl.CMD_TOUCH))], S + 6); check("screen touched %.2f s after a knock on her body: she doesn't move" % after, max(abs(q[1]) for q in W.trail) < 3, clips())
+got = {}
+def each():
+    if not got and W.x > 25: cmd(hl.CMD_TOUCH); got.update(x=W.x)
+go([(S, tap)], S + 6, each=each); check("a TOUCH while an emote moves her: stops", W.x - got["x"] < 20 and W.x < 48 and "fi_q" in clips(), "x %.0f" % W.x, clips())
+go([(S, lambda: route(long)), (S + 2, lambda: cmd(hl.CMD_TOUCH))], S + 14); check("a TOUCH while she drives a way: stops", W.x < 150 and clips().count("fi_q") == 1 and "fifi_fi" not in clips(), "x %.0f" % W.x, clips())
+go([(S, lambda: route(long)), (S + 2, press)], S + 14, each=asking(lambda: cmd(hl.CMD_TOUCH), 1)); check("  while she waits: changes nothing", W.x < 150 and clips().count("fi_q") == 1 and "fifi_fi" not in clips(), "x %.0f" % W.x, clips())
+personality.GESTURES = ALL
 def low(): W.volt = 6.4
 go([(S, low)], S + 20); check("battery low", clips()[-1] == "fii_sleepy" and clips().count("fii_sleepy") == 1 and M[3] == hl.LOWBATT, clips())
 go([], 10, volt=6.3); check("switched on with an empty battery: stays awake and says so", clips() == ["fii_sleepy"] and M[3] == hl.LOWBATT and M[2] > 20, clips())

@@ -135,7 +135,9 @@ int main(void)
     take(); run(100); check("  then it's written", sent_n == 2 && sent_cmd[1] == CMD_PAUSE);
     settle(); link_send(CMD_TOUCH, 0); link_send(CMD_STOP, 0); check("TOUCH and STOP are no start", !moving() && !link_body().starting);
     settle(); sent_n = 0; link_send(CMD_STOP, 0); link_touch(); run(100); take(); run(100); check("link_touch() behind a command: nothing sent", sent_n == 1);
-    settle(); for (int i = 0; i < 4; i++) link_send(CMD_TOUCH, 0);
+    settle(); for (int i = 0; i < 7; i++) link_send(CMD_TOUCH, 0);
+    link_send(CMD_TAP, 0); check("seven waiting: an eighth fits", moving() && link_body().starting);
+    settle(); for (int i = 0; i < 8; i++) link_send(CMD_TOUCH, 0);
     link_send(CMD_TAP, 0); check("queue full: no start", !moving() && !link_body().starting);
     settle(); start_of(CMD_TAP); run(100); dead = true; run(1200); check("offline: a start is over", !moving() && !link_body().starting);
     // a dropped start may not wait in her memory and set her off later

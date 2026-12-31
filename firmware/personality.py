@@ -439,10 +439,14 @@ def _emote(f, rem, last, bench):
         _ended(rem, end)
         if end == remote.W_LIFTED:
             rem.lost()
-        if end in (remote.W_PHONE, remote.W_TOUCH, remote.W_LIFTED):
-            return name, False                # your hands are on it: she stays where she is
+        if end in (remote.W_PHONE, remote.W_TOUCH, remote.W_LIFTED) or not rem.go:
+            return name, False                # your hands are on it (or she waits after a touch): she stays where she is
+        st, face = rem.state, rem.m[4]
+        rem.set(hl.GESTURE, face)             # moving again: a touch must reach her as PAUSE, not as a TOUCH on a standing robot
         rem.begin()
-        return name, go_back(f, L0, R0)
+        home = go_back(f, L0, R0)
+        rem.set(st, face)
+        return name, home
     finally:
         fifi.hook = None
         f.stop()

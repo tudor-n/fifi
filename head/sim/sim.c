@@ -205,6 +205,8 @@ int main(int c, char **v)
     BODY(.state = ST_STOPPED); run(300); mapi.nav = NAV_GOING; cmds = 0; tap(240, 240); check("touched while she plans: trip over, no emote", mapi.nav == NAV_STOPPED); run(700); check("  really", !sent(CMD_TAP));
     BODY(.state = ST_DOCKED, .mood = FACE_ARRIVED); run(1500); check("arrived", face_now() == FACE_ARRIVED); run(3500); check("then idle", face_now() == FACE_IDLE);
     BODY(.state = ST_STOPPED, .mood = FACE_STARTLED); run(300); check("stopped = startled", face_now() == FACE_STARTLED); shot("blocked"); run(2500); check("then idle", face_now() == FACE_IDLE);
+    BODY(.state = ST_GESTURE, .mood = FACE_STARTLED); run(300); check("backing home (GESTURE for a while): not startled again", face_now() == FACE_IDLE);
+    BODY(.state = ST_STOPPED, .mood = FACE_STARTLED); run(300); check("  nor when it's over", face_now() == FACE_IDLE);
     BODY(.state = ST_GESTURE, .mood = FACE_ASLEEP); run(300); check("emote: its own face", face_now() == FACE_ASLEEP);
     BODY(.state = ST_DRIVE); steer = 90; run(700); check("phone steers right: eyes to her right", face_now() == FACE_DRIVING); shot("steer-right"); steer = -90; run(700); shot("steer-left");
     steer = 0; body.speed = 100; body.left = 40; run(300); check("near the edge", face_now() == FACE_EDGE); body.left = 0; body.speed = 0; run(300); check("standing", face_now() == FACE_IDLE);
