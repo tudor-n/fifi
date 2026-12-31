@@ -1,7 +1,7 @@
 // The phone page in a real (headless) Chrome with real touches, against mock.mjs:  node web/test.mjs OUTDIR
 import fs from "node:fs"; import path from "node:path"; import zlib from "node:zlib"; import { execFileSync } from "node:child_process"; import { fileURLToPath } from "node:url";
 import { start } from "./harness.mjs";
-const { her, got, set, wall, out, sleep, cdp, js, size, shot, touch, mid, tap, txt, check, errors, end } = await start(8124, 9333);
+const { her, got, asked, set, book, wall, server, out, sleep, cdp, js, size, shot, touch, mid, tap, txt, check, errors, end } = await start(8124, 9333);
 check("home: ready, battery", await txt("#hbig") === "Ready when you are" && await txt("#batt") === "55%", await txt("#hbig"), await txt("#batt")); await shot("home");
 check("nothing sent to her by just looking", got.length === 0, got);
 // settings: volume and brightness (her side: head/main/net.c)
@@ -90,8 +90,8 @@ wall(300, -60, 320, 100, 2); wall(-140, -240, 700, -240, 3);
   await sleep(3500); check("  Stop while she drives", await txt("#run") === "Stop", await txt("#rbig")); await shot("send-going"); await sleep(9000); check("  there", await txt("#rbig") === "She's there", await txt("#rbig")); await shot("send-there");
   await tap("#run"); await sleep(1000); await tap("#run"); await sleep(300); check("  Stop is sent", got.at(-1) === "s" && her.nav === 6, got.at(-1));
   set({ nav: 5, st: 5 }); await sleep(300); check("  gave up is said", await txt("#rbig") === "She gave up"); }
-set({ lost: 1, st: 1, nav: 0 }); await sleep(500); check("moved by hand: asks", await txt("#rbig") === "Where is she?" && await txt("#run") === "She's on A"); await shot("send-lost"); got.length = 0; await tap("#run"); await sleep(400); check("  on A", got[0] === "a,1" && her.x === 0 && await txt("#rbig") !== "Where is she?", got);
-got.length = 0; await chip("New map"); await sleep(100); check("New map asks first", got.length === 0 && (await txt("#chips")).includes("Sure?")); await chip("Sure? Tap again"); await sleep(700); check("  then clears", got[0] === "a,0", got);
+set({ lost: 1, st: 1, nav: 0 }); await sleep(500); check("moved by hand: asks", await txt("#rbig") === "Where is she?" && await txt("#run") === "She's on A"); await shot("send-lost"); got.length = 0; await tap("#run"); await sleep(400); check("  on A", got[0] === "a,1,0" && her.x === 0 && await txt("#rbig") !== "Where is she?", got);
+check("New map isn't here any more", !(await txt("#chips")).includes("New map"), await txt("#chips"));
 set({ x: 0, y: 0, h: 300, st: 1, why: 0, f: 0, nav: 0 }); await sleep(300); await chip("Draw a line"); await chip("Centre"); await sleep(200);
 await touch("touchStart", [[mx, hy]]); for (let i = 1; i <= 60; i++) await touch("touchMove", [[mx + 90 * Math.sin(i / 12), hy - i * 4]]); await touch("touchEnd", []); await sleep(300); await shot("draw-line");
 check("length + time shown", /cm|m, about/.test(await txt("#rbig")), await txt("#rbig"));
@@ -114,6 +114,196 @@ set({ silent: true }); await cdp("Page.navigate", { url: "http://localhost:8124/
 { const q = await js(`[...["vol","light"]].map(n=>{const e=document.querySelector("#"+n);return[document.querySelector("#"+n+"v").textContent,e.getAttribute("aria-valuenow"),e.getAttribute("aria-disabled")]})`);
   check("nothing heard yet: blank values, sliders off", await js("scr") === "settings" && q.every(([t, now, off]) => t === "" && now === null && off === "true"), JSON.stringify(q)); }
 set({ silent: false }); await sleep(2500); check("  then she answers: her values", await txt("#volv") === "70 %" && await txt("#lightv") === "100 %", await txt("#volv"), await txt("#lightv"));
+// ---- maps ----
+const home = async () => { await cdp("Page.navigate", { url: "http://localhost:8124/" }); await sleep(1200); };
+const stands = { x: 0, y: 0, h: 0, v: 0, st: 1, f: 0, why: 0, l: 0, nav: 0, lost: 0, kp: 0, busy: 0, th: "appy" };
+const desk = { i: 0, learn: 0, rev: 0, name: "Desk 1", rects: [{ k: 1, x0: -300, y0: -700, x1: 300, y1: 700 }, { k: 2, x0: -280, y0: -100, x1: -130, y1: 350 }],
+  lines: [{ k: 3, p: [[300, -400], [200, -550], [0, -700]] }, { k: 2, p: [[100, 100], [180, 300], [120, 420]] }], starts: { A: [-201, 581, -900], B: [150, -300, 0], D: [-200, -600, 900] }, dock: null };
+const floor = { i: 1, learn: 1, rev: 0, name: "My map", rects: [], lines: [], starts: { A: [0, 0, 0] }, dock: null };
+const row = (n, s = ".use") => `#list .row:nth-child(${n}) ${s}`, off = s => js(`document.querySelector(${JSON.stringify(s)}).disabled`);
+const rows = () => js(`[...document.querySelectorAll("#list .row")].map(r=>[...r.querySelectorAll(".use span, .use small, .use b")].map(e=>e.textContent).join("|"))`);
+const chips = () => js(`[...document.querySelectorAll("#chips button")].map(b=>b.textContent)`);
+const inside = () => js(`[...document.querySelectorAll("main:not([hidden]) *")].filter(e=>!e.closest(".chips")&&e.getClientRects().length).every(e=>{const r=e.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth})&&document.documentElement.scrollWidth<=innerWidth`);
+const toMaps = async () => { await tap("#toDraw"); await sleep(400); await tap("#mname"); await sleep(400); };
+const spotOn = async (x, y, dx = 0) => { const [px, py] = await js(`(()=>{const b=box(),p=V().to([${x},${y}]);return[b.left+p[0],b.top+p[1]]})()`); await touch("touchStart", [[px + dx, py]]); await sleep(40); await touch("touchEnd", []); await sleep(300); };
+await size(390, 844); set({ ...stands, maps: [desk, floor], cur: 0, lines: [] }); await home(); asked.length = 0; set({ lv: her.lv + 1 }); await sleep(400);
+check("home doesn't ask for maps", asked.length === 0, asked);
+await tap("#toDraw"); await sleep(500); await shot("maps-send-desk");
+check("Send her: the map's name on top", (await txt("#mname")).startsWith("Desk 1"), await txt("#mname"));
+check("  asked once for each: list, map, lines", asked.slice().sort().join() === "k,n,n,0", asked);
+{ const p = await js(`(()=>{const v=V(),c=document.querySelector("#map");return[[-300,-700],[300,700]].map(p=>v.to(p)).concat([[c.clientWidth,c.clientHeight]])})()`), [[x0, y0], [x1, y1], [w, h]] = p;
+  check("a desk opens upright and whole", x0 > x1 && y0 > y1 && x1 >= 0 && y1 >= 0 && x0 <= w && y0 <= h && (y0 - y1 > h * .7 || x0 - x1 > w * .7), JSON.stringify(p)); }
+check("  Whole desk / Around her, no widths", (await chips()).join() === "To a spot,Draw a line,Crawl,Whole desk,Around her", await chips());
+await chip("Around her"); await sleep(300); await shot("maps-send-around"); check("  Around her: she's at the usual place", await js(`(()=>{const p=V().to([S.x,S.y]),c=document.querySelector("#map");return Math.abs(p[0]-c.clientWidth/2)<2&&Math.abs(p[1]-c.clientHeight*.72)<2})()`)); await chip("Whole desk"); await sleep(200);
+// shapes and cells
+wall(-60, -300, 20, -300, 2); wall(-60, -400, 20, -400, 2, true); await sleep(900); await shot("maps-cells");
+const [full, half] = await js(`(()=>{const a=(x,y)=>map.cv.getContext("2d").getImageData(Math.floor(x/20)-map.x0,Math.floor(y/20)-map.y0,1,1).data[3];return[a(0,-300),a(0,-400)]})()`); check("cells of this trip in half strength", full === 255 && Math.abs(half - 128) < 3, full, half);
+// a start point as the goal
+await spotOn(150, -300, 20); await shot("maps-to-start"); check("a tap 20 px beside B picks B", await txt("#rbig") === "To B", await txt("#rbig"));
+got.length = 0; await tap("#run"); await sleep(100); check("  she's sent exactly there", got[0] === "g,1,150,-300", got); await tap("#run"); await sleep(300);
+await spotOn(150, -300, 40); check("  40 px beside it is a spot", (await txt("#rbig")).endsWith("away"), await txt("#rbig"));
+// D and the list are asked for again when they change
+set({ ...stands }); asked.length = 0; set({ maps: [{ ...desk, rev: 4, name: "Desk 9" }, floor] }); await sleep(900); check("rev and lv change: asked again", asked.includes("n") && asked.includes("n,0") && (await txt("#mname")).startsWith("Desk 9"), asked, await txt("#mname"));
+asked.length = 0; await sleep(900); check("  and then not any more", asked.length === 0, asked);
+// lost: which start point
+set({ ...stands, maps: [desk, floor], cur: 0, lost: 1 }); await sleep(900); await shot("maps-lost");
+check("lost: a chip per start point, first one picked, no \"She hasn't moved\"", (await chips()).join() === "A,B,D" && await txt("#chips .on") === "A", await chips());
+check("  how to put her down", await txt("#rbig") === "Where is she?" && await txt("#rsub") === "A: 6 cm from the left edge, 4 cm from the front, facing right" && await txt("#run") === "She's on A", await txt("#rsub"));
+await chip("D"); await sleep(200); await shot("maps-lost-d"); check("  D: its own words", await txt("#rsub") === MapDef.setDown(desk, "D", [80, 59, 59]) && await txt("#run") === "She's on D", await txt("#rsub"));
+got.length = 0; await tap("#run"); await sleep(500); check("  sends a,1,3", got.join() === "a,1,3" && her.x === -200 && her.y === -600 && her.lost === 0 && await txt("#rbig") === "Where to?", got, await txt("#rbig"));
+set({ lost: 1, kp: 1 }); await sleep(500); await shot("maps-lost-kp"); check("  with kp: She hasn't moved", (await chips()).join() === "A,B,D,She hasn't moved", await chips());
+got.length = 0; await chip("She hasn't moved"); await sleep(600); check("    sends a,2", got.join() === "a,2" && her.lost === 0, got);
+set({ maps: [{ ...desk, rects: [...desk.rects, { k: 2, x0: -260, y0: 520, x1: -150, y1: 640 }] }, floor], lost: 1 }); await sleep(900);
+check("  A doesn't fit any more: it's off, B is picked", await js(`document.querySelector("#chips button").classList.contains("off")`) && await txt("#chips .on") === "B", await txt("#chips .on"));
+await chip("A"); await sleep(200); await shot("maps-lost-nofit"); check("    and it says so", await txt("#rsub") === "She doesn't fit there any more" && await off("#run"), await txt("#rsub"));
+set({ maps: [{ ...desk, starts: {} }, floor], lost: 1 }); await sleep(900); await shot("maps-lost-nostart"); check("  no start point: says so, can't go on", (await txt("#rsub")).startsWith("No start point yet") && await off("#run") && await txt("#run") === "No start point", await txt("#rsub"));
+// an L of two desks: one edge round both. Sideways too
+set({ ...stands, maps: [{ ...desk, rects: [{ k: 1, x0: -300, y0: -700, x1: 300, y1: 200 }, { k: 1, x0: -900, y0: 200, x1: 300, y1: 700 }, { k: 1, x0: -400, y0: -100, x1: 100, y1: 300 }] }, floor], cur: 0 }); await sleep(900); await shot("maps-two-desks");
+check("desks that touch: no edge between them", await js(`(()=>{const c=document.querySelector("#map canvas"),r=c.width/c.clientWidth,at=(x,y)=>{const p=V().to([x,y]).map(v=>Math.round(v*r));return[...c.getContext("2d").getImageData(p[0]-9,p[1]-9,19,19).data].reduce((n,v,i,d)=>n+(i%4===0&&v>200&&d[i+2]<120),0)};return at(250,200)===0&&at(-350,250)===0&&at(300,450)>50})()`));
+await size(844, 390); await sleep(400); await shot("maps-sideways"); check("sideways: the button is on the screen", await js(`document.querySelector("#run").getBoundingClientRect().bottom<=innerHeight`)); await size(390, 844);
+// the desk ends too soon
+set({ ...stands, maps: [desk, floor], cur: 0, lost: 1, nav: 7, st: 5, why: 1 }); await sleep(900); await shot("maps-nav7");
+check("nav 7: its words", await txt("#rbig") === "The desk ends sooner than you drew it" && await txt("#rsub") === "Is she on the right start point?", await txt("#rbig"), "/", await txt("#rsub"));
+await chip("B"); await sleep(200); check("  a start point picked: how to put her there", await txt("#rbig") === "Where is she?" && (await txt("#rsub")).startsWith("B: "), await txt("#rsub"));
+await tap("#run"); await sleep(500); check("  and on she goes", await txt("#rbig") === "Where to?" && her.lost === 0, await txt("#rbig"));
+// Drive's little map
+set({ ...stands, x: -100, y: 450 }); await tap("#dclose"); await tap("#toDrive"); await size(844, 390); await sleep(900); await shot("maps-drive"); await tap("#dx"); await size(390, 844); await sleep(500);
+// the list
+set({ ...stands, maps: [desk, floor], cur: 0 }); await toMaps(); await shot("maps-list");
+check("the list: two maps", JSON.stringify(await rows()) === JSON.stringify(["Desk 1|3 start points|in use", "My map|Auto learn, 1 start point"]), await rows());
+got.length = 0; await tap(row(2)); await sleep(800); check("a tap uses it, back to Send her", got[0] === "u,1" && book().cur === 1 && await js("scr") === "draw" && (await txt("#mname")).startsWith("My map"), got, await txt("#mname"));
+check("  now she doesn't know where she is", await txt("#rbig") === "Where is she?" && await txt("#rsub") === "Put her on A, facing the way its arrow points", await txt("#rsub")); await shot("maps-used-floor");
+await tap("#run"); await sleep(500); check("  without a desk: the widths are back", (await chips()).includes("1 m wide") && (await chips()).includes("Centre"), await chips());
+await tap("#mname"); await sleep(300); got.length = 0; await tap(row(2)); await sleep(400); check("the one in use: just back", got.length === 0 && await js("scr") === "draw", got);
+// rename
+await tap("#mname"); await sleep(300); await tap(row(1, ".more")); await shot("maps-row"); check("the row's buttons", (await js(`[...document.querySelectorAll("#list .acts button")].map(b=>b.textContent).join()`)) === "Edit,Rename,Copy,Delete");
+const type = async t => { await js(`document.querySelector("#list input").select()`); if (t) await cdp("Input.insertText", { text: t }); else await js(`(i=>{i.value="";i.dispatchEvent(new Event("input"))})(document.querySelector("#list input"))`); await sleep(100); };
+await tap(row(1, "[data-a=rename]")); got.length = 0; await type(""); await shot("maps-rename-empty"); check("rename: empty is refused", await off(row(1, "[data-a=save]"))); await type("   "); await js(`document.querySelector("#list form").requestSubmit()`); await sleep(400); check("  only spaces too, also with Enter", got.length === 0 && book().maps[0].name === "Desk 1", got);
+await type('Tudor\'s "big" desk by the wall'); check("  16 characters at most, no quotes", await js(`document.querySelector("#list input").value`) === "Tudor's big desk", await js(`document.querySelector("#list input").value`)); await shot("maps-rename");
+await tap(row(1, "[data-a=save]")); await sleep(700); check("  renamed, the shapes are as they were", book().maps[0].name === "Tudor's big desk" && JSON.stringify(book().maps[0].rects) === JSON.stringify(desk.rects) && (await rows())[0].startsWith("Tudor's big desk|"), await rows());
+await tap(row(1, ".more")); await tap(row(1, "[data-a=rename]")); await type("<b>ț</b>😀"); await tap(row(1, "[data-a=save]")); await sleep(700); check("  a name is text, never HTML", (await rows())[0].startsWith("<b>ț</b>😀|") && await js(`!document.querySelector("#list b b, #list span b")`), await rows());
+// copy
+await tap(row(2, ".more")); got.length = 0; await tap(row(2, "[data-a=copy]")); await sleep(700); await shot("maps-copied"); check("copy", got.join() === "c,1" && (await rows())[2] === "My map 2|Auto learn, 1 start point", got, await rows());
+// delete
+await js("openRow=null;update()"); await tap(row(3, ".more")); got.length = 0; await tap(row(3, "[data-a=delete]")); await shot("maps-delete"); check("delete asks once", got.length === 0 && await txt(row(3, "[data-a=delete]")) === "Sure? Tap again");
+await sleep(3300); check("  not tapped again: nothing happens", got.length === 0 && await txt(row(3, "[data-a=delete]")) === "Delete" && (await rows()).length === 3);
+await tap(row(3, "[data-a=delete]")); await tap(row(3, "[data-a=delete]")); await sleep(700); check("  the second tap deletes", got.join() === "x,2" && (await rows()).length === 2, got, await rows());
+set({ refuse: "busy" }); await tap(row(2, ".more")); await tap(row(2, "[data-a=copy]")); await shot("maps-refused"); check("refused: it says why", (await txt("#mnote")).startsWith("She's still busy"), await txt("#mnote")); set({ refuse: null });
+// not while moving
+set({ st: 2 }); await sleep(500); await shot("maps-moving"); check("she's moving: says so, buttons off", await txt("#mnote") === "Not while she's moving" && await js(`[...document.querySelectorAll("#maps button")].filter(b=>b.id!=="mclose").every(b=>b.disabled)`) && !(await off("#mclose")), await txt("#mnote"));
+set({ st: 1 }); await sleep(4200); check("  she stands: on again", await txt("#mnote") === "" && !(await off("#mdraw")) && !(await off(row(1))), await txt("#mnote"));
+// new by driving
+got.length = 0; await tap("#mdrive"); await sleep(900); await shot("maps-by-driving"); check("new map by driving: in use, she knows where she is", got.join() === "w" && (await txt("#mname")).startsWith("Map 1") && her.lost === 0 && await js("scr") === "draw", got, await txt("#mname"));
+// ten
+set({ ...stands, maps: Array.from({ length: 10 }, (_, i) => ({ ...(i ? floor : desk), i, name: i === 3 ? "WWWWWWWWWWWWWWWW" : "Map " + (i + 1) })), cur: 3 }); await sleep(900); await shot("maps-long-name"); await tap("#mname"); await sleep(400); await shot("maps-ten");
+check("ten maps: both new buttons say so", await txt("#mdraw") === "10 maps is the most" && await txt("#mdrive") === "10 maps is the most" && await off("#mdraw") && await off("#mdrive"));
+await tap(row(2, ".more")); check("  and no copy", await off(row(2, "[data-a=copy]")));
+await size(320, 568); await sleep(400); await shot("maps-ten-small"); check("320 px: nothing sideways in the list", await inside());
+const cut = s => js(`(e=>e.scrollWidth>e.clientWidth&&getComputedStyle(e).textOverflow==="ellipsis")(document.querySelector(${JSON.stringify(s)}))`);
+check("  a long name is cut off", await cut(row(4, ".use span"))); const show = s => js(`document.querySelector(${JSON.stringify(s)}).scrollIntoView({block:"center"})`); await show(row(4)); await tap(row(4, ".more")); await show(row(4, "[data-a=rename]")); await tap(row(4, "[data-a=rename]")); check("  nor while renaming", await inside()); await shot("maps-rename-small");
+await tap("#mclose"); await sleep(400); await shot("maps-send-small"); check("  nor on Send her", await inside() && await cut("#mname span")); set({ lost: 1, kp: 1 }); await sleep(500); await shot("maps-lost-small"); check("  nor when she's lost", await inside());
+const all = s => js(`(r=>r.top>=0&&r.bottom<=innerHeight)(document.querySelector("${s}").getBoundingClientRect())`); check("  the button is on the screen", await all("#run")); await size(390, 844);
+// the last map deleted: hers is an empty one then, with the same number
+set({ ...stands, maps: [desk], cur: 0 }); await sleep(900); await tap("#mname"); await sleep(300); await tap(row(1, ".more")); await tap(row(1, "[data-a=delete]")); await tap(row(1, "[data-a=delete]")); await sleep(900); const left = await rows(); await tap("#mclose"); await sleep(500);
+check("the last one deleted: an empty map, nothing left of the old one", left.join() === "My map|Auto learn, 1 start point|in use" && (await txt("#mname")).startsWith("My map") && await js("def.rects.length") === 0 && (await chips()).includes("Centre"), left, await txt("#mname"));
+// the editor, a pretend one
+await js(`window.ed={left:0,closed:0,dirty:false};Object.assign(Editor,{open(m,o){ed.m=m;ed.o=o},close(){ed.closed++},changed:()=>ed.dirty,leave(){ed.left++}})`);
+set({ ...stands, maps: [desk, { ...floor, starts: {} }], cur: 0 }); await sleep(900); wall(0, 0, 100, 0, 2); await sleep(900); await tap("#mname"); await sleep(400); check("no start point: said in the list", (await rows())[1] === "My map|No start point yet", await rows());
+got.length = 0; await tap(row(2)); await sleep(400); check("  tapped: opens in the editor, isn't used", got.length === 0 && await js("scr") === "edit" && await js("ed.m.name") === "My map" && await js("ed.o.learned") === null && !(await js(`document.querySelector("#edit").hidden`)), got, await js("scr"));
+check("  R1's opts", await js(`JSON.stringify([ed.o.sh,ed.o.names,ed.o.moving(),typeof ed.o.onSave,typeof ed.o.onClose])`) === '[[80,59,59],["Desk 1","My map"],false,"function","function"]', await js(`JSON.stringify(ed.o)`));
+await js("ed.dirty=true;history.back()"); await sleep(400); await js("history.back()"); await sleep(400); check("back with changes: the editor asks, every time", await js("scr") === "edit" && await js("ed.left") === 2 && await js("ed.closed") === 0);
+await js("ed.dirty=false;history.back()"); await sleep(400); check("back without: closed, the list", await js("scr") === "maps" && await js("ed.closed") === 1);
+await tap(row(1, ".more")); await tap(row(1, "[data-a=edit]")); await sleep(400); check("Edit: the map she's on, with what she learned", await js("ed.m.name") === "Desk 1" && await js("ed.o.learned.w>0&&ed.o.learned.u.length>0"));
+got.length = 0; const saved = await js(`(async()=>{ed.m.name="Desk 5";return ed.o.onSave(MapDef.pack(ed.m,[]))})()`); check("  onSave saves it", saved?.r === "ok" && saved.i === 0 && book().maps[0].name === "Desk 5" && book().maps[0].rev === 1, saved);
+await js("ed.o.onClose()"); await sleep(600); check("  onClose: the list, with the new name", await js("scr") === "maps" && (await rows())[0].startsWith("Desk 5|"), await rows()); set({ st: 2 }); await sleep(400); check("  moving() knows it", await js("ed.o.moving()") === true); set({ st: 1 }); await sleep(400);
+await tap("#mdraw"); await sleep(300); check("Draw a map: a new one", await js("ed.m") === null && await js("ed.o.learned") === null && await js("scr") === "edit"); await js("history.back()"); await sleep(400);
+set({ silent: true }); check("no answer in 3 s: lost", (await js(`sendMap(MapDef.pack({name:"X",rects:[],lines:[],starts:{}},[]))`)).r === "lost"); set({ silent: false }); await sleep(1500);
+check("  the next answers fit their questions again", await js(`(async()=>{const[a,b,c]=await Promise.all([ask("n"),ask("y,11"),ask("n,0")]);return!!a.maps&&b.r==="bad"&&c instanceof ArrayBuffer})()`));
+await tap("#mclose"); await sleep(300); await js("history.back()"); await sleep(400); check("back, back: home", await js("scr") === "home", await js("scr"));
+// saved lines live on her. The phone's own go to her once, also when answers get lost on the way
+const pt = (n, m = 1) => Array.from({ length: n }, (_, i) => [20 * (i + 1), Math.round(90 * Math.sin(i * m))]), keptHere = () => js(`JSON.parse(localStorage.fifiRoutes||"[]").map(r=>r.n)`);
+{ const socks = new Set; server.on("connection", s => { socks.add(s); s.on("close", () => socks.delete(s)); });
+  const local = [{ n: "Route 1", s: [pt(3), [[80, 0], [90, 10]]], w: 1000 }, { n: "Route 2", s: [pt(400, 2)], w: 2000 }, { n: "Route 3", s: [pt(5)], w: 1000 }, { n: "Route 4", s: [pt(6)], w: 1000 }];
+  set({ ...stands, maps: [desk, floor], cur: 0, lines: [{ slot: 0, name: "Route 4", points: pt(6) }] }); await js(`localStorage.fifiRoutes=${JSON.stringify(JSON.stringify(local))}`); await home(); got.length = 0;
+  let n = 0; got.push = function (...a) { if (a[0][0] === 82) { n++; if (n === 2) set({ silent: true }); if (n === 3) setTimeout(() => socks.forEach(s => s.destroy()), 0), set({ silent: true }); } return Array.prototype.push.apply(this, a); };
+  await tap("#toDraw"); await sleep(3600); set({ silent: false }); await sleep(3000); set({ silent: false }); await sleep(5000); delete got.push;
+  const l = book().lines; check("the phone's lines went over once, two answers lost: no doubles", l.length === 4 && l.map(q => q.name).sort().join() === "Route 1,Route 2,Route 3,Route 4" && n === 3, n, l.map(q => q.name));
+  check("  strokes joined, long ones thinned", JSON.stringify(l.find(q => q.name === "Route 1").points) === JSON.stringify([...pt(3), [80, 0], [90, 10]]) && l.find(q => q.name === "Route 2").points.length <= 255 && l.find(q => q.name === "Route 2").points.length > 20, l.map(q => q.points.length));
+  check("  gone from the phone, all on the screen", (await keptHere()).length === 0 && ["Route 1", "Route 2", "Route 3", "Route 4"].every(r => l.some(q => q.name === r)), await keptHere()); await chip("Draw a line"); await sleep(300);
+  check("  as chips", (await chips()).filter(c => c.startsWith("Route")).length === 4, await chips()); await chip("Route 1"); await sleep(300); await shot("maps-line"); check("  and she can follow one", !(await off("#run")) && (await txt("#rbig")).includes(", about"), await txt("#rbig")); }
+{ set({ lines: Array.from({ length: 11 }, (_, i) => ({ slot: i, name: "Route " + (i + 1), points: pt(3 + i) })) }); await js(`localStorage.fifiRoutes=${JSON.stringify(JSON.stringify([{ n: "Route 30", s: [pt(3)], w: 1000 }, { n: "Route 31", s: [pt(4)], w: 1000 }]))}`); await home(); got.length = 0; await tap("#toDraw"); await sleep(1200);
+  check("one fits, the other stays on the phone", book().lines.length === 12 && (await keptHere()).join() === "Route 31", await keptHere()); got.length = 0; await home(); await tap("#toDraw"); await sleep(900); check("  and isn't sent again", got.length === 0, got);
+  await chip("Draw a line"); await sleep(200); check("  it can still be used from here", (await chips()).includes("Route 31")); const [cx, cy] = await mid("#map"); await touch("touchStart", [[cx, cy]]); for (let i = 1; i <= 10; i++) await touch("touchMove", [[cx + 5 * i, cy - 8 * i]]); await touch("touchEnd", []); await sleep(400);      // Chrome makes no click of a tap within some 200 ms of a drag
+  await tap("#save"); await shot("maps-lines-full"); check("a 13th line", await txt("#rsub") === "12 lines is the most. Delete one first" && book().lines.length === 12, await txt("#rsub"));
+  await chip("Route 2"); await sleep(200); got.length = 0; await tap("#save"); await sleep(400); check("  delete one on her", got.join() === "y,1" && book().lines.length === 11 && !(await chips()).includes("Route 2"), got); await js("localStorage.removeItem('fifiRoutes')"); }
+// the link, and answers that come late
+const till = async (s, ms = 4000) => { for (let i = 0; i < ms / 25 && !(await js(s)); i++) await sleep(25); return js(s); };
+const opened = async o => { set({ ...stands, lines: [], ...o }); await home(); await tap("#toDraw"); await sleep(900); };
+const finger = async (n, x0 = 0) => { const [cx, cy] = await mid("#map"); if (!x0) await touch("touchStart", [[cx, cy]]); for (let i = 1; i <= n; i++) await touch("touchMove", [[cx + x0 + 4 * i, cy - 6 * i]]); };
+const links = new Set; server.on("connection", s => { links.add(s); s.on("close", () => links.delete(s)); });
+await opened({ maps: [desk, floor], cur: 0, lost: 1 }); await chip("D"); await sleep(100);
+set({ silent: true }); await sleep(2200); set({ silent: false }); await sleep(900); check("picked D, 2.2 s without answers: still D", await txt("#run") === "She's on D" && await txt("#chips .on") === "D", await txt("#run"));
+links.forEach(s => s.destroy()); await sleep(1800); check("  also over a new link", await txt("#run") === "She's on D" && await txt("#chips .on") === "D", await txt("#run"), await chips());
+set({ late: 3600 }); await js(`window.first=0;ask("n,0").then(a=>window.first=a);0`); await sleep(100); set({ late: 0 }); await till("first", 5000); const lateOne = await js("first.r"); await till("ws.readyState===1");
+{ const a = await js(`(async()=>{const[a,b,c]=await Promise.all([ask("y,11"),ask("n"),ask("n,1")]);return[a.r,!!b.maps,c.byteLength>0]})()`); check("an answer after 3.6 s: lost, and it isn't taken for the next question's", lateOne === "lost" && a.join() === "bad,true,true", lateOne, a); }
+// a question waits: everything else keeps going out
+await js(`window.out=[];{const f=WebSocket.prototype.send;WebSocket.prototype.send=function(m){out.push(m);return f.call(this,m)}}`);
+const waits = async f => { set({ late: 1200 }); await js(`out.length=0;window.waiting=true;ask("n,1").then(()=>window.waiting=false);0`); await f(); const o = await js("waiting?out:null"); set({ late: 0 }); await sleep(1500); return o ?? []; };
+{ const o = await waits(() => sleep(700)); check("a question waits: her state is still asked for", o.filter(m => m === "p").length >= 2, o); }
+set({ lost: 0 }); await sleep(500); await spotOn(150, -300); await tap("#run"); await sleep(300); { const o = await waits(() => tap("#run")); check("  Stop goes out", o.includes("s"), o); }
+await js("history.back()"); await sleep(400); await tap("#toDrive"); await size(844, 390); await sleep(400);
+{ const [x, y] = await mid("#thr"), o = await waits(async () => { await touch("touchStart", [[x, y]]); await touch("touchMove", [[x, y - 50]]); await sleep(500); await touch("touchEnd", []); await sleep(100); }), d = o.filter(m => /^d,/.test(m)); check("  so do the sticks, and letting go", d.length >= 6 && /^d,[1-9]/.test(d[2]) && d.at(-1).startsWith("d,0,0,"), d); }
+// Drive's little map, and the way the arrows point
+const rgb = { muted: "142,142,147", chip: "199,197,197", caution: "255,181,71" };
+const paint = async (v, el, spots) => js(`(()=>{const c=document.querySelector("${el}"),r=c.width/c.clientWidth,w=c.clientWidth,h=c.clientHeight,v=${v};return ${JSON.stringify(spots)}.map(([x,y,dx,dy])=>{const[a,b]=v.to([x,y]);return[...c.getContext("2d").getImageData(Math.round((a+dx)*r),Math.round((b+dy)*r),1,1).data].slice(0,3).join()})})()`);
+const tips = [[-201, 581, 18, 0], [-201, 581, -18, 0], [150, -300, 0, -18], [150, -300, 0, 18]];              // A looks right, B away from you
+set({ ...stands, maps: [desk, floor], cur: 0, x: 0, y: 200 }); await sleep(1500); await shot("maps-drive-shapes");
+{ const v = "seen([cam[0],cam[1],0],.22,w/2,h/2+16)", p = await paint(v, "#card canvas", [[-200, 100, 0, 0], [-300, 300, 0, 2], ...tips]);
+  check("Drive's little map: obstacle and the desk's edge", p[0] === rgb.chip && p[1] === rgb.caution, p); check("  start points, their arrows the right way", p[2] === rgb.muted && p[3] !== rgb.muted && p[4] === rgb.muted && p[5] !== rgb.muted, p.slice(2)); }
+await tap("#dx"); await size(390, 844); await sleep(500); await opened({ maps: [desk, floor], cur: 0 });
+{ const p = await paint("V()", "#map canvas", tips); check("  the same on Send her", p[0] === rgb.muted && p[1] !== rgb.muted && p[2] === rgb.muted && p[3] !== rgb.muted, p); }
+set({ x: 0, y: -200, h: 900 }); await chip("Around her"); await sleep(600); { const p = await paint("V()", "#map canvas", [[150, -300, 18, 0], [150, -300, -18, 0]]); check("  and when the drawing is turned: she looks left, B's arrow points right", p[0] === rgb.muted && p[1] !== rgb.muted, p); await shot("maps-turned"); }
+// the start point's place comes from the map as it is now
+const place = async (o, w) => { set({ late: 1000 }); set(o); return till(w); };
+const moved = { ...desk, rev: 1, starts: { ...desk.starts, A: [0, 100, 0], B: [100, -500, 0] } };
+await opened({ maps: [desk, floor], cur: 0, lost: 1 }); got.length = 0; await place({ maps: [moved, floor], lost: 1 }, "S.rev===1");
+check("the map changed, its new shape isn't here yet: button off", await off("#run") && await js("def.rev") === 0 && await txt("#rsub") === "", await txt("#rsub")); await js(`$("#run").disabled=false`); await js(`$("#run").onclick()`); await sleep(100); check("  and no a,1,k", got.length === 0, got);
+set({ late: 0 }); await sleep(2000); check("  then it's on, with the new place", !(await off("#run")) && await txt("#rsub") === MapDef.setDown(moved, "A", [80, 59, 59]), await txt("#rsub"));
+await opened({ maps: [desk, floor], cur: 0 }); await spotOn(150, -300); await place({ maps: [moved, floor] }, "S.rev===1"); check("on the way to B, B is moved: button off until it's here", await off("#run") && await js("def.rev") === 0); set({ late: 0 }); await sleep(2000);
+check("  then the goal is B's new place", await js("B.join()") === "100,-500" && await txt("#rbig") === "To B" && !(await off("#run")), await js("B"));
+set({ maps: [{ ...moved, rev: 2, starts: { A: [0, 100, 0] } }, floor] }); await sleep(1200); check("  B is gone: no goal", await js("B") === null && await txt("#rbig") === "Where to?", await js("B"));
+// another phone switches maps
+await spotOn(100, -200); await js("ran=[[0,0]]"); set({ cur: 1, lost: 0 }); await sleep(900); check("another map: what was placed on the old one is gone", await js("B===null&&ran===null") && await txt("#rbig") === "Where to?", await txt("#rbig"));
+set({ cur: 0, lost: 0 }); await sleep(900); await chip("Draw a line"); { const n = errors.length; await finger(8); check("  with a finger down in a line", await js("strokes.length") === 1); set({ cur: 1, lost: 0 }); await sleep(700); await finger(8, 40); await touch("touchEnd", []); await sleep(200); check("    the line ends, nothing breaks", await js("strokes.length===0&&drawing===null") && errors.length === n, errors.slice(n), await js("strokes.length")); }
+// the shell's size comes after the map
+const blocked = { ...desk, rects: [...desk.rects, { k: 2, x0: -260, y0: 520, x1: -150, y1: 640 }] };
+for (const hand of [false, true]) { set({ ...stands, maps: [blocked, floor], cur: 0, lost: 1, lines: [] }); await home(); set({ late: 900 }); await tap("#toDraw"); await till("def&&!list&&onto", 5000); const before = await js("onto"); if (hand) await chip("A"); set({ late: 0 }); await sleep(2500);
+  check(hand ? "  unless A was picked by hand" : "A picked before her size is known, she doesn't fit: B then", before === "A" && await txt("#chips .on") === (hand ? "A" : "B"), before, await txt("#chips .on")); }
+// a long line widens the view only while it's picked
+await opened({ maps: [desk, floor], cur: 0, lines: [{ slot: 0, name: "Route 1", points: [[900, 0], [1800, 900]] }] }); await chip("Draw a line"); await chip("Around her"); await chip("Route 1"); await sleep(100); const wide = await js("width"); await chip("Route 1"); await sleep(100); check("a long line put back: the width of before", wide === 4000 && await js("width") === 1000, wide, await js("width"));
+// Stop doesn't wait behind a big message
+await opened({ maps: [desk, floor], cur: 0 }); await spotOn(150, -300); await tap("#run"); await sleep(300); await js(`Object.defineProperty(ws,"bufferedAmount",{value:5000,configurable:true})`); got.length = 0; await tap("#run"); const stopped = got.join(); await js("delete ws.bufferedAmount"); check("5 KB on their way out: Stop is sent all the same", stopped === "s", got); await sleep(400);
+// the phone's lines while she's busy
+await js(`localStorage.fifiRoutes=${JSON.stringify(JSON.stringify([{ n: "Route 1", s: [pt(3)], w: 1000 }]))}`); set({ ...stands, maps: [desk, floor], cur: 0, lines: [], refuse: "busy" }); await home(); got.length = 0; await tap("#toDraw"); await sleep(3500);
+{ const n = got.filter(g => g[0] === 82).length; check("she's busy: a line is tried again after 1 to 2 s, not at once", n >= 2 && n <= 4, n); } check("  its name isn't free", await js("freeName()") === "Route 2", await js("freeName()")); set({ refuse: null }); await sleep(2500); check("  then it goes over", book().lines.length === 1 && (await keptHere()).length === 0);
+// a new name while the list changes, and while a word is still being composed
+set({ maps: [desk, floor] }); await tap("#mname"); await sleep(300); await tap(row(2, ".more")); await tap(row(2, "[data-a=rename]")); await type("Kitchen"); await js(`(i=>{i.mine=1;i.setSelectionRange(3,3)})(document.querySelector("#list input"))`);
+set({ maps: [desk, floor, { ...floor, i: 2, name: "Third" }] }); await sleep(700); check("the list changes while a name is typed: field, cursor and text stay", await js(`(i=>i.mine===1&&i===document.activeElement&&i.selectionStart===3&&i.value==="Kitchen")(document.querySelector("#list input"))`) && (await rows())[2]?.startsWith("Third|"), await rows());
+await type(""); await cdp("Input.imeSetComposition", { text: "Küche", selectionStart: 5, selectionEnd: 5 }); await sleep(150); check("  composing: it counts already", await js("naming") === "Küche" && !(await off(row(2, "[data-a=save]"))), await js("naming"));
+set({ maps: [desk, floor] }); await sleep(700); await cdp("Input.insertText", { text: "Küche 2" }); await sleep(100); await tap(row(2, "[data-a=save]")); await sleep(700); check("  and is saved", book().maps[1].name === "Küche 2" && (await rows()).length === 2, book().maps.map(m => m.name));
+// R12, R13
+set({ maps: [desk] }); { const revs = []; for (let i = 0; i < 3; i++) { await js(`ask("c,0")`); await sleep(400); revs.push(book().maps.at(-1).rev); } check("a new map's rev is any number", new Set(revs).size > 1, revs); }
+set({ maps: [{ ...floor, i: 0, rev: 7 }], cur: 0, lost: 0 }); await js("history.back()"); await sleep(700); await spotOn(200, 0); set({ maps: [{ ...floor, i: 0, rev: 60000 }] }); await sleep(1200); check("another map with the same number: nothing placed stays", await js("B") === null, await js("B")); await tap("#mname"); await sleep(300);
+set({ maps: [desk, { ...floor, starts: {} }], cur: 0 }); await sleep(500); check("a map without a start point can't be used", await js(`ask("u,1").then(a=>a.r)`) === "bad");
+await js(`Object.assign(Editor,{open(m,o){window.ed={o}},changed:()=>false,close(){}})`); await tap("#mdraw"); await sleep(300);
+check("opts.ask: the list, a map, null", await js(`(async()=>{const a=ed.o.ask;return JSON.stringify([(await a("n")).maps.length,(await a("n,0")).name,await a("n,7")])})()`) === '[2,"Desk 1",null]'); set({ silent: true }); check("  no answer: null", await js(`Promise.all([ed.o.ask("n"),ed.o.ask("n,0")]).then(a=>a.every(q=>q===null))`)); set({ silent: false }); await sleep(1500); await js("history.back()"); await sleep(400);
+// an older firmware: no maps
+set({ ...stands, maps: [floor], cur: 1, lines: [] }); set({ map: undefined, rev: undefined, lv: undefined, learn: undefined, kp: undefined, sv: undefined }); await home(); got.length = asked.length = 0; await tap("#toDraw"); await sleep(600); await shot("maps-old-firmware");
+check("older firmware: no name, no questions, the chips of before", await js(`document.querySelector("#mname").hidden`) && asked.length === 0 && (await chips()).join() === "To a spot,Draw a line,Crawl,1 m wide,Centre,New map", asked, await chips());
+set({ lost: 1 }); await sleep(500); check("  lost: as before", (await chips()).join() === "She hasn't moved,New map from here" && await txt("#run") === "She's on A", await chips()); got.length = 0; await tap("#run"); await sleep(300); check("  sends a,1", got[0] === "a,1", got); set({ lost: 0 }); await sleep(600);
+got.length = 0; await chip("New map"); await sleep(100); check("  New map asks first", got.length === 0 && (await txt("#chips")).includes("Sure?")); await chip("Sure? Tap again"); await sleep(700); check("    then clears", got[0] === "a,0", got);
+await chip("Draw a line"); { const [cx, cy] = await mid("#map"); await touch("touchStart", [[cx, cy]]); for (let i = 1; i <= 10; i++) await touch("touchMove", [[cx + 4 * i, cy - 6 * i]]); await touch("touchEnd", []); await sleep(300); got.length = 0; await tap("#save"); check("  lines are kept on the phone", got.length === 0 && (await keptHere()).join() === "Route 1" && (await chips()).includes("Route 1"), got, await keptHere()); }
+set({ ...stands, maps: [floor], cur: 1, rev: 0, learn: 1, sv: 0 });
 // what goes into her display: one file, the scripts inside it
 const web = path.dirname(fileURLToPath(import.meta.url));
 execFileSync("sh", [path.join(web, "pack.sh")]);

@@ -7,16 +7,19 @@ const M = globalThis.MapDef, SH = [80, 59, 59], LETTERS = "ABCDEF";
 const dir = path.dirname(fileURLToPath(import.meta.url)), port = +process.argv[2] || 8123;
 export const her = { on: 1, st: 1, f: 0, mv: 7620, pc: 55, x: 0, y: 0, h: 0, v: 0, fr: 255, l: 0, r: 0, why: 0, tof: 1, busy: 0, no: 0, th: "appy", lost: 0, nav: 0, tr: 0, bx: 0, by: 0, ver: 1, vol: 100, li: 100, map: 0, rev: 0, lv: 0, learn: 1, kp: 0, sv: 0 };
 export const got = [], asked = [];             // what the phone sent: orders (text or a Buffer), and what it only asked for
-let d = [0, 0, 1], at = 0, route = null, silent = false, edge = 500;
+let d = [0, 0, 1], at = 0, route = null, silent = false, late = 0, edge = 500;
 // ---- her maps: m.cells = what she has learned there, m.trip = the cells that are only for this trip ----
-const blank = i => ({ i, learn: 1, rev: 0, name: "My map", rects: [], lines: [], starts: { A: [0, 0, 0] }, dock: null, cells: new Map(), trip: new Set() });
+const anyRev = () => crypto.randomInt(65536);      // a new map starts at a random one: an old page's save never fits another map in the same place
+const blank = i => ({ i, learn: 1, rev: anyRev(), name: "My map", rects: [], lines: [], starts: { A: [0, 0, 0] }, dock: null, cells: new Map(), trip: new Set() });
 let maps = [blank(0)], cur = 0, lines = [], refuse = null, job = false, unsaved;
 const find = i => maps.find(m => m.i === i), here = () => find(cur), learned = m => m.cells.size || m.k ? 1 : 0;
 const tidy = () => { maps.sort((a, b) => a.i - b.i); lines.sort((a, b) => a.slot - b.slot); Object.assign(her, { map: cur, rev: here().rev, learn: here().learn }); };
 const changed = () => { her.lv++; her.ver++; her.sv = 1; clearTimeout(unsaved); unsaved = setTimeout(() => her.sv = 0, 500); tidy(); };
+tidy();
 export const book = () => structuredClone({ maps: maps.map(({ cells, trip, ...m }) => ({ ...m, k: learned({ ...m, cells }) })), cur, lines, lv: her.lv });
 export const set = o => {
-  if ("silent" in o) silent = o.silent; if ("edge" in o) edge = o.edge; if ("refuse" in o) refuse = o.refuse;   // refuse: every change gets this answer
+  if ("silent" in o) silent = o.silent; if ("edge" in o) edge = o.edge; if ("late" in o) late = o.late;   // late: every answer comes that many ms later, still in order
+  if ("refuse" in o) refuse = o.refuse;   // refuse: every change gets this answer
   if (o.maps) maps = o.maps.map((m, n) => ({ ...blank(m.i ?? n), ...structuredClone(m), i: m.i ?? n, cells: new Map(), trip: new Set() }));
   if ("cur" in o) cur = o.cur;
   if (o.lines) lines = structuredClone(o.lines);
@@ -56,12 +59,12 @@ const jobs = {                                                                  
   },
   c(i) {
     const m = find(i); let n = 2; while (taken(fit(m.name, " " + n))) n++;
-    maps.push({ ...structuredClone(m), i: freeId(maps.map(q => q.i), 10), rev: 0, name: fit(m.name, " " + n) });
+    maps.push({ ...structuredClone(m), i: freeId(maps.map(q => q.i), 10), rev: anyRev(), name: fit(m.name, " " + n) });
   },
   w() { let n = 1; while (taken("Map " + n)) n++; cur = freeId(maps.map(q => q.i), 10); maps.push({ ...blank(cur), name: "Map " + n }); home(); },
 };
 function start(kind, i) {
-  const why = cant() || (job ? "busy" : kind !== "w" && !find(i) ? "bad" : "cw".includes(kind) && maps.length >= 10 ? "full" : null);
+  const why = cant() || (job ? "busy" : kind !== "w" && !find(i) || kind === "u" && !Object.keys(find(i).starts).length ? "bad" : "cw".includes(kind) && maps.length >= 10 ? "full" : null);
   if (why) return no(why);
   job = true; setTimeout(() => { job = false; if (!moving() && (kind === "w" || find(i)) && !("cw".includes(kind) && maps.length >= 10)) { jobs[kind](i); changed(); } }, 200);   // dropped: a trip started, or a save took the last place
   return ok;
@@ -73,7 +76,7 @@ function saveMap(b) {
   if (!erase) return no("bad");                                                    // a save carries the erase part, also an empty one
   if (i === 255) {
     if (maps.length >= 10) return no("full");
-    maps.push(m = { ...blank(freeId(maps.map(q => q.i), 10)), ...def, rev: 0 });
+    maps.push(m = { ...blank(freeId(maps.map(q => q.i), 10)), ...def, rev: anyRev() });
   } else {
     if (!m) return no("bad");
     if (m.rev !== def.rev) return no("old");
@@ -108,13 +111,12 @@ function answer(t) {
     if (!lines.some(l => l.slot === +q[1])) return no("bad");
     lines = lines.filter(l => l.slot !== +q[1]); changed(); return ok;
   }
-  if (t === "a,1") { home(); her.ver++; return; }                                  // today's page, until it sends a,1,k
   if (t === "a,2") {                                                               // she hasn't moved: only when she knows where that was
     const why = cant() || (her.lost && !her.kp ? "bad" : null);
     if (why) return no(why);
     her.lost = 0; her.ver++; return ok;
   }
-  if (t[0] === "a") {                                                              // a,1,k: she stands on start point k. An old page's a,0 is bad
+  if (t[0] === "a") {                                                              // a,1,k: she stands on start point k. An old page's a,0 and a,1 are bad
     q = t.match(/^a,1,([0-5])$/);
     const at = q && here().starts[LETTERS[+q[1]]];
     const why = !q ? "bad" : cant() || (at && M.fits(here(), at, SH) ? null : "bad");
@@ -144,6 +146,12 @@ export const server = http.createServer((q, r) => { const f = file[q.url]; if (!
 server.on("upgrade", (q, s) => {
   s.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " +
     crypto.createHash("sha1").update(q.headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64") + "\r\n\r\n");
+  let held = 0, line = Promise.resolve();
+  const send = o => {
+    if (!late && !held) { s.write(o); return; }
+    const due = Date.now() + late; held++;
+    line = line.then(() => new Promise(r => setTimeout(r, Math.max(0, due - Date.now())))).then(() => { held--; if (!s.destroyed) s.write(o); });
+  };
   let b = Buffer.alloc(0); s.on("error", () => { });
   s.on("data", c => {
     b = Buffer.concat([b, c]);
@@ -170,7 +178,7 @@ server.on("upgrade", (q, s) => {
       else a = answer(t);
       if (silent) continue;
       const o = t === "m" ? pack() : a ?? { ...her, x: Math.round(her.x), y: Math.round(her.y), h: Math.round(her.h) };
-      s.write(Buffer.isBuffer(o) ? frame(2, o) : frame(1, Buffer.from(JSON.stringify(o))));
+      send(Buffer.isBuffer(o) ? frame(2, o) : frame(1, Buffer.from(JSON.stringify(o))));
     }
   });
 });
