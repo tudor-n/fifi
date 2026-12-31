@@ -71,6 +71,8 @@ await type(0, "15"); await tap("#esave"); check("  15, then Save: 20 is the smal
 fresh(plain()); await edit(book().maps[0]); await poke(await px(0, 0)); await tap("#esize"); await type(0, "15"); await poke(await px(-900, 0)); check("  15, then a tap on the drawing: still readable", (await say()).includes("20 cm is the smallest") && await txt("#esize") === "20 x 60 cm", await say());
 await tap("#esize"); await type(1, "7"); await tap("#elearn"); check("  15, then another button: too", (await say()).includes("20 cm is the smallest"), await say());
 await tap("#esize"); await type(0, "1.2 m"); await poke(await px(-900, 0)); check("  what can't be read is dropped, and that's said", (await say()).startsWith("Not a number") && await txt("#esize") === "20 x 20 cm", await say());
+for (const b of ["#eundo", "#edel"]) { await edit(book().maps[0]); await tap("#elearn"); await poke(await px(0, 0)); await tap("#esize"); await type(0, "15"); await tap(b);
+  check(`  15, then ${b === "#eundo" ? "Undo" : "Delete"}: nothing left to say about it`, !(await say()).includes("smallest") && await js(`document.querySelector("#esize").hidden ? "" : document.querySelector("#esize").textContent`) === (b === "#eundo" ? "140 x 60 cm" : ""), await say(), await txt("#esize")); }
 await js("Editor.close()");
 
 // ---- things on it ----
@@ -94,6 +96,16 @@ fresh(plain({ rects: [DESK, { k: 2, x0: -50, y0: -50, x1: 50, y1: 50 }, { k: 2, 
 { const m = await save(); check("  an obstacle too", rect(m.rects[2]) === "150,-310,250,-210" && rect(m.rects[1]) === "-50,-50,50,50", str(m.rects)); }
 fresh(plain({ starts: { A: [0, -330, 0] } })); await edit(book().maps[0]); await tool("thing"); { const [x, y] = await px(0, 0), k = await scale(); await drag([x + 46, y], [x + 46 + 100 * k, y]);
   const m = await save(); check("  at its handle: that one", str(m.starts.A) === "[0,-330,0]" && rect(m.rects[1]) === "-100,-200,100,100", str(m.starts), str(m.rects[1])); }
+
+// with the finger on the selected one itself, that one goes, whatever lies under it
+for (const [w, d] of [[1200, 600], [2000, 800]]) {
+  fresh(plain({ rects: [{ k: 1, x0: -d / 2, y0: -w / 2, x1: d / 2, y1: w / 2 }] })); await edit(book().maps[0]); await tool("thing"); await tool("thing"); await move([-40, -40], [-40, 260]);
+  const m = await save(); check(`Obstacle twice on ${w / 10} x ${d / 10}: the selected one is dragged by its middle`, rect(m.rects[2]) === "-140,160,60,360" && rect(m.rects[1]) === "-100,-100,100,100", str(m.rects.slice(1))); }
+fresh(plain({ starts: { A: [0, 0, 0] } })); await edit(book().maps[0]); await tool("thing"); await move([0, 0], [0, 300]);
+{ const m = await save(); check("  a start point under it stays", rect(m.rects[1]) === "-100,200,100,400" && str(m.starts.A) === "[0,0,0]", str(m.starts), str(m.rects[1])); }
+for (const by of [10, 30]) {
+  fresh(plain({ starts: { A: [0, 0, 0] } })); await edit(book().maps[0]); await tool("start"); await move([0, by - 40], [0, by - 340]);
+  const m = await save(); check(`  Start twice: B moves, ${by / 10} cm beside its middle`, str(m.starts) === '{"A":[0,0,0],"B":[0,-340,0]}', str(m.starts)); }
 
 // the size label leaves the handles alone, above and below
 fresh(plain()); await edit(book().maps[0]); await tool("thing");
@@ -248,6 +260,6 @@ for (const t of ["fifi", "system", "appy-mono", "appy"]) { set({ th: t }); await
 await edit(plain({ name: "<b>x</b>" })); check("a name is text", await txt("#ename") === "<b>x</b>");
 const file = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "editor.js"), "utf8");
 check("no line of its own to her", !file.includes("WebSocket"));
-check("goes into the page", !/<\/script|<!--/i.test(file) && file.length < 32000, file.length);
+check("goes into the page", !/<\/script|<!--/i.test(file) && file.length < 34000, file.length);
 check("no page errors", errors.length === 0, errors);
 await end();

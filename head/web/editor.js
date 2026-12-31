@@ -126,6 +126,11 @@ const Editor = (() => {
     const s = onScreen(q), f = frame(s), z = [p[0] - s.x, p[1] - s.y].map((d, i) => Math.abs(d) <= f[i] - 22 ? 0 : Math.abs(d) <= f[i] + 22 ? Math.sign(d) : NaN);
     return z.some(isNaN) ? null : z;
   }
+  function onIt(p) {                                     // on the selected obstacle or start point itself
+    if (!sel || sel.t === "lines" || isDesk(sel)) return false;
+    if (sel.t === "starts") return dist(p, to(it())) <= herSize();
+    const s = onScreen(it()); return Math.abs(p[0] - s.x) <= s.w / 2 && Math.abs(p[1] - s.y) <= s.h / 2;
+  }
   const middle = s => { const q = m[s.t][s.k]; if (s.t === "starts") return to(q); const c = onScreen(q); return [c.x, c.y]; };
   function atHandle(p, z, other) {                       // on the handle as it's drawn, and nearer to it than to what else is there
     let h; if (z === "turn") h = knob(it()); else if (z.some(v => v)) { const c = middle(sel), f = frame(onScreen(it())); h = [c[0] + z[0] * f[0], c[1] + z[1] * f[1]]; }
@@ -163,9 +168,10 @@ const Editor = (() => {
   }
   function grab(p) {
     const under = hit(p), thing = under && under.t !== "lines" && !isDesk(under), first = from(p); let z = zone(p), moved = false, at = p;
-    // another start point or obstacle under the finger comes before the selected one, except right at a handle.
+    // the finger on the selected one itself: that one, whatever lies under it. Beside it, and on
+    // a selected desk, another start point or obstacle comes first, except right at a handle.
     // A desk moves only once it's selected: it lies under everything
-    if (!z || thing && !(under.t === sel.t && under.k === sel.k) && !atHandle(p, z, under)) { z = thing ? [0, 0] : null; sel = under; }
+    if (!z || thing && !onIt(p) && !(under.t === sel.t && under.k === sel.k) && !atHandle(p, z, under)) { z = thing ? [0, 0] : null; sel = under; }
     const was = sel && copy(it());
     return {
       move(q) { at = q; if (moved || dist(q, p) > 5) { moved = true; if (z) drag(it(), was, z, from(q), first); } },
@@ -407,12 +413,12 @@ const Editor = (() => {
       tool = view = act = pinch = live = unsure = null; W = H = 0; fingers = new Map(); theme = T; base = core();
       root = document.querySelector("#edit"); root.innerHTML = HTML; cv = $("canvas");
       paint(); if (!cells) o.learned = null;
-      const on = (s, f) => $(s).onclick = () => { if (free()) { cancel(); const t = typed() ? "" : note; f(); if (t && !note) { note = t; refresh(); } } };
+      const on = (s, f, over) => $(s).onclick = () => { if (free()) { cancel(); const t = typed() ? "" : note; f(); if (t && !note && !over) { note = t; refresh(); } } };
       for (const t in TOOL) on(`[data-t=${t}]`, () => change(TOOL[t]));
       for (const k of [EDGE, THING]) on(`[data-k="${k}"]`, () => { kind = k; note = ""; refresh(); });
       on("#elearn", () => change(() => m.learn = m.learn ? 0 : 1));
-      on("#eundo", () => { note = ""; if (past.length) restore(past.pop()); refresh(); });
-      on("#edel", () => change(() => { if (!sel) return; if (sel.t === "starts") delete m.starts[sel.k]; else m[sel.t].splice(sel.k, 1); sel = null; }));
+      on("#eundo", () => { note = ""; if (past.length) restore(past.pop()); refresh(); }, true);        // true: what was said about a size just typed is over with it
+      on("#edel", () => change(() => { if (!sel) return; if (sel.t === "starts") delete m.starts[sel.k]; else m[sel.t].splice(sel.k, 1); sel = null; }), true);
       on("#esize", typing);
       $("#etype").onsubmit = e => { e.preventDefault(); if (free()) typed(true); };
       $("#esave").onclick = save; $("#eback").onclick = () => Editor.leave();
