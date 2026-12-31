@@ -50,10 +50,13 @@ int rec_read(int id, uint8_t *out, int max)
 {
     const esp_partition_t *p = part();
     head_t h;
-    if (!p || !rec_max(id)) return 0;
+    if (!rec_max(id)) return 0;
+    if (!p) return -1;
     int k = newest(p, id, &h);
-    if (k < 0 || !h.len || (int)h.len > max) return 0;
-    return esp_partition_read(p, at(id, k) + HEAD, out, h.len) == ESP_OK ? (int)h.len : 0;
+    if (k == -2) return -1;
+    if (k < 0 || !h.len) return 0;
+    if ((int)h.len > max) return -1;
+    return esp_partition_read(p, at(id, k) + HEAD, out, h.len) == ESP_OK ? (int)h.len : -1;
 }
 
 bool rec_write(int id, const uint8_t *data, int len)
