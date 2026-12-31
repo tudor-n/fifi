@@ -226,7 +226,7 @@ const ask=m=>new Promise(done=>{const me=ws;if(!say(m)){done({r:"lost"});return}
   me.q.push(a=>{clearTimeout(t);done(a)})});
 const sendMap=bytes=>ask(bytes);
 const link=()=>S!==null&&performance.now()-heard<1500;
-const say=m=>{if(ws&&ws.readyState===1&&ws.bufferedAmount<200){ws.send(m);sent=performance.now();return true}return false};
+const say=m=>{if(ws&&ws.readyState===1&&(m==="s"||ws.bufferedAmount<200)){ws.send(m);sent=performance.now();return true}return false};
 const BOOT=0,IDLE=1,GESTURE=2,ROUTE=3,DOCKED=4,STOPPED=5,LOW=6,UPDATE=7,DRIVE=8;
 const WHY=["","The desk ends under her left corner","The desk ends under her right corner","Something's in front of her","Her wheels are stuck","She's been lifted or isn't standing level","Her battery is low","One of her sensors isn't answering","You touched her","Stopped from the phone","","Something went wrong","She's stuck at an edge. Pull her back a little","Something's at her left corner","Something's at her right corner","Her left corner sensor reads oddly. Is she at an edge, or has it moved?","Her right corner sensor reads oddly. Is she at an edge, or has it moved?"];
 function words(){
@@ -408,23 +408,28 @@ function mark(g,[x,y],t,fill,ink,ang){                       // A with an arrow,
   g.fillStyle=fill;g.beginPath();g.arc(x,y,14,0,7);g.fill();g.fillStyle=ink;g.font="600 15px Inter";g.textAlign="center";g.textBaseline="middle";g.fillText(t,x,y+.5)}
 const line=(g,V,p,c,t)=>{if(p.length<2)return;g.strokeStyle=c;g.lineWidth=t;g.beginPath();p.forEach((q,i)=>i?g.lineTo(...V.to(q)):g.moveTo(...V.to(q)));g.stroke()};
 // ---- her maps and saved lines: asked for when her state says they've changed, while a screen that shows them is open ----
-let onMap,list=null,listLv=-1,def=null,defAt="",lines=null,linesLv=-1,syncing=false,syncAt=0;      // def: the map she's on
+let onMap,list=null,listLv=-1,def=null,defAt="",lines=null,linesLv=-1,syncing=false,syncAt=0,carryAt=0;      // def: the map she's on
 const has=()=>!!S&&S.map!==undefined;                                    // an older firmware has one map and no list
 const starts=()=>has()?def?def.starts:{}:{A:[0,0,0]};
 const hasDesk=()=>has()&&!!def&&def.rects.some(r=>r.k===1);
-async function getMap(i){const a=await ask("n,"+i);try{return MapDef.unpack(a)}catch(e){return null}}
+const current=()=>!!def&&def.i===S.map&&def.rev===S.rev;                // not while her map has changed and the new one isn't here yet
+// "n" -> the list, "n,i" -> map i, null = no answer. The editor asks this way too
+async function lookUp(m){const a=await ask(m);if(m==="n")return a.maps?a:null;try{return MapDef.unpack(a)}catch(e){return null}}
+const getMap=i=>lookUp("n,"+i);
 async function sync(){
   if(syncing||!has()||!link()||performance.now()<syncAt||!["drive","draw","maps","edit"].includes(scr))return;
   syncing=true;let news=false;
-  const at=[S.map,S.rev,S.lv].join();                                    // lv too: a deleted map's number and rev may come back as another map
+  const at=[S.map,S.rev,S.lv].join();                                    // lv too: a deleted map's number may come back as another map
   if(defAt!==at){const d=await getMap(S.map);
-    if(d&&d.i===S.map){if(def&&d.rev<=def.rev&&!same(d,def))otherMap();def=d;if(at===[d.i,d.rev,S.lv].join())defAt=at}news=true}
-  if(scr!=="drive"&&listLv!==S.lv){const a=await ask("n");if(a.maps){list=a;listLv=a.lv}news=true}
+    if(d&&d.i===S.map){if(def&&another(def,d))otherMap();def=d;regoal();if(at===[d.i,d.rev,S.lv].join())defAt=at}news=true}
+  if(scr!=="drive"&&listLv!==S.lv){const a=await lookUp("n");if(a){list=a;listLv=a.lv}news=true}
   if(scr==="draw"&&linesLv!==S.lv){const lv=S.lv,a=await ask("k");try{lines=MapDef.unpackLines(a);linesLv=lv}catch(e){}news=true}
-  if(scr==="draw"&&linesLv===S.lv&&!moving()&&saved.some(r=>!r.kept)){await carry();news=true}
+  if(scr==="draw"&&linesLv===S.lv&&!moving()&&performance.now()>carryAt&&saved.some(r=>!r.kept)){await carry();news=true}
   syncing=false;if(news){syncAt=performance.now()+300;redraw=true;update()}}
+// the same number, but not a later version of it: every save makes rev one more, a new map starts anywhere
+const another=(a,b)=>{const d=b.rev-a.rev&65535;return d>50||d===0&&!same(a,b)};
 // she's on another map: nothing placed on the old one counts
-function otherMap(){onMap=S.map;def=null;defAt="";map=null;mapVer=-1;plan=[];trail.length=0;cam=null;near=false;onto=null;clean()}
+function otherMap(){onMap=S.map;def=null;defAt="";map=null;mapVer=-1;plan=[];trail.length=0;cam=null;near=false;onto=null;byHand=false;clean()}
 function shapes(g,v,k){if(!has()||!def)return;
   const desks=def.rects.filter(r=>r.k===1),quad=(r,o=0)=>{[[r.x0-o,r.y0-o],[r.x1+o,r.y0-o],[r.x1+o,r.y1+o],[r.x0-o,r.y1+o]].forEach((p,i)=>i?g.lineTo(...v.to(p)):g.moveTo(...v.to(p)));g.closePath()};
   if(desks.length){g.save();g.fillStyle=T.ink+"17";g.beginPath();desks.forEach(r=>quad(r));g.fill();
@@ -445,7 +450,9 @@ function drawTrail(){
 
 // ---- send her: to a spot (she finds the way) or along a drawn line. Everything here in the map's frame ----
 let tool="spot",strokes=[],width=1000,rmode=1,sel=null,asked=0,ran=null,drawing=null,B=null,start=null,view=[0,0,0],wipe=0,done=false;
-let near=false,goal=null,onto=null,seen7=false,said=null,saving=false;   // near: not the whole desk. goal: the start point B is on. onto: the one she's put on
+let near=false,goal=null,onto=null,byHand=false,seen7=false,said=null,saving=false,before=0;
+// near: not the whole desk. goal: the start point B is on. onto: the one she's put on, byHand: picked by the user.
+// before: the width before a saved line was picked, on a map with a desk
 let saved=[];try{saved=JSON.parse(localStorage.fifiRoutes||"[]")}catch(e){}
 const keep=()=>{try{localStorage.fifiRoutes=JSON.stringify(saved)}catch(e){}};
 const box=()=>$("#map").getBoundingClientRect();
@@ -472,24 +479,27 @@ function thin(p,tol){if(p.length<3)return p;let m=0,i=0;const[a,b]=[p[0],p[p.len
 function points(){const o=pose(),r=raw().map(p=>rel(p,o));let tol=3,p=thin(r,tol);while(p.length>52){tol*=1.3;if(tol>25)return null;p=thin(r,tol)}return p.map(q=>q.map(Math.round))}
 const len=p=>p.slice(1).reduce((s,q,i)=>s+Math.hypot(q[0]-p[i][0],q[1]-p[i][1]),0);
 const running=()=>!!(link()&&S.on&&(S.st===ROUTE||S.nav===1));
-const lost=()=>link()&&S.on&&!!S.lost;
+const lost=()=>link()&&S.on?!!S.lost:wasLost;                            // without a link: as it was
 const at=e=>{const b=box();return V().from(e.clientX-b.left,e.clientY-b.top)};
 function fresh(){ran=null;asked=0;start=null;done=false}
-function clean(){fresh();B=null;strokes=[];sel=null;view=stand();redraw=true}
+function putBack(){sel=null;if(before){width=before;before=0}}            // no saved line is picked any more
+function clean(){fresh();B=goal=drawing=null;strokes=[];putBack();view=stand();redraw=true}
 // a tap within 24 px of a start point means that point
 function aim(e){B=at(e);goal=null;let d=24/mapK();if(!has())return;
   for(const[c,p]of Object.entries(starts())){const l=Math.hypot(p[0]-B[0],p[1]-B[1]);if(l<=d){d=l;goal=c}}
   if(goal)B=starts()[goal].slice(0,2)}
-$("#map").onpointerdown=e=>{if(drawing!==null||running()||lost())return;said=null;if(sel!==null){sel=null;strokes=[];chips()}
+// her map has changed: the start point B is on may have moved, or be gone
+function regoal(){if(!goal||!B)return;const p=spotOf(goal);if(p&&same(p.slice(0,2),B))return;fresh();B=p?p.slice(0,2):null;if(!p)goal=null}
+$("#map").onpointerdown=e=>{if(drawing!==null||running()||lost())return;said=null;if(sel!==null){putBack();strokes=[];chips()}
   if(ran)strokes=[];fresh();drawing=e.pointerId;$("#map").setPointerCapture(e.pointerId);
   if(tool==="spot")aim(e);else strokes.push([at(e)]);redraw=true;drawText()};
 $("#map").onpointermove=e=>{if(e.pointerId!==drawing)return;if(tool==="spot"){aim(e);redraw=true;return}
   const s=strokes[strokes.length-1],p=at(e),l=s[s.length-1];if(Math.hypot(p[0]-l[0],p[1]-l[1])*mapK()>3)s.push(p);redraw=true};
 $("#map").onpointerup=$("#map").onpointercancel=e=>{if(e.pointerId!==drawing)return;drawing=null;if(tool==="line"&&len(raw())<30)strokes.pop();redraw=true;drawText()};
-$("#undo").onclick=()=>{if(tool==="spot")B=null;else{strokes.pop();sel=null}fresh();chips();redraw=true;drawText()};
+$("#undo").onclick=()=>{if(tool==="spot")B=null;else{strokes.pop();putBack()}fresh();chips();redraw=true;drawText()};
 $("#run").onclick=()=>{
   if(running()){say("s");return}
-  if(lost()){if(!has()){say("a,1");setTimeout(centre,500)}else if(onto)order("a,1,"+"ABCDEF".indexOf(onto));return}
+  if(lost()){if(!has()){say("a,1");setTimeout(centre,500)}else if(onto&&current())order("a,1,"+"ABCDEF".indexOf(onto));return}
   start=pose();ran=[start.slice(0,2)];done=false;
   if(say(tool==="spot"?`g,${rmode},${Math.round(B[0])},${Math.round(B[1])}`:`r,${rmode},`+points().flat().join()))asked=performance.now();drawText()};
 const ICON={save:'<path d="M7 4h10a1 1 0 011 1v15l-6-4.5L6 20V5a1 1 0 011-1z"/>',del:'<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>'};
@@ -498,14 +508,14 @@ const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const oneLine=p=>{let t=2,q=[[0,0],...p.map(q=>q.map(Math.round))];for(;q.length>256;t*=1.3)q=thin(q,t);return q.slice(1)};
 const phones=()=>has()?saved.filter(r=>r.kept):saved;                    // kept: she had no room for it
 const routes=()=>[...(has()&&lines||[]).map(l=>({id:l.slot,n:l.name,s:[l.points]})),...phones().map(r=>({...r,id:r.n+"@"+saved.indexOf(r)}))];
-const freeName=()=>{let n=1;while(routes().some(r=>r.n==="Route "+n))n++;return"Route "+n};
+const freeName=()=>{let n=1;while([...routes(),...saved].some(r=>r.n==="Route "+n))n++;return"Route "+n};
 // the phone's lines go to her, once. "lost" = maybe she has it: her lines are read again before it's sent again
 async function carry(){
   for(const r of saved.filter(r=>!r.kept)){const p=oneLine(r.s.flat());
     if(!lines.some(l=>l.name===r.n&&same(l.points,p))){
       const a=lines.length>=MapDef.limits.saved?{r:"full"}:await ask(MapDef.packLine(undefined,r.n,p));
       if(a.r==="full"||a.r==="bad"){r.kept=1;keep();continue}
-      if(a.r!=="ok"){linesLv=-1;return}
+      if(a.r!=="ok"){linesLv=-1;carryAt=performance.now()+1500;return}
       lines.push({slot:a.i,name:r.n,points:p})}
     saved.splice(saved.indexOf(r),1);keep()}}
 async function saveLine(){
@@ -515,7 +525,7 @@ async function saveLine(){
     lines.push(l={slot:a.i,name,points:p})}
   if(strokes===s&&s.length===n)sel=l.slot}
 async function dropLine(){const id=sel,a=await ask("y,"+id);if(a.r!=="ok"&&a.r!=="bad"){tell("Not deleted",WHYNOT[a.r]);return}      // bad: it's gone already
-  lines=lines.filter(l=>l.slot!==id);if(sel===id){sel=null;strokes=[]}}
+  lines=lines.filter(l=>l.slot!==id);if(sel===id){putBack();strokes=[]}}
 // the narrowest width that shows all of a line
 const widthFor=p=>[1000,2000].find(w=>{const k=$("#map").clientWidth/w,h=$("#map").clientHeight;return p.every(([x,y])=>Math.abs(y)*k<w*k/2-12&&x*k<h*.72-12&&-x*k<h*.28-12)})||4000;
 const WHYNOT={moving:"Not while she's moving",busy:"She's still busy with the last one. Try again",old:"It was changed on another phone. Try again",full:"10 maps is the most",lost:"No answer from her. Try again",bad:"That didn't work. Try again"};
@@ -523,32 +533,32 @@ function tell(a,b){said={a,b,till:performance.now()+4000};update()}
 async function order(m){const a=await ask(m);if(a.r==="ok")seen7=true;else tell("That didn't work",a.r==="bad"&&m[2]==="1"?"She doesn't fit there any more":WHYNOT[a.r])}
 $("#save").onclick=async()=>{
   if(has()&&typeof sel!=="string"){if(saving)return;saving=true;drawText();await(sel!==null?dropLine():saveLine());saving=false;chips();redraw=true;drawText();return}
-  if(sel!==null){saved.splice(+sel.split("@").pop(),1);sel=null;strokes=[]}
+  if(sel!==null){saved.splice(+sel.split("@").pop(),1);putBack();strokes=[]}
   else{const n=freeName(),o=start||pose();saved.push({n,s:strokes.map(s=>s.map(p=>rel(p,o).map(Math.round))),w:width});sel=n+"@"+(saved.length-1)}
   keep();chips();redraw=true;drawText()};
 const standsOk=c=>!shell()||MapDef.fits(def,def.starts[c],shell());
-function chips(){const c=$("#chips");c.innerHTML="";if(sel!==null&&!routes().some(r=>r.id===sel))sel=null;
+function chips(){const c=$("#chips");c.innerHTML="";if(sel!==null&&!routes().some(r=>r.id===sel))putBack();
   const add=(t,on,f,any)=>{const b=document.createElement("button");b.className="chip press"+(on?" on":"");b.textContent=t;b.onclick=()=>{if(!running()||any){f();chips();redraw=true;drawText()}};c.append(b)};
   const clear=()=>{if(performance.now()-wipe<3000){wipe=0;say("a,0");B=null;strokes=[];sel=null;fresh();trail.length=0;setTimeout(centre,500)}else{wipe=performance.now();setTimeout(chips,3100)}};
   const wiping=performance.now()-wipe<3000&&wipe>0;
   if(lost()&&has()){const st=Object.keys(starts());
-    if(!spotOf(onto))onto=st.find(standsOk)||st[0]||null;
-    for(const c of st){add(c,c===onto,()=>{onto=c;seen7=true;said=null;view=stand()});if(!standsOk(c))$("#chips").lastChild.classList.add("off")}
+    if(!byHand||!spotOf(onto)){byHand=false;onto=st.find(standsOk)||st[0]||null}
+    for(const c of st){add(c,c===onto,()=>{onto=c;byHand=seen7=true;said=null;view=stand()});if(!standsOk(c))$("#chips").lastChild.classList.add("off")}
     if(S.kp)add("She hasn't moved",false,()=>order("a,2"));return}
   if(lost()){add("She hasn't moved",false,()=>{say("a,2");setTimeout(centre,500)});add(wiping?"Sure? The old map goes":"New map from here",wiping,clear);return}
-  const pick=t=>()=>{if(tool!==t){tool=t;fresh();sel=null;strokes=[];B=null}};
+  const pick=t=>()=>{if(tool!==t){tool=t;fresh();putBack();strokes=[];B=null}};
   add("To a spot",tool==="spot",pick("spot"));add("Draw a line",tool==="line",pick("line"));
   add(rmode===1?"Crawl":"Normal",false,()=>rmode=3-rmode);
   if(hasDesk()){add("Whole desk",!near,()=>near=false,true);add("Around her",near,()=>{near=true;centre()},true)}
   else{add(`${width/1000} m wide`,false,()=>width=width===1000?2000:width===2000?4000:1000,true);
     add("Centre",false,centre,true)}
-  if(tool==="line")routes().forEach(r=>add(r.n,sel===r.id,()=>{fresh();centre();if(sel===r.id){sel=null;strokes=[]}else{sel=r.id;const o=pose();strokes=r.s.map(s=>s.map(p=>abs(p,o)));width=r.w||widthFor(r.s.flat())}}));
+  if(tool==="line")routes().forEach(r=>add(r.n,sel===r.id,()=>{fresh();centre();if(sel===r.id){putBack();strokes=[]}else{sel=r.id;if(hasDesk())before=before||width;const o=pose();strokes=r.s.map(s=>s.map(p=>abs(p,o)));width=r.w||widthFor(r.s.flat())}}));
   if(!has())add(wiping?"Sure? Tap again":"New map",wiping,clear)}
 const metres=L=>L<995?Math.round(L/10)+" cm":(L/1000).toFixed(1)+" m";
 let wasLost=false,chipsFor="";
 function drawText(){
   if(S&&S.nav!==7)seen7=false;
-  if(lost()!==wasLost){wasLost=lost();if(has()&&!wasLost)clean();else if(wasLost){onto=null;near=false}}
+  if(lost()!==wasLost){wasLost=lost();if(wasLost)near=false;else if(has()){byHand=false;clean()}}
   const now=[wasLost,has(),S&&S.kp,defAt,listLv,linesLv].join();if(now!==chipsFor){chipsFor=now;chips();if(astray())centre()}
   const go=running(),wait=asked&&performance.now()-asked<4000&&!go&&!done,spot=tool==="spot",have=spot?!!B:strokes.length>0,wild=!spot&&have&&!go&&!ran&&!points();
   $("#mname").hidden=!has();text($("#mname span"),def?def.name:"Maps");
@@ -556,7 +566,7 @@ function drawText(){
   if(go){asked=0;done=true;[a,b]=words()}
   else if(said&&performance.now()<said.till){a=said.a;b=said.b}
   else if(S&&S.nav===7&&!seen7&&(lost()||done&&ran)){a="The desk ends sooner than you drew it";b="Is she on the right start point?"}
-  else if(lost()&&has()){a="Where is she?";b=!def||!shell()?"":!onto?"No start point yet. Draw one on this map first":standsOk(onto)?MapDef.setDown(def,onto,shell()):"She doesn't fit there any more"}
+  else if(lost()&&has()){a="Where is she?";b=!shell()||!current()?"":!onto?"No start point yet. Draw one on this map first":standsOk(onto)?MapDef.setDown(def,onto,shell()):"She doesn't fit there any more"}
   else if(lost()){a="Where is she?";b="Put her on A, facing the way its arrow points"}
   else if(wait){a=spot?"Finding a way":"Off she goes";b="Hands off"}
   else if(asked&&!done){a="She didn't start";b=S&&(S.no||S.busy)?"She's busy, or another phone is driving her":(WHY[S&&S.why]||"Try again")}
@@ -571,7 +581,7 @@ function drawText(){
   if(!link()||!S.on)[a,b]=words();
   text($("#rbig"),a);text($("#rsub"),b);$("#note").hidden=!!map||have||has()&&(mapVer<0||!S.learn||lost()||!!def&&def.rects.length+def.lines.length>0);text($("#note"),"Her map is empty. It fills up as she drives");
   const r=$("#run");text(r,go?"Stop":lost()?has()&&!onto?"No start point":"She's on "+(onto||"A"):spot?"Go there":"Run route");r.classList.toggle("stop",go);
-  r.disabled=!go&&(!free()||S.st===DRIVE||(lost()?has()&&!(def&&shell()&&onto&&standsOk(onto)):!have||wait||wild));
+  r.disabled=!go&&(!free()||S.st===DRIVE||(lost()?has()&&!(current()&&shell()&&onto&&standsOk(onto)):!have||wait||wild||spot&&!!goal&&!current()));
   $("#undo").disabled=go||!have||lost();$("#save").hidden=spot||lost();$("#save").disabled=go||!have||saving||has()&&!lines;
   const ic=sel!==null?"del":"save";if($("#save").dataset.i!==ic){$("#save").dataset.i=ic;$("#save").innerHTML=`<svg class="i" viewBox="0 0 24 24">${ICON[ic]}</svg>`;$("#save").setAttribute("aria-label",ic==="del"?"Delete route":"Save route")}}
 function drawMap(){
@@ -604,7 +614,7 @@ async function edit(i){let m=null;
   if(i!==null&&!await job(async()=>({r:(m=await getMap(i))?"ok":"lost"})))return;
   if(scr!=="maps"||moving())return;
   editing=true;openRow=naming=null;open("edit");
-  Editor.open(m,{sh:list.sh,names:list.maps.map(m=>m.n),learned:i!==null&&i===S.map?map:null,moving,onSave:sendMap,
+  Editor.open(m,{sh:list.sh,names:list.maps.map(m=>m.n),learned:i!==null&&i===S.map?map:null,moving,ask:lookUp,onSave:sendMap,
     onClose:()=>{if(editing){editing=false;show("maps");history.back()}}})}
 function mapRow(m){
   const r=el("div","row"),top=el("div","top"),use=el("button","use press","",()=>useMap(m)),more=el("button","more press","…",()=>{openRow=openRow===m.i?null:m.i;naming=null;sure=0;update()});
@@ -613,8 +623,8 @@ function mapRow(m){
   if(openRow!==m.i)return r;
   const chip=(a,t,f,type)=>{const b=el("button","chip press",t,f);b.dataset.a=a;b.type=type||"button";return b};
   if(naming!==null){const f=el("form","acts name"),i=el("input","");i.value=naming;i.setAttribute("aria-label","Name");i.enterKeyHint="done";i.autocomplete="off";
-    const typed=()=>{const v=cleanName(i.value);if(v!==i.value)i.value=v;naming=v;mapsText()};
-    i.oninput=e=>{if(!e.isComposing)typed()};i.addEventListener("compositionend",typed);
+    const typed=e=>{const v=cleanName(i.value);if(v!==i.value&&!e.isComposing)i.value=v;naming=v;mapsText()};          // a word being composed isn't touched
+    i.oninput=typed;i.addEventListener("compositionend",typed);
     f.onsubmit=e=>{e.preventDefault();if(!moving())rename(m.i)};f.append(i,chip("save","Save",null,"submit"));r.append(f);return r}
   const acts=el("div","acts"),del=chip("delete",asking()?"Sure? Tap again":"Delete",async()=>{
     if(!asking()){sure=performance.now();setTimeout(update,3050);update();return}
@@ -625,8 +635,11 @@ function mapRow(m){
   r.append(acts);return r}
 function mapsText(){
   const maps=list?list.maps:[],full=maps.length>=MapDef.limits.maps,now=JSON.stringify([maps,S&&S.map,openRow,naming!==null,asking()]);
-  if(now!==listFor){listFor=now;const typing=document.activeElement===$("#list input")&&naming!==null;
-    $("#list").replaceChildren(...maps.map(mapRow));if(typing)$("#list input")?.focus()}
+  if(now!==listFor){listFor=now;const rows=maps.map(mapRow),n=maps.findIndex(m=>m.i===openRow),old=naming!==null&&n>=0&&$("#list input")?.closest(".row");
+    if(old){                                                             // somebody's typing there: that row stays, all round it is new
+      for(const r of[...$("#list").children])if(r!==old)r.remove();
+      old.before(...rows.slice(0,n));old.after(...rows.slice(n+1));old.firstChild.replaceWith(rows[n].firstChild)}
+    else $("#list").replaceChildren(...rows)}
   const off=!list||!link()||!S.on||moving()||working;
   text($("#mdraw"),full?"10 maps is the most":"Draw a map");text($("#mdrive"),full?"10 maps is the most":"New map by driving");
   $$("#maps .bar button,#list button").forEach(b=>b.disabled=off);
