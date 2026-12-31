@@ -4,7 +4,8 @@
 #   0 magic 0xF1   1 version   2 heartbeat (+1 per update)   3 state   4 mood (255 = head decides)
 #   5-6 battery mV (real, little endian)   7 flags (bit 0 ToF ok, bit 1 USB in)   8 ack = seq of the last command taken
 #   16 command   17 argument   18 seq - the head writes 16+17 first, then a NEW seq
-#   9-15, 19, 24-31, 40-255: driving from the phone, see remote.py
+#   9-15, 19, 24-31, 40-253: driving from the phone, see remote.py
+#   254 volume % (0-100), +128 = "say it"; 255 = byte 254 ^ 0x5A (head writes, remote.py reads)
 import struct
 import updater                   # boot.py already runs the link: same memory, so WiFi updates keep working
 

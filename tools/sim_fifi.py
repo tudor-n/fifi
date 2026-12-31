@@ -8,7 +8,7 @@ random.seed(3)
 class World:
     def reset(s):
         s.us = s.done = 0; s.x = s.y = s.h = 0.0; s.vl = s.vr = 0.0; s.pl = s.pr = 0.0; s.duty = {}; s.pins = {}; s.timers = []
-        s.desk = (-5000, -5000, 5000, 5000); s.wall = None; s.script = []; s.said = []; s.faces = []; s.trail = []; s.knock = 0
+        s.desk = (-5000, -5000, 5000, 5000); s.wall = None; s.script = []; s.said = []; s.level = 100; s.levels = []; s.faces = []; s.trail = []; s.knock = 0
         s.held = False; s.roll = 0.0; s.volt = 7.6; s.pushed = False; s.stuck = False; s.boxes = []; s.low = []; s.fell = None; s.fell_t = 0; s.hits = 0; s.each = None
         s.real = True if os.environ.get("REAL") else None              # True or {what differs from REAL}: her measured motors instead of perfect ones (test_straight.py)
         s.deaf = s.spin = s.blind = s.blip = False; s.drop = 850; s.pitch = 0.0; s.acc = s.body = 0.0      # deaf: right encoder disc fell off. spin: stuck on something, the wheels turn and count, she doesn't move. blind: the distance sensors don't answer. blip: one wild corner reading. drop: mm further away what's under the edge reads (30 Dec: 55, a low step). pitch: deg, + = nose up
@@ -156,8 +156,9 @@ class VL:
         return int(W.base[s.name] + (max(0, 1 - near / W.soft) * 60 if W.soft else 0) + random.gauss(0, 1.5)) if on else int(W.base[s.name] + W.drop + random.gauss(0, 4))
 v.VL53L0X = VL; sys.modules["vl53l0x"] = v
 so = types.ModuleType("sounds")
-def say(n, vol=1): assert os.path.exists(FW + "/voice/%s.pcm" % n), n; W.said.append((round(W.us / 1e6, 1), n)); step(os.path.getsize(FW + "/voice/%s.pcm" % n) / 32 + 100)
-so.say = say; sys.modules["sounds"] = so
+def say(n, vol=1): assert os.path.exists(FW + "/voice/%s.pcm" % n), n; W.said.append((round(W.us / 1e6, 1), n)); W.levels.append(W.level); step(os.path.getsize(FW + "/voice/%s.pcm" % n) / 32 + 100)
+def set_level(p): W.level = p
+so.say, so.set_level = say, set_level; sys.modules["sounds"] = so
 u = types.ModuleType("updater"); M = u.mem = bytearray(256); u.link = 1; sys.modules["updater"] = u
 import builtins, gc, traceback
 def _hook(t, e, tb):
@@ -176,9 +177,10 @@ def sticks(t0, t1, t, s, mode=1): return [(t0 + i * .05, lambda: frame(t, s, mod
 def route(pts, mode=1):
     M[40], M[41] = len(pts), mode; d = b"".join(struct.pack("<hh", int(x), int(y)) for x, y in pts); M[46:46 + len(d)] = d
     struct.pack_into("<I", M, 42, binascii.crc32(d, binascii.crc32(bytes(M[40:42])))); cmd(hl.CMD_PATH)
+def vol(p, say=False): M[254] = p | 128 * say; M[255] = M[254] ^ 0x5A      # the display's volume bytes
 def tap(): W.knock = W.us + 8000
-def go(script, secs, **k):
-    W.reset(); M[:] = bytes(256); seq[0] = 0; VL.n = 0; fifi.hook = None
+def go(script, secs, novol=False, **k):
+    W.reset(); M[:] = bytes(256); novol or vol(100); seq[0] = 0; VL.n = 0; fifi.hook = None
     for a, b in k.items(): setattr(W, a, b)
     def end(): W.script.append((0, end)); raise Done          # again and again: her emergency brake swallows one
     W.script = sorted(script + [(secs, end)], key=lambda e: e[0])

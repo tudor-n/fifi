@@ -7,7 +7,8 @@
 #        nearer than the desk: something stands there
 #   in:  24-28 stick frame: seq, throttle, steering (-100..100, + = forward / right), mode (1 crawl, 2 normal, 255 STOP;
 #               +4 = safety off, see FREE; +8 * n = the speed slider: n * 20 mm/s instead), check
-#        40-255 route: n, mode, crc32, n x (x forward, y left) in mm, signed 16 bit. mode 1 crawl, 2 normal,
+#        254-255 volume: percent (0-100), +128 = "say it"; 255 = byte 254 ^ 0x5A
+#        40-253 route: n, mode, crc32, n x (x forward, y left) in mm, signed 16 bit. mode 1 crawl, 2 normal,
 #               +128 = planned by the head on its map: points are in her own x, y (bytes 10-13), a new one may come while she drives
 #               +64 = the same trip goes on: no "fifi"
 #               +32 = look around first: once round on the spot, so the head's map has more on it before it picks a way
@@ -19,6 +20,7 @@ import struct
 import os
 import binascii
 import fifi
+import sounds
 import head_link as hl
 from fifi import SafetyStop
 
@@ -392,6 +394,8 @@ class Remote:
         self.edge = None                         # stays between two drives: she's still standing at that edge
         self.lows = 0
         self.speed = 0
+        self.vol = 100                           # percent, what sounds has now
+        self.saying, self.hear = 0, None         # the "say it" bit; when it went on
         self.set(hl.BOOT)
 
     # ---- what the head sees ----
@@ -453,6 +457,7 @@ class Remote:
         if not force and time.ticks_diff(now, self.beat_t) < 50:
             return
         self.beat_t = now
+        self.volume()
         m = self.m
         c = lambda q: max(-32000, min(32000, int(q)))
         struct.pack_into("<hhh", m, 10, c(self.x), c(self.y), c(self.h * 10))
@@ -479,6 +484,25 @@ class Remote:
         return self.lows == 3
 
     # ---- what the head wants ----
+    def volume(self):
+        """The display's volume bytes. False = not there or half written. Not a command: never queued before a Stop or a touch."""
+        b = self.m[254]
+        if b ^ self.m[255] != 0x5A:
+            return False
+        if b & 127 != self.vol:
+            self.vol = b & 127
+            sounds.set_level(self.vol)
+        if b & 128 and not self.saying:
+            self.hear = time.ticks_ms()
+        self.saying = b & 128
+        return True
+
+    def wait_volume(self, ms=1500):
+        """Before the first sound: give her display, just switched on too, time to say how loud."""
+        t = time.ticks_ms()
+        while not self.volume() and time.ticks_diff(time.ticks_ms(), t) < ms:
+            time.sleep_ms(20)
+
     def frame(self):
         """New stick frame -> (throttle, steering, mode), else None."""
         m = self.m
@@ -500,8 +524,13 @@ class Remote:
         return [(p[2 * i], p[2 * i + 1]) for i in range(n)], m[41]
 
     def poll(self, f):
-        """While she listens: ("rc",) / ("tap",) / ("go", n) / ("path", points, mode) / ("low",) or None."""
+        """While she listens: ("rc",) / ("tap",) / ("go", n) / ("path", points, mode) / ("low",) / ("hear",) or None."""
         self.beat(f)
+        if self.hear is not None:
+            age = time.ticks_diff(time.ticks_ms(), self.hear)
+            self.hear = None
+            if age < 1000:                       # older: asked while she was busy, too late now
+                return ("hear",)
         if self.volts(f):
             return ("low",)
         fr = self.frame()

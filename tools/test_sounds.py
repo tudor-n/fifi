@@ -46,6 +46,20 @@ for state, piece in (("just switched on", 10 ** 9), ("a short drive", 9000), ("a
             check("%-16s %-11s vol %.1f" % (state, n, vol), not err and p.startswith(clip) and len(p) >= len(clip) + 1600 and not any(p[len(clip):]),
                   "played %d of %d ms %s" % (min(len(p), len(clip)) // 32, len(clip) // 32, err))
 big[0] = 10 ** 9
+for p, k in ((100, 256), (50, 64), (10, 3), (1, 1)):
+    sounds.set_level(p); I2S.last = None; sounds.say("fifi")
+    want = real_array.array("h", [(q * k) >> 8 for q in real_array.array("h", open("voice/fifi.pcm", "rb").read())]).tobytes()
+    check("level %d" % p, I2S.last.played.startswith(want))
+sounds.set_level(0); I2S.last = None; sounds.say("fifi"); check("level 0: silent, amp not opened", I2S.last is None)
+sounds.set_level(50)
+for n in names:
+    for vol, k in ((1.0, 64), (0.5, 32)):
+        big[0], I2S.last, err = PIECE, None, ""
+        try: sounds.say(n, vol)
+        except MemoryError as e: err = str(e)
+        want = real_array.array("h", [(q * k) >> 8 for q in real_array.array("h", open("voice/%s.pcm" % n, "rb").read())]).tobytes()
+        check("after a drive, level 50 %-11s vol %.1f" % (n, vol), not err and I2S.last.played.startswith(want), err)
+sounds.set_level(100); big[0] = 10 ** 9
 sounds.play("hello"); b = sounds.render(sounds.SOUNDS["hello"]).tobytes()
 check("play() to its end", I2S.last.played.startswith(b))
 print("all ok" if not bad else "%d FAILED" % bad); sys.exit(bad > 0)

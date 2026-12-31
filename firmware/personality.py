@@ -460,6 +460,7 @@ def run(motors=True):
             print(e)
             if "battery" in str(e):
                 rem.set(hl.LOWBATT, remote.LOW, remote.W_BATTERY)
+                rem.wait_volume()
                 _say(SOUND["low"])
                 f.off()
                 while True:               # stays awake so her screen and the phone show it
@@ -476,6 +477,7 @@ def run(motors=True):
         f.log("%s corner reads %d mm, normal is %d-%d: at an edge, or has the sensor moved?" % ((odd, f.tof.base[odd]) + fifi.CORNER_NORMAL[odd]))
         f.flush_log()
     rem.set(hl.IDLE, remote.AUTO, remote.W_SENSOR if not tof_ok else remote.W_LODD if odd == "left" else remote.W_RODD if odd else remote.W_NONE)
+    rem.wait_volume()
     _say(SOUND["boot" if tof_ok and not odd else "ask"])
     last = None
     home = True                           # False: she couldn't get back to where an emote started
@@ -485,6 +487,9 @@ def run(motors=True):
         if what == "low":
             rem.set(hl.LOWBATT, remote.LOW, remote.W_BATTERY)
             _say(SOUND["low"])
+            continue
+        if what == "hear":                # volume picked on her screen: that's how loud
+            _say(SOUND["boot"])
             continue
         if what == "taps" and n == 0:
             home = True                   # picked up: wherever she is now is a new start
