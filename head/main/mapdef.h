@@ -3,8 +3,9 @@
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
-#include "map.h"            // MAP_N, MAP_CELL
 
+#define MAP_CELL 20         // mm
+#define MAP_N 320           // cells each way = 6.4 m, 0, 0 in the middle
 #define MAPS 10
 #define STARTS 6
 #define RECTS 40
