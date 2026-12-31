@@ -6,7 +6,7 @@
 
 #define SHAPE_MAX 3000      // mm: shapes stay within this; learned cells (the erase points) reach the grid's edge
 #define GRID_MAX (MAP_N / 2 * MAP_CELL)
-#define TOUCH 0.5f          // mm: what a float may be off
+#define TOUCH 0.01f         // mm: turning her isn't exact
 
 // ---- packing ----
 static uint8_t *w16(uint8_t *p, int v) { *p++ = v & 255; *p++ = v >> 8 & 255; return p; }
@@ -164,48 +164,31 @@ bool mapdef_unpack(const uint8_t *in, int len, mapdef_t *d, uint8_t *id, const u
     return ok;
 }
 
-// ---- her shell against the shapes ----
-static bool on_desk(const mapdef_t *d, float x, float y)
+// ---- her shell against the shapes: the same rule as MapDef.fits on the phone ----
+static bool holds(const rect_t *r, float x, float y)        // borders count
 {
-    for (int i = 0; i < d->n_rect; i++) {
-        const rect_t *r = &d->rect[i];
-        if (r->kind == SHAPE_DESK && x >= r->x0 - TOUCH && x <= r->x1 + TOUCH && y >= r->y0 - TOUCH && y <= r->y1 + TOUCH) return true;
-    }
-    return false;
-}
-// do her shell (turned: c, s) and r share any ground? Two rectangles are apart if they're apart along a side of either
-static bool hits(const rect_t *r, spot_t at, float c, float s)
-{
-    float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f, u0 = 1e9f, u1 = -1e9f, v0 = 1e9f, v1 = -1e9f;
-    for (int i = 0; i < 4; i++) {
-        float u = i & 1 ? SHELL_FRONT : -SHELL_BACK, v = i & 2 ? SHELL_SIDE : -SHELL_SIDE;     // her corner on the map
-        float x = at.x + u * c - v * s, y = at.y + u * s + v * c;
-        x0 = fminf(x0, x); x1 = fmaxf(x1, x); y0 = fminf(y0, y); y1 = fmaxf(y1, y);
-        float dx = (i & 1 ? r->x1 : r->x0) - at.x, dy = (i & 2 ? r->y1 : r->y0) - at.y;       // the thing's corner, seen from her
-        u = dx * c + dy * s; v = dy * c - dx * s;
-        u0 = fminf(u0, u); u1 = fmaxf(u1, u); v0 = fminf(v0, v); v1 = fmaxf(v1, v);
-    }
-    return x0 < r->x1 - TOUCH && x1 > r->x0 + TOUCH && y0 < r->y1 - TOUCH && y1 > r->y0 + TOUCH
-        && u0 < SHELL_FRONT - TOUCH && u1 > -SHELL_BACK + TOUCH && v0 < SHELL_SIDE - TOUCH && v1 > -SHELL_SIDE + TOUCH;
+    return x >= r->x0 - TOUCH && x <= r->x1 + TOUCH && y >= r->y0 - TOUCH && y <= r->y1 + TOUCH;
 }
 bool mapdef_fits(const mapdef_t *d, spot_t at)
 {
     float a = at.h * (float)M_PI / 1800, c = cosf(a), s = sinf(a);
     bool desk = false;
-    for (int i = 0; i < d->n_rect; i++) {
-        if (d->rect[i].kind == SHAPE_DESK) desk = true;
-        else if (hits(&d->rect[i], at, c, s)) return false;
-    }
-    if (!desk) return true;
-    // her outline every 10 mm, each side from one corner up to the next
-    const int8_t corner[5][2] = { { SHELL_FRONT, SHELL_SIDE }, { -SHELL_BACK, SHELL_SIDE }, { -SHELL_BACK, -SHELL_SIDE },
-                                  { SHELL_FRONT, -SHELL_SIDE }, { SHELL_FRONT, SHELL_SIDE } };
-    for (int i = 0; i < 4; i++) {
-        int du = corner[i + 1][0] - corner[i][0], dv = corner[i + 1][1] - corner[i][1], len = abs(du) + abs(dv);
-        for (int k = 0; k < len; k += 10) {
-            float u = corner[i][0] + (float)du * k / len, v = corner[i][1] + (float)dv * k / len;
-            if (!on_desk(d, at.x + u * c - v * s, at.y + u * s + v * c)) return false;
+    for (int i = 0; i < d->n_rect; i++) desk = desk || d->rect[i].kind == SHAPE_DESK;
+    // her whole shell every 10 mm, back to front and side to side, the far borders included
+    for (int f = -SHELL_BACK;; f = f + 10 < SHELL_FRONT ? f + 10 : SHELL_FRONT) {
+        for (int l = -SHELL_SIDE;; l = l + 10 < SHELL_SIDE ? l + 10 : SHELL_SIDE) {
+            float x = at.x + f * c - l * s, y = at.y + f * s + l * c;
+            bool on = !desk;
+            for (int i = 0; i < d->n_rect; i++) {
+                const rect_t *r = &d->rect[i];
+                if (!holds(r, x, y)) continue;
+                if (r->kind != SHAPE_DESK) return false;
+                on = true;
+            }
+            if (!on) return false;
+            if (l == SHELL_SIDE) break;
         }
+        if (f == SHELL_FRONT) break;
     }
     return true;
 }

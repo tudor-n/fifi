@@ -293,9 +293,16 @@ static void fits(void)
     check("turned 45 deg at a corner", !mapdef_fits(&d, (spot_t){ 220, 620, 450 }));
     static mapdef_t m;
     check("no desk", mapdef_fits(&m, (spot_t){ 3000, 3000, 0 }));
+    // her whole shell is sampled, not only its outline
+    m = (mapdef_t){ .n_rect = 1, .rect = { { SHAPE_THING, -20, -20, 20, 20 } } };
+    check("an obstacle 40 x 40 mm right under her middle", !mapdef_fits(&m, (spot_t){ 0, 0, 0 }) && !mapdef_fits(&m, (spot_t){ 0, 0, 370 }));
+    m = (mapdef_t){ .n_rect = 4, .rect = { { SHAPE_DESK, -300, -300, -25, 300 }, { SHAPE_DESK, 25, -300, 300, 300 },
+                                           { SHAPE_DESK, -25, -300, 25, -25 }, { SHAPE_DESK, -25, 25, 25, 300 } } };
+    check("a 5 cm hole between desks under her", !mapdef_fits(&m, (spot_t){ 0, 0, 0 }) && !mapdef_fits(&m, (spot_t){ 0, 0, 370 }));
+    check("beside the hole", mapdef_fits(&m, (spot_t){ 150, 0, 0 }));
+    // a sample on a thing's border is in it, as on the phone
     m = (mapdef_t){ .n_rect = 1, .rect = { { SHAPE_THING, 3, -3, 8, 2 } } };
-    check("a small thing right under her", !mapdef_fits(&m, (spot_t){ 0, 0, 0 }) && !mapdef_fits(&m, (spot_t){ 0, 0, 370 }));
-    check("a thing she only touches", mapdef_fits(&m, (spot_t){ -77, 0, 0 }) && !mapdef_fits(&m, (spot_t){ -75, 0, 0 }));
+    check("a thing at her front sample", mapdef_fits(&m, (spot_t){ -78, 0, 0 }) && !mapdef_fits(&m, (spot_t){ -77, 0, 0 }) && !mapdef_fits(&m, (spot_t){ -75, 0, 0 }));
     m.rect[0] = (rect_t){ SHAPE_THING, 80, 80, 200, 200 };
     check("turned, a thing just past her front", mapdef_fits(&m, (spot_t){ 0, 0, 450 }));
     m.rect[0] = (rect_t){ SHAPE_THING, 50, 50, 200, 200 };

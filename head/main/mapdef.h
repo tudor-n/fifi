@@ -35,7 +35,7 @@ int  mapdef_pack(const mapdef_t *d, uint8_t id, uint8_t *out);         // -> byt
 // erase may be NULL: then the bytes must end after the dock. Else they go on with the erase part, and *erase points
 // into `in`, at *n_erase pairs of int16 (little endian, any alignment). false = d is untouched
 bool mapdef_unpack(const uint8_t *in, int len, mapdef_t *d, uint8_t *id, const uint8_t **erase, int *n_erase);
-bool mapdef_fits(const mapdef_t *d, spot_t s);      // her whole shell is on the drawn desks (true without a desk) and in no obstacle rectangle
+bool mapdef_fits(const mapdef_t *d, spot_t s);      // points all over her shell, 10 mm apart: each on a drawn desk (if there is one), none in an obstacle rectangle
 #define D_GROUND 16         // same bits as map.c's cells
 #define D_SURE 10
 #define D_CLIFF 128
