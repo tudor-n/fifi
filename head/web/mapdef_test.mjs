@@ -15,6 +15,7 @@ check("the reference example packs to its 56 bytes", hex(M.pack(ex())) === REF &
 check("  and unpacks to its values", same(M.unpack(ab(REF)), ex()), M.unpack(ab(REF)));
 check("  no id = new", hex(M.pack({ ...ex(), i: undefined })) === REF);
 check("  with erase points", hex(M.pack(ex(), [[0, 0], [40, 0]])) === REF + ERASE, hex(M.pack(ex(), [[0, 0], [40, 0]])));
+check("  an empty erase list is a part too", hex(M.pack(ex(), [])) === REF + "0000" && same(M.unpack(ab(REF + "0000")), { ...ex(), erase: [] }), hex(M.pack(ex(), [])));
 check("  which come back", same(M.unpack(ab(REF + ERASE)), { ...ex(), erase: [[0, 0], [40, 0]] }), M.unpack(ab(REF + ERASE)));
 check("  from a Node buffer too", same(M.unpack(Buffer.from(REF, "hex")), ex()));
 const cut = []; for (let n = 0; n < REF.length / 2; n++) if (!throws(() => M.unpack(ab(REF.slice(0, 2 * n))))) cut.push(n);
@@ -57,6 +58,11 @@ check("  on the obstacle: no", !M.fits(ex(), [-200, 100, 0], sh));
 check("  no desk: yes", M.fits({ ...ex(), rects: [] }, [2000, 2000, 450], sh));
 check("  no desk, on an obstacle: no", !M.fits({ ...ex(), rects: [ex().rects[1]] }, [-200, 100, 0], sh));
 check("  turned 45 degrees over the edge: no", M.fits(ex(), [200, 0, 0], sh) && !M.fits(ex(), [220, 0, 450], sh));
+const open = { ...ex(), rects: [], starts: {} }, D = (x0, y0, x1, y1) => ({ k: 1, x0, y0, x1, y1 });
+check("  a 40 x 40 obstacle right under her middle: no", !M.fits({ ...open, rects: [{ k: 2, x0: -20, y0: -20, x1: 20, y1: 20 }] }, [0, 0, 0], sh));
+const ring = hole => ({ ...open, rects: [D(-300, -300, -hole, 300), D(hole, -300, 300, 300), D(-hole, -300, hole, -hole), D(-hole, hole, hole, 300)] });   // a square hole in the middle
+check("  a 5 cm hole between desks under her: no", !M.fits(ring(25), [0, 0, 0], sh));
+check("  the same desks closed up: yes", M.fits(ring(0.5), [0, 0, 0], sh));
 const say = M.setDown(ex(), "A", sh);
 check("set down: the example", say === "A: 6 cm from the left edge, 4 cm from the front, facing right", say);
 const up = M.setDown({ ...ex(), starts: { B: [200, -600, 0] } }, "B", sh);

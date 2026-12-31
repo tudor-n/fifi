@@ -69,7 +69,8 @@ function start(kind, i) {
 function saveMap(b) {
   if (cant()) return no(cant());
   let d; try { d = M.unpack(b); } catch { return no("bad"); }
-  const { i, erase = [], ...def } = d; let m = find(i);
+  const { i, erase, ...def } = d; let m = find(i);
+  if (!erase) return no("bad");                                                    // a save carries the erase part, also an empty one
   if (i === 255) {
     if (maps.length >= 10) return no("full");
     maps.push(m = { ...blank(freeId(maps.map(q => q.i), 10)), ...def, rev: 0 });

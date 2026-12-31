@@ -31,7 +31,7 @@
   }
   const list = (n, f) => Array.from({ length: n }, f);
 
-  function pack(map, erase = []) {
+  function pack(map, erase) {          // erase: only from the phone to her, there always, also when empty
     const w = writer();
     w.u8(68); w.u8(1); w.u8(map.i ?? 255); w.u8(map.learn ? 1 : 0); w.i16(map.rev || 0); w.name(map.name);
     w.u8(map.rects.length); for (const r of map.rects) { w.u8(r.k); for (const v of [r.x0, r.y0, r.x1, r.y1]) w.i16(v); }
@@ -39,7 +39,7 @@
     const starts = [...LETTERS].filter(c => map.starts[c]);
     w.u8(starts.length); for (const c of starts) { w.u8(LETTERS.indexOf(c)); for (const v of map.starts[c]) w.i16(v); }
     w.u8(map.dock ? 1 : 0); if (map.dock) for (const v of map.dock) w.i16(v);
-    if (erase.length) { w.i16(erase.length); for (const [x, y] of erase) { w.i16(x); w.i16(y); } }
+    if (erase) { w.i16(erase.length); for (const [x, y] of erase) { w.i16(x); w.i16(y); } }
     return w.done();
   }
 
@@ -81,7 +81,7 @@
     const to = turn(at), desks = map.rects.filter(r => r.k === 1), things = map.rects.filter(r => r.k === 2);
     const ok = (f, l) => { const [x, y] = to(f, l); return (!desks.length || desks.some(r => holds(r, x, y))) && !things.some(r => holds(r, x, y)); };
     const steps = (a, b) => [...list(Math.ceil((b - a) / 10), (_, i) => a + 10 * i), b];
-    return steps(-back, front).every(f => ok(f, -side) && ok(f, side)) && steps(-side, side).every(l => ok(-back, l) && ok(front, l));
+    return steps(-back, front).every(f => steps(-side, side).every(l => ok(f, l)));      // all of her shell, 10 mm apart
   }
 
   // how to put her on a start point, in cm from the nearer edges of its desk
