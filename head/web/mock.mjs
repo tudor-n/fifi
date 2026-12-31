@@ -1,22 +1,127 @@
 // A pretend fifi for trying the phone page on the PC:  web/mock.mjs [port]  ->  http://localhost:8123
 // Same messages as head/main/net.c. The desk is 1.6 m wide with an edge 0.5 m ahead of her, so edges can be seen too.
+// Her maps and saved lines are kept here as maps.c keeps them. For tests: set({maps, cur, lines, refuse}) and book().
 import http from "node:http"; import crypto from "node:crypto"; import fs from "node:fs"; import path from "node:path"; import { fileURLToPath } from "node:url";
+import "./mapdef.js";
+const M = globalThis.MapDef, SH = [80, 59, 59], LETTERS = "ABCDEF";
 const dir = path.dirname(fileURLToPath(import.meta.url)), port = +process.argv[2] || 8123;
-export const her = { on: 1, st: 1, f: 0, mv: 7620, pc: 55, x: 0, y: 0, h: 0, v: 0, fr: 255, l: 0, r: 0, why: 0, tof: 1, busy: 0, no: 0, th: "appy", lost: 0, nav: 0, tr: 0, bx: 0, by: 0, ver: 1, vol: 100, li: 100 };
-export const got = [];
+export const her = { on: 1, st: 1, f: 0, mv: 7620, pc: 55, x: 0, y: 0, h: 0, v: 0, fr: 255, l: 0, r: 0, why: 0, tof: 1, busy: 0, no: 0, th: "appy", lost: 0, nav: 0, tr: 0, bx: 0, by: 0, ver: 1, vol: 100, li: 100, map: 0, rev: 0, lv: 0, learn: 1, kp: 0, sv: 0 };
+export const got = [], asked = [];             // what the phone sent: orders (text or a Buffer), and what it only asked for
 let d = [0, 0, 1], at = 0, route = null, silent = false, edge = 500;
-export const set = o => { if ("silent" in o) silent = o.silent; if ("edge" in o) edge = o.edge; Object.assign(her, Object.fromEntries(Object.entries(o).filter(([k]) => k in her))); };
+// ---- her maps: m.cells = what she has learned there, m.trip = the cells that are only for this trip ----
+const blank = i => ({ i, learn: 1, rev: 0, name: "My map", rects: [], lines: [], starts: { A: [0, 0, 0] }, dock: null, cells: new Map(), trip: new Set() });
+let maps = [blank(0)], cur = 0, lines = [], refuse = null, job = false, unsaved;
+const find = i => maps.find(m => m.i === i), here = () => find(cur), learned = m => m.cells.size || m.k ? 1 : 0;
+const tidy = () => { maps.sort((a, b) => a.i - b.i); lines.sort((a, b) => a.slot - b.slot); Object.assign(her, { map: cur, rev: here().rev, learn: here().learn }); };
+const changed = () => { her.lv++; her.ver++; her.sv = 1; clearTimeout(unsaved); unsaved = setTimeout(() => her.sv = 0, 500); tidy(); };
+export const book = () => structuredClone({ maps: maps.map(({ cells, trip, ...m }) => ({ ...m, k: learned({ ...m, cells }) })), cur, lines, lv: her.lv });
+export const set = o => {
+  if ("silent" in o) silent = o.silent; if ("edge" in o) edge = o.edge; if ("refuse" in o) refuse = o.refuse;   // refuse: every change gets this answer
+  if (o.maps) maps = o.maps.map((m, n) => ({ ...blank(m.i ?? n), ...structuredClone(m), i: m.i ?? n, cells: new Map(), trip: new Set() }));
+  if ("cur" in o) cur = o.cur;
+  if (o.lines) lines = structuredClone(o.lines);
+  if (o.maps || "cur" in o || o.lines) { if (!here()) cur = maps[0].i; her.lv++; her.ver++; tidy(); }
+  Object.assign(her, Object.fromEntries(Object.entries(o).filter(([k]) => k in her)));                           // last: a test may override map, lv, ...
+};
 const wrap = a => ((a + 180) % 360 + 360) % 360 - 180;
-const cells = new Map(), put = (x, y, v) => { const k = Math.floor(x / 20) + "," + Math.floor(y / 20); if ((cells.get(k) || 0) < v) { cells.set(k, v); her.ver++; } };
+const put = (x, y, v, trip) => {
+  const k = Math.floor(x / 20) + "," + Math.floor(y / 20), m = here();
+  if ((m.cells.get(k) || 0) < v) { m.cells.set(k, v); if (trip) m.trip.add(k); her.ver++; }
+};
 let way = [];
+// "M" version 2: her cells, which of them are only for this trip, her way
 function pack() {
-  const q = [...cells].map(([k, v]) => [...k.split(",").map(Number), v]), X = q.map(c => c[0]), Y = q.map(c => c[1]);
+  const m = here(), q = [...m.cells].map(([k, v]) => [...k.split(",").map(Number), v, m.trip.has(k)]), X = q.map(c => c[0]), Y = q.map(c => c[1]);
   const x0 = q.length ? Math.min(...X) : 0, y0 = q.length ? Math.min(...Y) : 0, w = q.length ? Math.max(...X) - x0 + 1 : 0, h = q.length ? Math.max(...Y) - y0 + 1 : 0;
-  const b = Buffer.alloc(10 + ((w * h + 3) >> 2) + 1 + 4 * way.length); b.write("M\x01"); [x0, y0, w, h].forEach((v, i) => b.writeInt16LE(v, 2 + 2 * i));
-  for (const [x, y, v] of q) { const k = (y - y0) * w + x - x0; b[10 + (k >> 2)] |= v << (k % 4 * 2); }
-  let n = 10 + ((w * h + 3) >> 2); b[n++] = way.length; for (const p of way) { b.writeInt16LE(Math.round(p[0]), n); b.writeInt16LE(Math.round(p[1]), n + 2); n += 4; } return b;
+  const two = (w * h + 3) >> 2, one = (w * h + 7) >> 3, b = Buffer.alloc(10 + two + one + 1 + 4 * way.length); b.write("M\x02"); [x0, y0, w, h].forEach((v, i) => b.writeInt16LE(v, 2 + 2 * i));
+  for (const [x, y, v, trip] of q) { const k = (y - y0) * w + x - x0; b[10 + (k >> 2)] |= v << (k % 4 * 2); if (trip) b[10 + two + (k >> 3)] |= 1 << (k % 8); }
+  let n = 10 + two + one; b[n++] = way.length; for (const p of way) { b.writeInt16LE(Math.round(p[0]), n); b.writeInt16LE(Math.round(p[1]), n + 2); n += 4; } return b;
 }
-export const wall = (x0, y0, x1, y1, v) => { for (let x = x0; x <= x1; x += 20) for (let y = y0; y <= y1; y += 20) put(x, y, v); };
+export const wall = (x0, y0, x1, y1, v, trip) => { for (let x = x0; x <= x1; x += 20) for (let y = y0; y <= y1; y += 20) put(x, y, v, trip); };
+
+// ---- maps and saved lines: the answer is an object (JSON) or a Buffer (binary) ----
+const ok = { r: "ok" }, no = r => ({ r });
+const moving = () => [2, 3, 8].includes(her.st) || her.nav === 1;                 // gesture, route, driven, or finding a way
+const cant = () => refuse || (moving() ? "moving" : null);                        // for everything that changes something
+const freeId = (used, n) => [...Array(n).keys()].find(i => !used.includes(i));
+const fit = (base, end) => { const c = [...base]; while ([...c, ...end].length > 16 || Buffer.byteLength(c.join("") + end) > 48) c.pop(); return c.join("") + end; };
+const taken = name => maps.some(m => m.name === name);
+const home = () => { her.x = her.y = her.h = 0; her.lost = 0; her.kp = 0; way = []; };      // she stands at 0,0,0 and knows it
+const jobs = {                                                                     // one at a time, done 200 ms later
+  u(i) { if (i !== cur) { cur = i; her.lost = 1; her.kp = 0; way = []; } },
+  x(i) {
+    maps = maps.filter(m => m.i !== i);
+    if (!maps.length) { maps = [blank(0)]; cur = 0; home(); }
+    else if (i === cur) { cur = maps[0].i; her.lost = 1; her.kp = 0; way = []; }
+  },
+  c(i) {
+    const m = find(i); let n = 2; while (taken(fit(m.name, " " + n))) n++;
+    maps.push({ ...structuredClone(m), i: freeId(maps.map(q => q.i), 10), rev: 0, name: fit(m.name, " " + n) });
+  },
+  w() { let n = 1; while (taken("Map " + n)) n++; cur = freeId(maps.map(q => q.i), 10); maps.push({ ...blank(cur), name: "Map " + n }); home(); },
+};
+function start(kind, i) {
+  const why = cant() || (job ? "busy" : kind !== "w" && !find(i) ? "bad" : "cw".includes(kind) && maps.length >= 10 ? "full" : null);
+  if (why) return no(why);
+  job = true; setTimeout(() => { job = false; if (!moving() && (kind === "w" || find(i))) { jobs[kind](i); changed(); } }, 200);   // a trip started: dropped
+  return ok;
+}
+function saveMap(b) {
+  if (cant()) return no(cant());
+  let d; try { d = M.unpack(b); } catch { return no("bad"); }
+  const { i, erase = [], ...def } = d; let m = find(i);
+  if (i === 255) {
+    if (maps.length >= 10) return no("full");
+    maps.push(m = { ...blank(freeId(maps.map(q => q.i), 10)), ...def, rev: 0 });
+  } else {
+    if (!m) return no("bad");
+    if (m.rev !== def.rev) return no("old");
+    Object.assign(m, def, { rev: (m.rev + 1) & 65535 });
+  }
+  if (m.i === cur) for (const k of [...m.cells.keys()]) {                          // learned cells within 30 mm of the eraser go
+    const [x, y] = k.split(",").map(v => v * 20 + 10);
+    if (erase.some(p => Math.hypot(p[0] - x, p[1] - y) <= 30)) { m.cells.delete(k); m.trip.delete(k); }
+  }
+  changed(); return { r: "ok", i: m.i };
+}
+function saveLine(b) {
+  if (cant()) return no(cant());
+  let d; try { if (b[1] !== 1) throw 0; [d] = M.unpackLines(Buffer.from([76, 1, 1, 0, ...b.subarray(3)])); } catch { return no("bad"); }   // "R" is one line of "L"
+  const slot = b[2] === 255 ? freeId(lines.map(l => l.slot), 12) : b[2];
+  if (slot === undefined) return no("full");
+  if (slot >= 12) return no("bad");
+  lines = [...lines.filter(l => l.slot !== slot), { ...d, slot }];
+  changed(); return { r: "ok", i: slot };
+}
+// -> the answer, or nothing for "her state"
+function answer(t) {
+  if (typeof t !== "string") return t[0] === 68 ? saveMap(t) : t[0] === 82 ? saveLine(t) : no("bad");
+  let q;
+  if (t === "n") return { maps: maps.map(m => ({ i: m.i, n: m.name, a: m.learn, s: Object.keys(m.starts).length, k: learned(m) })), cur, lv: her.lv, sh: SH };
+  if ((q = t.match(/^n,(\d+)$/))) return find(+q[1]) ? Buffer.from(M.pack(find(+q[1]))) : no("bad");
+  if (t === "k") return Buffer.concat([Buffer.from([76, 1, lines.length]), ...lines.map(l => M.packLine(l.slot, l.name, l.points).subarray(2))]);
+  if ((q = t.match(/^([uxc]),(\d+)$/))) return start(q[1], +q[2]);
+  if (t === "w") return start("w");
+  if ((q = t.match(/^y,(\d+)$/))) {
+    if (cant()) return no(cant());
+    if (!lines.some(l => l.slot === +q[1])) return no("bad");
+    lines = lines.filter(l => l.slot !== +q[1]); changed(); return ok;
+  }
+  if (t === "a,1") { home(); her.ver++; return; }                                  // today's page, until it sends a,1,k
+  if (t === "a,2") {                                                               // she hasn't moved: only when she knows where that was
+    const why = cant() || (her.lost && !her.kp ? "bad" : null);
+    if (why) return no(why);
+    her.lost = 0; her.ver++; return ok;
+  }
+  if (t[0] === "a") {                                                              // a,1,k: she stands on start point k. An old page's a,0 is bad
+    q = t.match(/^a,1,([0-5])$/);
+    const at = q && here().starts[LETTERS[+q[1]]];
+    const why = !q ? "bad" : cant() || (at && M.fits(here(), at, SH) ? null : "bad");
+    if (why) return no(why);
+    [her.x, her.y, her.h] = at; her.lost = 0; her.kp = 0; way = []; her.ver++; return ok;
+  }
+}
+const frame = (op, o) => Buffer.concat([Buffer.from(o.length < 126 ? [0x80 | op, o.length] : [0x80 | op, 126, o.length >> 8, o.length & 255]), o]);
 setInterval(() => {
   const dt = .02, now = Date.now(); let v = 0, w = 0;
   if (route) {
@@ -31,8 +136,10 @@ setInterval(() => {
   if (v || w) for (let i = -40; i <= 40; i += 20) for (let j = -40; j <= 40; j += 20) put(her.x + i, her.y + j, 1);
   if (her.why === 1) put(edge + 5, her.y + 62, 3);
 }, 20);
-const file = { "/": ["page.html", "text/html; charset=utf-8"], "/font": ["inter.woff2", "font/woff2"], "/font2": ["grotesk.woff", "font/woff"] };
-export const server = http.createServer((q, r) => { const f = file[q.url]; if (!f) { r.writeHead(404).end(); return; } r.writeHead(200, { "Content-Type": f[1] }).end(fs.readFileSync(path.join(dir, f[0]))); });
+const file = { "/": ["page.html", "text/html; charset=utf-8"], "/font": ["inter.woff2", "font/woff2"], "/font2": ["grotesk.woff", "font/woff"],
+  "/mapdef.js": ["mapdef.js", "text/javascript; charset=utf-8"], "/editor.js": ["editor.js", "text/javascript; charset=utf-8"],
+  "/packed": ["page.html.gz", "text/html; charset=utf-8", "gzip"] };                 // as her display serves it (pack.sh)
+export const server = http.createServer((q, r) => { const f = file[q.url]; if (!f) { r.writeHead(404).end(); return; } r.writeHead(200, { "Content-Type": f[1], ...(f[2] && { "Content-Encoding": f[2] }) }).end(fs.readFileSync(path.join(dir, f[0]))); });
 server.on("upgrade", (q, s) => {
   s.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " +
     crypto.createHash("sha1").update(q.headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64") + "\r\n\r\n");
@@ -40,26 +147,29 @@ server.on("upgrade", (q, s) => {
   s.on("data", c => {
     b = Buffer.concat([b, c]);
     while (b.length > 6) {
-      let n = b[1] & 127, p = 2; if (n === 126) { n = b.readUInt16BE(2); p = 4; } if (b.length < p + 4 + n) return;
-      const m = b.subarray(p, p + 4), t = Buffer.from(b.subarray(p + 4, p + 4 + n)).map((x, i) => x ^ m[i % 4]).toString(), op = b[0] & 15; b = b.subarray(p + 4 + n);
-      if (op === 8) { s.end(); return; } if (op !== 1) continue;
-      if (n > 800) { console.log("TOO LONG", n); s.destroy(); return; }
-      if (t !== "p" && t !== "m") got.push(t);
+      let n = b[1] & 127, p = 2; if (n === 126) { n = b.readUInt16BE(2); p = 4; }
+      const op = b[0] & 15; if ((b[1] & 127) === 127 || n > (op === 2 ? M.limits.air : 800)) { console.log("TOO LONG", n); s.destroy(); return; }
+      if (b.length < p + 4 + n) return;
+      const m = b.subarray(p, p + 4), data = Buffer.from(b.subarray(p + 4, p + 4 + n).map((x, i) => x ^ m[i % 4])); b = b.subarray(p + 4 + n);
+      if (op === 8) { s.end(); return; } if (op !== 1 && op !== 2) continue;
+      const t = op === 1 ? data.toString() : data;
+      if (t !== "p" && t !== "m") (op === 1 && /^(n(,|$)|k$)/.test(t) ? asked : got).push(t);
       her.no = 0;
-      if (t === "s") { if (her.nav === 1) her.nav = 6; way = []; if (route) { route = null; her.st = 1; her.why = 9; her.f = 0; } d = [0, 0, 1]; }
+      let a;
+      if (op === 2) a = answer(t);
+      else if (t === "s") { if (her.nav === 1) her.nav = 6; way = []; if (route) { route = null; her.st = 1; her.why = 9; her.f = 0; } d = [0, 0, 1]; }
       else if (t[0] === "d") { d = t.split(",").slice(1).map(Number); at = Date.now(); }
       else if (t[0] === "r") {
         const q = t.split(",").slice(2).map(Number), a = her.h / 1800 * Math.PI, [x0, y0] = [her.x, her.y]; route = [];
         for (let i = 2; i < q.length; i += 2) route.push([x0 + q[i] * Math.cos(a) - q[i + 1] * Math.sin(a), y0 + q[i] * Math.sin(a) + q[i + 1] * Math.cos(a)]);
         her.st = 3; her.why = 0; }
       else if (t[0] === "g") { const q = t.split(",").map(Number); her.nav = 1; her.tr = 0; [her.bx, her.by] = q.slice(2); her.why = 0; way = [[her.x, her.y], [(her.x + q[2]) / 2, (her.y + q[3]) / 2 + 160], [q[2], q[3]]]; her.ver++; setTimeout(() => { if (her.nav === 1) { route = way.slice(1); her.st = 3; } }, 500); }
-      else if (t[0] === "a") { if (t[2] === "0") cells.clear(); if (t[2] !== "2") her.x = her.y = her.h = 0; her.lost = 0; her.ver++; }
       else if (t[0] === "v") { const q = t.match(/^v,(\d+),[01]$/); if (q && q[1] <= 100) her.vol = +q[1]; }
       else if (t[0] === "b") { const q = t.match(/^b,(\d+)$/); if (q && q[1] >= 10 && q[1] <= 100) her.li = +q[1]; }
+      else a = answer(t);
       if (silent) continue;
-      if (t === "m") { const o = pack(); s.write(Buffer.concat([o.length < 126 ? Buffer.from([0x82, o.length]) : Buffer.from([0x82, 126, o.length >> 8, o.length & 255]), o])); continue; }
-      const o = Buffer.from(JSON.stringify({ ...her, x: Math.round(her.x), y: Math.round(her.y), h: Math.round(her.h) }));
-      s.write(Buffer.concat([o.length < 126 ? Buffer.from([0x81, o.length]) : Buffer.from([0x81, 126, o.length >> 8, o.length & 255]), o]));
+      const o = t === "m" ? pack() : a ?? { ...her, x: Math.round(her.x), y: Math.round(her.y), h: Math.round(her.h) };
+      s.write(Buffer.isBuffer(o) ? frame(2, o) : frame(1, Buffer.from(JSON.stringify(o))));
     }
   });
 });

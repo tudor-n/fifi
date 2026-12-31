@@ -1,26 +1,7 @@
 // The phone page in a real (headless) Chrome with real touches, against mock.mjs:  node web/test.mjs OUTDIR
-import { spawn } from "node:child_process"; import fs from "node:fs"; import os from "node:os"; import path from "node:path";
-process.argv[2] ??= os.tmpdir(); const out = process.argv[2]; process.argv[2] = "8124";
-const { her, got, set, server, wall } = await import("./mock.mjs");
-fs.mkdirSync(out, { recursive: true });
-const prof = fs.mkdtempSync(path.join(os.tmpdir(), "fifi-chrome-"));
-const chrome = spawn("google-chrome", ["--headless=new", "--remote-debugging-port=9333", "--user-data-dir=" + prof, "--no-first-run", "about:blank"], { stdio: "ignore" });
-const sleep = ms => new Promise(r => setTimeout(r, ms));
-let tabs; for (let i = 0; i < 50 && !tabs; i++) { await sleep(200); tabs = await fetch("http://127.0.0.1:9333/json").then(r => r.json()).catch(() => 0); }
-const ws = new WebSocket(tabs.find(t => t.type === "page").webSocketDebuggerUrl); await new Promise(r => ws.onopen = r);
-let id = 0; const wait = {}, errors = [];
-ws.onmessage = e => { const m = JSON.parse(e.data); if (m.id) wait[m.id](m); else if (m.method === "Runtime.exceptionThrown") errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text); else if (m.method === "Runtime.consoleAPICalled" && m.params.type === "error") errors.push(JSON.stringify(m.params.args)); };
-const cdp = (method, params = {}) => new Promise(r => { wait[++id] = m => { if (m.error) console.log(method, m.error); r(m.result); }; ws.send(JSON.stringify({ id, method, params })); });
-const js = async s => (await cdp("Runtime.evaluate", { expression: s, returnByValue: true, awaitPromise: true })).result.value;
-const size = (w, h) => cdp("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 2, mobile: true });
-const shot = async n => fs.writeFileSync(path.join(out, n + ".png"), Buffer.from((await cdp("Page.captureScreenshot", { format: "png" })).data, "base64"));
-const touch = (type, pts) => cdp("Input.dispatchTouchEvent", { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
-const mid = s => js(`(()=>{const b=document.querySelector(${JSON.stringify(s)}).getBoundingClientRect();return[b.x+b.width/2,b.y+b.height/2,b.width,b.height]})()`);
-const tap = async s => { const [x, y] = await mid(s); await touch("touchStart", [[x, y]]); await sleep(40); await touch("touchEnd", []); await sleep(350); };
-let bad = 0; const check = (w, ok, ...i) => { bad += !ok; console.log(ok ? "ok  " : "FAIL", w, ...i); };
-await cdp("Runtime.enable"); await cdp("Page.enable"); await cdp("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
-await size(390, 844); await cdp("Page.navigate", { url: "http://localhost:8124/" }); await sleep(1500);
-const txt = s => js(`document.querySelector(${JSON.stringify(s)}).textContent`);
+import fs from "node:fs"; import path from "node:path"; import zlib from "node:zlib"; import { execFileSync } from "node:child_process"; import { fileURLToPath } from "node:url";
+import { start } from "./harness.mjs";
+const { her, got, set, wall, out, sleep, cdp, js, size, shot, touch, mid, tap, txt, check, errors, end } = await start(8124, 9333);
 check("home: ready, battery", await txt("#hbig") === "Ready when you are" && await txt("#batt") === "55%", await txt("#hbig"), await txt("#batt")); await shot("home");
 check("nothing sent to her by just looking", got.length === 0, got);
 // settings: volume and brightness (her side: head/main/net.c)
@@ -127,12 +108,18 @@ await sleep(300); check("wild scribble: says so, can't run", await txt("#rbig") 
 await tap("#dclose"); set({ silent: true }); await sleep(2200); check("she's gone: says so, buttons off", await txt("#hbig") === "No connection" && await js("document.querySelector('#toDrive').disabled")); await shot("home-offline"); set({ silent: false, st: 6, f: 10, pc: 4, why: 6 }); await sleep(500); await shot("home-low");
 set({ st: 1, f: 0, pc: 55, why: 0 }); for (const t of ["fifi", "fifi-black", "appy-mono", "system"]) { set({ th: t }); await sleep(500); await shot("home-" + t); }
 await size(320, 568);
-for (let i = 0; i < 100 && await js("document.documentElement.clientWidth") !== 320; i++) await sleep(50);      // the new size arrives when Chrome gets to it, not after a set time
 await shot("home-small"); await shot("home-gear-small"); check("small phone: battery and gear fit", await js("(()=>{const[t,b,g]=['#home .title','#batt','#toSet'].map(s=>document.querySelector(s).getBoundingClientRect());return t.right<b.left&&b.right<g.left&&g.right<=320&&g.width===44})()"), await js("JSON.stringify([innerWidth,...['#home .title','#batt','#toSet'].map(s=>{const r=document.querySelector(s).getBoundingClientRect();return[Math.round(r.left),Math.round(r.right),Math.round(r.width)]})])")); await tap("#toDraw"); await sleep(300); await shot("draw-small");
 // Settings opened before she has said anything at all
 set({ silent: true }); await cdp("Page.navigate", { url: "http://localhost:8124/" }); await sleep(1500); await tap("#toSet"); await shot("settings-unheard");
 { const q = await js(`[...["vol","light"]].map(n=>{const e=document.querySelector("#"+n);return[document.querySelector("#"+n+"v").textContent,e.getAttribute("aria-valuenow"),e.getAttribute("aria-disabled")]})`);
   check("nothing heard yet: blank values, sliders off", await js("scr") === "settings" && q.every(([t, now, off]) => t === "" && now === null && off === "true"), JSON.stringify(q)); }
 set({ silent: false }); await sleep(2500); check("  then she answers: her values", await txt("#volv") === "70 %" && await txt("#lightv") === "100 %", await txt("#volv"), await txt("#lightv"));
+// what goes into her display: one file, the scripts inside it
+const web = path.dirname(fileURLToPath(import.meta.url));
+execFileSync("sh", [path.join(web, "pack.sh")]);
+const packed = zlib.gunzipSync(fs.readFileSync(path.join(web, "page.html.gz"))).toString();
+check("page.html.gz: the scripts are inside", !packed.includes('src="/') && packed.includes("globalThis.MapDef") && packed.includes("const Editor"), packed.match(/src="\/[^"]*"/g));
+await size(390, 844); await cdp("Page.navigate", { url: "http://localhost:8124/packed" }); await sleep(1500);
+check("  and it opens", await js("typeof MapDef === 'object' && typeof Editor === 'object'") && await txt("#hbig") === "Ready when you are", await txt("#hbig"));
 check("no page errors", errors.length === 0, errors);
-console.log(bad ? bad + " FAILED" : "ALL OK"); ws.close(); chrome.kill(); await sleep(500); fs.rmSync(prof, { recursive: true, force: true }); process.exit(bad ? 1 : 0);
+await end();
