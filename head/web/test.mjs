@@ -23,6 +23,31 @@ await size(390, 844); await cdp("Page.navigate", { url: "http://localhost:8124/"
 const txt = s => js(`document.querySelector(${JSON.stringify(s)}).textContent`);
 check("home: ready, battery", await txt("#hbig") === "Ready when you are" && await txt("#batt") === "55%", await txt("#hbig"), await txt("#batt")); await shot("home");
 check("nothing sent to her by just looking", got.length === 0, got);
+// settings: volume and brightness (her side: head/main/net.c)
+{ const val = s => js(`document.querySelector("${s}").getAttribute("aria-valuenow")`), off = s => js(`document.querySelector("${s}").getAttribute("aria-disabled")`);
+  got.length = 0; await tap("#toSet"); await shot("settings"); check("settings opens, nothing sent", await js("scr") === "settings" && got.length === 0, got);
+  check("  her values", await txt("#volv") === "100 %" && await txt("#lightv") === "100 %", await txt("#volv"), await txt("#lightv"));
+  const [x, y, w] = await mid("#vol"), at = q => [x + w * (q - .5), y];
+  got.length = 0; await touch("touchStart", [at(.5)]); for (let i = 1; i <= 12; i++) { await sleep(30); await touch("touchMove", [at(.5 - .25 * i / 12)]); }
+  check("dragging: at most 10 a second, none says it", got.length >= 2 && got.length <= 6 && got.every(g => /^v,\d+,0$/.test(g)), got);
+  set({ vol: 90 }); await sleep(400); check("  her value doesn't move it under the finger", await val("#vol") === "25", await val("#vol")); set({ vol: 25 });
+  await touch("touchEnd", []); await sleep(300);
+  check("lift: one last message, says it", got.at(-1) === "v,25,1" && got.filter(g => g.endsWith(",1")).length === 1 && her.vol === 25, got);
+  set({ vol: 90 }); await sleep(300); const held = await val("#vol"); await sleep(1100); check("  her values wait 1 s after the lift", held === "25" && await val("#vol") === "90", held, await val("#vol"));
+  const [lx, ly, lw] = await mid("#light"); got.length = 0; await touch("touchStart", [[lx, ly]]); await sleep(150); await touch("touchMove", [[lx - lw, ly]]); await sleep(150); await touch("touchEnd", []); await sleep(300);
+  check("brightness stops at 10", got.at(-1) === "b,10" && her.li === 10 && await txt("#lightv") === "10 %", got);
+  set({ vol: 70 }); await sleep(1500); check("set on her screen: follows", await txt("#volv") === "70 %" && await val("#vol") === "70", await txt("#volv"));
+  const key = async k => { for (const type of ["keyDown", "keyUp"]) await cdp("Input.dispatchKeyEvent", { type, key: k, code: k }); await sleep(250); };
+  await js(`document.querySelector("#vol").focus()`); got.length = 0; await key("ArrowRight"); check("arrow keys: 5 more, says it", got.at(-1) === "v,75,1" && got.length <= 2, got);
+  await key("ArrowDown"); check("  and 5 less", got.at(-1) === "v,70,1" && await txt("#volv") === "70 %", got);
+  await sleep(1100); set({ vol: 0 }); await sleep(500); check("volume 0 says Off", await txt("#volv") === "Off", await txt("#volv"));
+  set({ vol: undefined, li: undefined }); await sleep(500);
+  check("older firmware: no undefined, sliders off", !(await js("document.querySelector('#settings').textContent")).includes("undefined") && await off("#vol") === "true" && await off("#light") === "true", await txt("#volv"), await txt("#lightv"));
+  set({ vol: 70, li: 100 }); await sleep(500); check("  back", await off("#vol") === "false" && await txt("#volv") === "70 %", await txt("#volv"));
+  await size(320, 568); await sleep(300); await shot("settings-small"); check("small phone: no sideways scrolling", await js("[...document.querySelectorAll('#settings *')].every(e=>e.getBoundingClientRect().right<=320)")); await size(390, 844); await sleep(300);
+  set({ silent: true }); await sleep(2200); check("she's gone: sliders off", await off("#vol") === "true" && await off("#light") === "true");
+  got.length = 0; await tap("#vol"); check("  no reaction", got.length === 0 && await val("#vol") === "70", got, await val("#vol")); await shot("settings-offline"); set({ silent: false }); await sleep(2000);
+  await tap("#sclose"); check("Close goes home", await js("scr") === "home"); }
 await tap("#toDrive"); await sleep(300); await shot("drive-upright"); got.length = 0;
 check("drive opens, still nothing sent", got.length === 0 && await js("scr") === "drive");
 const last = () => (got.at(-1) || "").split(",").slice(1).map(Number);

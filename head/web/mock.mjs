@@ -2,7 +2,7 @@
 // Same messages as head/main/net.c. The desk is 1.6 m wide with an edge 0.5 m ahead of her, so edges can be seen too.
 import http from "node:http"; import crypto from "node:crypto"; import fs from "node:fs"; import path from "node:path"; import { fileURLToPath } from "node:url";
 const dir = path.dirname(fileURLToPath(import.meta.url)), port = +process.argv[2] || 8123;
-export const her = { on: 1, st: 1, f: 0, mv: 7620, pc: 55, x: 0, y: 0, h: 0, v: 0, fr: 255, l: 0, r: 0, why: 0, tof: 1, busy: 0, no: 0, th: "appy", lost: 0, nav: 0, tr: 0, bx: 0, by: 0, ver: 1 };
+export const her = { on: 1, st: 1, f: 0, mv: 7620, pc: 55, x: 0, y: 0, h: 0, v: 0, fr: 255, l: 0, r: 0, why: 0, tof: 1, busy: 0, no: 0, th: "appy", lost: 0, nav: 0, tr: 0, bx: 0, by: 0, ver: 1, vol: 100, li: 100 };
 export const got = [];
 let d = [0, 0, 1], at = 0, route = null, silent = false, edge = 500;
 export const set = o => { if ("silent" in o) silent = o.silent; if ("edge" in o) edge = o.edge; Object.assign(her, Object.fromEntries(Object.entries(o).filter(([k]) => k in her))); };
@@ -54,6 +54,8 @@ server.on("upgrade", (q, s) => {
         her.st = 3; her.why = 0; }
       else if (t[0] === "g") { const q = t.split(",").map(Number); her.nav = 1; her.tr = 0; [her.bx, her.by] = q.slice(2); her.why = 0; way = [[her.x, her.y], [(her.x + q[2]) / 2, (her.y + q[3]) / 2 + 160], [q[2], q[3]]]; her.ver++; setTimeout(() => { if (her.nav === 1) { route = way.slice(1); her.st = 3; } }, 500); }
       else if (t[0] === "a") { if (t[2] === "0") cells.clear(); if (t[2] !== "2") her.x = her.y = her.h = 0; her.lost = 0; her.ver++; }
+      else if (t[0] === "v") { const q = t.match(/^v,(\d+),[01]$/); if (q && q[1] <= 100) her.vol = +q[1]; }
+      else if (t[0] === "b") { const q = t.match(/^b,(\d+)$/); if (q && q[1] >= 10 && q[1] <= 100) her.li = +q[1]; }
       if (silent) continue;
       if (t === "m") { const o = pack(); s.write(Buffer.concat([o.length < 126 ? Buffer.from([0x82, o.length]) : Buffer.from([0x82, 126, o.length >> 8, o.length & 255]), o])); continue; }
       const o = Buffer.from(JSON.stringify({ ...her, x: Math.round(her.x), y: Math.round(her.y), h: Math.round(her.h) }));
