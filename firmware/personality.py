@@ -312,7 +312,12 @@ def _route(f, rem):
     t0 = time.ticks_ms()                  # hands off
     while time.ticks_diff(time.ticks_ms(), t0) < 1500:
         rem.beat(f)
-        rem.link.command()
+        c = rem.link.command()
+        if c and c[0] in (hl.CMD_PAUSE, hl.CMD_STOP):     # touched / Stop: she hasn't left, so no trip at all
+            led.value(0)
+            rem.of = None              # run() zeroes the gyro's heading next: not a turn of hers
+            _ended(rem, remote.W_TOUCH if c[0] == hl.CMD_PAUSE else remote.W_PHONE)
+            return False
         time.sleep_ms(20)
     led.value(0)
     try:

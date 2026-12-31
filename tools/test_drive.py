@@ -65,6 +65,24 @@ def low(): W.volt = 6.4
 go([(S, low)], S + 20); check("battery low", clips()[-1] == "fii_sleepy" and clips().count("fii_sleepy") == 1 and M[3] == hl.LOWBATT, clips())
 go([], 10, volt=6.3); check("switched on with an empty battery: stays awake and says so", clips() == ["fii_sleepy"] and M[3] == hl.LOWBATT and M[2] > 20, clips())
 # the keyboard route: no mat, no keyboard here, only: starts from the button, can be touched / stopped, sensors + wheels work after it
+# ... touched or stopped while she still says "hands off": she doesn't go (31 Dec)
+def press(at, what): go([(S, lambda: cmd(hl.CMD_GO, 1)), (at, what)], at + 5, each=drove)
+def drove():
+    if any(abs(W.duty.get(a, 0) - W.duty.get(b, 0)) > .01 for a, b in ((17, 18), (27, 19))): motors.append(W.us)
+motors = []; go([(S, lambda: cmd(hl.CMD_GO, 1))], S + 6)
+said = W.said[1][0]; off = said + os.path.getsize(FW + "/voice/fifi.pcm") / 32000 + .1            # "hands off" starts here
+pause, stop = lambda: cmd(hl.CMD_PAUSE), lambda: cmd(hl.CMD_STOP)
+for n, t, what, why in (("touched 0.2 s in", off + .2, pause, remote.W_TOUCH), ("touched 1.4 s in", off + 1.4, pause, remote.W_TOUCH),
+                        ("touched during the fifi", said + .3, pause, remote.W_TOUCH), ("Stop on the phone 0.5 s in", off + .5, stop, remote.W_PHONE)):
+    if os.path.exists("fifi_log.txt"): os.remove("fifi_log.txt")
+    motors = []; press(t, what)
+    check("Keyboard route, %s: she doesn't go" % n, not motors and W.pl == W.pr == 0 and not os.path.exists("fifi_log.txt") and M[3] == hl.IDLE and M[9] == why and clips() == ["fifi", "fifi", "fi_q"],
+          "motors %s, route log %s, state %d why %d" % ("on" if motors else "never", os.path.exists("fifi_log.txt"), M[3], M[9]), clips())
+# ... and she still knows where she is: turned first, then drives on after it
+epoch = []
+go(sticks(S, S + 1.5, 0, 100) + [(S + 5, lambda: cmd(hl.CMD_GO, 1)), (S + 6.6, pause), (S + 9, lambda: epoch.append(M[7] >> 1))] + sticks(S + 10, S + 11.5, 60, 0), S + 14)
+h = struct.unpack_from("<h", M, 14)[0] / 10
+check("  turned before it: heading still right after", "fi_q" in clips() and W.h < -40 and abs(h - W.h) < 8 and abs(W.x) > 20 and M[7] >> 1 == epoch[0], "she says %.0f, is %.0f" % (h, W.h), clips())
 go([(S, lambda: cmd(hl.CMD_GO, 1))] + [(S + 200, tap)], S + 215); done = open("fifi_log.txt").read()
 check("Keyboard route button: runs, ends, says it", clips()[1] == "fifi" and "motors off" in done and clips()[2] in ("fifi_fi", "fi_stut"), clips(), [l for l in done.split("\n") if l.startswith(("DONE", "SAFETY", "ERROR"))])
 check("  an emote works after it", len(clips()) == 4 and clips()[3] in names, clips())
