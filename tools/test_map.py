@@ -241,13 +241,30 @@ def fed(*stops):      # (why, mm her left / right corner is inside the drawn edg
     f(hl.STOPPED, 1, 850); return h.info()
 for what, want, stops in (("60 mm inside, twice", 1, ((1, 60), 0, (1, 60))), ("20 mm inside, twice", 0, ((1, 20), 0, (1, 20))), ("60 mm, then 20", 0, ((1, 60), 0, (2, 20))), ("left, then right", 1, ((1, 60), 0, (2, 60))), ("one stop, said twice", 0, ((1, 60), (1, 60)))):
     i = fed(*stops); check("edges by hand: %-22s %s" % (what, "the desk ends sooner" if want else "carries on"), (i["nav"], i["lost"]) == ((7, 1) if want else (1, 0)), i)
-def past_edge(shapes):      # an edge right across at x = 470, only seen under her two corners: how far to the side does she go to get past it?
+def past_edge(shapes, mode=1, x=400, back=100, b=(900, 0)):      # an edge right across at x + 70, only seen under her two corners: how far to the side does she go to get past it?
     h = Head(shapes=shapes); f = lambda st, x, rise: h.c.t_feed(st, 0, 1, x, 0, 0, 255, rise, rise); ctypes.c_int64.in_dll(h.c, "now_us").value = 1000000
     f(hl.IDLE, 0, 0); assert h.put()
-    for x, rise in [(x, 0) for x in range(0, 400, 50)] + [(400, 199)] * 2: f(hl.DRIVE, x, rise)
-    f(hl.IDLE, 300, 0); assert h.c.map_go(900, 0, 1); h.c.map_tick(); q = (ctypes.c_int16 * 104).in_dll(h.c, "out_xy"); return max(abs(q[2 * k + 1]) for k in range(ctypes.c_int.in_dll(h.c, "out_n").value))
-a, b = past_edge(None), past_edge({"desk": [(-1500, -1500, 1500, 1500)]}); check("an edge on drawn ground goes on in a straight line, as on any other", a > 400 and b > 400, a, b)
+    for q, rise in [(q, 0) for q in range(0, x, 50)] + [(x, 199)] * 2: f(hl.DRIVE, q, rise)
+    f(hl.IDLE, x - back, 0); assert h.c.map_go(*b, mode); h.c.map_tick(); q = (ctypes.c_int16 * 104).in_dll(h.c, "out_xy"); h.speed = ctypes.c_int.in_dll(h.c, "out_mode").value & 15; return max(abs(q[2 * k + 1]) for k in range(ctypes.c_int.in_dll(h.c, "out_n").value)), h.speed
+(a, _), (b, fast) = past_edge(None), past_edge({"desk": [(-1500, -1500, 1500, 1500)]}, 2); check("an edge on drawn ground goes on in a straight line, as on any other", a > 400 and b > 400, a, b)
+check("  round it on drawn ground: speed 2", fast == 2, fast)
+q = past_edge({"desk": [(-300, -400, 1500, 400)]}, 2); check("  no way round: across where it probably goes on, but crawling", q[1] == 1, q)
+q = past_edge({"desk": [(-1500, -1500, 1500, 1500)]}, 2, 200, 40, (735, 228)); check("  a straight piece close along it, from right beside it: crawling", q[1] == 1, q)
 s_ = (-300, -500, 1100, 500); h = trip("desk drawn 200 mm too short", 1050, 0, "near", near=99, desk=D, head=Head(shapes={"desk": [s_]}), put=True); check("  12 cm inside what's drawn", inside(s_) >= 115, "%.0f mm" % inside(s_))
+# slanted lines, so close that she's let out from between everything but the line itself: never through it
+def cross(a, b, c, d): o = lambda p, q, r: (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]); return o(a, b, c) * o(a, b, d) < 0 and o(c, d, a) * o(c, d, b) < 0
+random.seed(int(os.environ.get("SEED", 11)))
+for kind in ("wall", "edge"):
+    for desk in (None, (-1500, -1500, 1500, 1500)):
+        h = Head(); c = h.c; I = lambda n: ctypes.c_int.in_dll(c, n); ways = 0; through = []; ctypes.c_int64.in_dll(c, "now_us").value = 1000000; c.t_feed(hl.IDLE, 0, 1, 0, 0, 0, 255, 0, 0)
+        for k in range(150):
+            a, far, b = random.uniform(-math.pi, math.pi), random.uniform(60, 120), random.uniform(250, 600); u, v = math.cos(a), math.sin(a); e = [random.uniform(-450, -60), random.uniform(60, 450)]
+            l = [(round(far * u - s * v), round(far * v + s * u)) for s in e]; B_ = round(b * u), round(b * v)
+            c.map_stop(); I("out_cmd").value = -1; assert h.load(dict({kind: [l]}, **({"desk": [desk]} if desk else {}))) and h.put() and c.map_go(*B_, 1); c.map_tick()
+            if I("out_cmd").value != hl.CMD_PATH: continue
+            p = (ctypes.c_int16 * 104).in_dll(c, "out_xy"); p = [(p[2 * j], p[2 * j + 1]) for j in range(I("out_n").value)]; ways += 1
+            if any(cross(q, r, *l) for q, r in zip(p, p[1:])): through.append((round(far), l, p))
+        check("slanted %s 6-12 cm away%s: round it" % (kind, ", on a desk" if desk else ""), ways > 50 and not through, ways, "ways,", len(through), "through it", through[:1])
 # start in the corner of the desk
 C = (-60, -70, 1540, 930); h = Head(shapes={"desk": [C]}, learn=0); got = {}
 def back(): got["out"] = NAV[h.info()["nav"]], math.hypot(W.x - 600, W.y - 400), min(W.x + 60, W.y + 70); got["ok"] = h.c.map_go(0, 0, 1)
@@ -271,6 +288,18 @@ h.c.map_stop(); check("  after it: lost, no trip, not even 'she hasn't moved'", 
 idle(h, 0, 1); check("  lifted: an empty map isn't enough any more", h.info()["lost"] == 1); check("  put somewhere: goes", h.put(100, 50, 900) and [h.info()[k] for k in "xyh"] == [100, 50, 900] and h.c.map_go(600, 0, 1))
 h.c.map_stop(); idle(h); check("lifted, not moved: the place from before", h.info()["lost"] == 1 and h.c.t_same_ok() and h.c.map_same() and [h.info()[k] for k in "xyh"] == [100, 50, 900], h.info())
 idle(h, 0, 1); idle(h, 0, 1, hl.DRIVE); idle(h, 100, 1); check("  driven with the sticks since: not known", h.info()["lost"] == 1 and not h.c.map_same())
+h = Head(); f = lambda *a: h.c.t_feed(*a, 0, 0, 0, 255, 0, 0)      # as she really starts: her number (flags) comes a little after the first heartbeats
+f(hl.BOOT, 0, 0); f(hl.IDLE, 0, 0); f(hl.IDLE, 0, 1 | 9 << 1); f(hl.IDLE, 0, 1 | 9 << 1); check("switch-on, her number comes later: still at 0, 0, 0", not h.info()["lost"]); f(hl.IDLE, 0, 1 | 10 << 1); check("  lifted after that: lost, also if she never drove", h.info()["lost"] == 1)
+def tilted(*after):      # driving, at x = 160 she's lifted or tips over; then (state, x, heading)
+    h = Head(); f = lambda st, x, a=0, ep=0: h.c.t_feed(st, 0, 1 | ep << 1, x, 0, a, 255, 0, 0); f(hl.IDLE, 0)
+    for x in (0, 80, 160): f(hl.DRIVE, x)
+    f(hl.DRIVE, 160, 0, 1)
+    for a in after: f(*a)
+    return h.info()["lost"], h.c.t_same_ok(), int(h.c.map_same()), h.info()["x"]
+q = tilted(*[(hl.DRIVE, x, 0, 1) for x in range(240, 900, 80)], (hl.IDLE, 880, 0, 1)); check("safety off, tips over and drives on: the place from before is gone", q[:3] == (1, 0, 0), q)
+q = tilted(*[(hl.DRIVE, 160, a, 1) for a in range(0, 901, 100)], (hl.IDLE, 160, 900, 1)); check("  turns on the spot: too", q[:3] == (1, 0, 0), q)
+q = tilted((hl.DRIVE, 165, 0, 1), (hl.STOPPED, 165, 0, 1)); check("  lifted, one more heartbeat: known", q == (1, 1, 1, 160), q)
+q = tilted((hl.STOPPED, 160, 0, 1), (hl.BOOT, 0, 0, 0), (hl.IDLE, 0, 0, 2), (hl.IDLE, 0, 0, 2)); check("  ... and switched off and on: known", q == (1, 1, 1, 160), q)
 h = Head(shapes={"desk": [D]}); idle(h); check("switch-on with a drawn map: asks", h.info()["lost"] == 1 and not h.c.map_go(600, 0, 1))
 # ... just while she works out a way on the old one: at every UNLOCK of map_tick() another task stops her, changes the map and sends her off again
 new = mapdef({"thing": [Q]}, 1); ok = []

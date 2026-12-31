@@ -61,10 +61,11 @@ static map_info_t I;
 static bool blind, dirty, known, stuck_seen, front_seen;
 static bool learn = true, shapes, shaped;       // auto learn; this map has shapes; ... when the planner took them
 static bool found;                              // cell / odds have something keep doesn't have (yet)
-static bool just_on = true;                     // since the switch-on nobody has placed her and she hasn't driven
+static bool just_on = true;                     // the first contact after the switch-on isn't over
 static int short_n;                             // edges in this trip where the drawing says desk
 static uint8_t epoch, last_state, last_why;
 static int hx, hy, hh;                          // last good pose in her own numbers
+static int lx, ly, lh;                          // ... when she got lost
 static int bad_pose, rise_n[2], low_n[2];
 static int16_t way[ROUTE_MAX][2];               // map frame
 static int way_n, way_worst;
@@ -177,8 +178,7 @@ static void see(const body_t *b)
     uint8_t ep = b->flags >> 1;
     bool fresh = !known || ep != epoch || (b->state == ST_BOOT && last_state != ST_BOOT);
     if (on_trip()) just_on = false;
-    if (I.lost && drives(b->state) && !drives(last_state)) I.same_ok = false;       // she drives off without knowing: the old place is gone
-    bool new_why = b->why != last_why;
+    bool off = drives(b->state) && !drives(last_state), new_why = b->why != last_why;
     last_state = b->state;
     last_why = b->why;
     epoch = ep;
@@ -189,6 +189,12 @@ static void see(const body_t *b)
         known = true;
         if (empty) { place_now(0, 0, 0); I.lost = false; I.same_ok = true; }
         else if (!I.lost) { I.lost = true; if (I.nav == NAV_GOING) { I.nav = NAV_STOPPED; way_n = 0; } I.ver++; }
+        lx = hx; ly = hy; lh = hh;
+    }
+    if (b->state != ST_BOOT && b->flags) just_on = false;       // no flags: her number (epoch) isn't there yet, it still counts as a new one then
+    if (I.lost) {                               // she drives without knowing where she is: the old place is gone
+        int a = abs(hh - lh);
+        if (off || hypotf(hx - lx, hy - ly) > 30 || (drives(b->state) && (a > 1800 ? 3600 - a : a) > 100)) I.same_ok = false;
     }
     if (short_n >= SHORT_N && b->state != ST_ROUTE) {       // the desk ends sooner than drawn. She has backed off and stands: nothing of this trip counts
         forget();
@@ -268,12 +274,16 @@ void map_feed(const body_t *b)
 }
 
 // ---- the way ----
-static bool line_ok(int a, int b, int worst)    // straight from cell to cell: nothing hard, nothing worse than worst
+static bool known_ground(int i)                 // drawn as desk: not where an edge probably goes on, or something probably stands
+{
+    return snap[i] & SAFE || (shaped && shape[i] == D_GROUND && cost[i] < MAYBE);
+}
+static bool line_ok(int a, int b, int worst, bool ground)       // straight from cell to cell: nothing hard, nothing worse than worst (only known ground)
 {
     int x0 = a % N, y0 = a / N, x1 = b % N, y1 = b / N, n = 2 * (abs(x1 - x0) > abs(y1 - y0) ? abs(x1 - x0) : abs(y1 - y0));
     for (int i = 0; i <= n; i++) {
         int x = x0 + (int)lroundf((float)(x1 - x0) * i / (n ? n : 1)), y = y0 + (int)lroundf((float)(y1 - y0) * i / (n ? n : 1));
-        if (cost[y * N + x] > worst) return false;
+        if (cost[y * N + x] > worst || (ground && !known_ground(y * N + x))) return false;
     }
     return true;
 }
@@ -419,14 +429,15 @@ static int plan(int sx, int sy, int gx, int gy, int16_t p[][2], bool *near, bool
     r[len++] = s;
     int n = 0;
     *all_known = true;
-    for (int k = 0; k < len; k++) if (!(snap[r[k]] & SAFE) && !(shaped && shape[r[k]] == D_GROUND)) *all_known = false;
+    for (int k = 0; k < len; k++) if (!known_ground(r[k])) *all_known = false;
     p[n][0] = sx; p[n++][1] = sy;
     for (int k = len - 1; k > 0;) {
         int far = k - 1, worst = cost[r[k]];
         for (int q = k - 1; q >= 0 && k - q < 150; q--) {
             if (cost[r[q]] > worst) worst = cost[r[q]];
-            if (line_ok(r[k], r[q], worst < 254 ? worst : 254)) far = q;
+            if (line_ok(r[k], r[q], worst < 254 ? worst : 254, false)) far = q;
         }
+        if (shaped && !line_ok(r[k], r[far], 255, true)) *all_known = false;    // the straight piece may lie elsewhere than the cells it stands for
         k = far;
         if (n >= ROUTE_MAX) return 0;
         bool end = k == 0 && !*near;
@@ -456,7 +467,7 @@ static bool way_free(void)                      // is the rest of the way still 
             if (l > HARD + 2) from += (int)lroundf((float)y * (HARD + 2) / l) * N + (int)lroundf((float)x * (HARD + 2) / l);
             else { from = to; continue; }
         }
-        if (!line_ok(from, to, way_worst)) return false;
+        if (!line_ok(from, to, way_worst, false)) return false;
         from = to;
     }
     return true;
