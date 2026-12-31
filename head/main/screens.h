@@ -4,7 +4,6 @@
 #pragma once
 #include <stdbool.h>
 #include "lvgl.h"
-int screens_percent(int mv);                // battery %, 2 cells at rest
 void screens_create(lv_obj_t *screen);      // after face_create, display locked
 bool screens_command(const char *cmd);      // from the PC: a face, "auto", "tour", "menu", "status", "themes", "bubble", "delivery", "debug",
                                             // "close", "theme NAME". Display locked. false = unknown

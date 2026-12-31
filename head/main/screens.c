@@ -5,6 +5,7 @@
 #include "esp_app_desc.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
+#include "battery.h"
 #include "face.h"
 #include "link.h"
 #include "map.h"
@@ -206,21 +207,13 @@ static void open_delivery(bool demo)
     }
 }
 
-int screens_percent(int mv)                          // 2 Li-ion cells, resting voltage
-{
-    static const int V[][2] = {{6400, 0}, {6900, 6}, {7200, 14}, {7400, 32}, {7600, 54}, {7800, 68}, {8000, 82}, {8200, 95}, {8350, 100}};
-    if (mv <= V[0][0]) return 0;
-    for (int i = 1; i < 9; i++)
-        if (mv < V[i][0]) return V[i - 1][1] + (V[i][1] - V[i - 1][1]) * (mv - V[i - 1][0]) / (V[i][0] - V[i - 1][0]);
-    return 100;
-}
 static void set_text(lv_obj_t *l, const char *s) { if (strcmp(lv_label_get_text(l), s)) lv_label_set_text(l, s); }
 static void fill_status(void)
 {
     body_t b = link_body();
     char s[16];
     bool on = b.online && b.mv > 3000;
-    snprintf(s, sizeof s, "%d", screens_percent(b.mv));
+    snprintf(s, sizeof s, "%d", battery_percent());
     set_text(v_pct, on ? s : "\xE2\x80\x93");
     lv_obj_set_style_text_opa(v_sign, on ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
     lv_obj_align_to(v_sign, v_pct, LV_ALIGN_OUT_RIGHT_BOTTOM, 0, -(inter_sb_136.base_line - inter_sb_52.base_line));
@@ -548,7 +541,7 @@ static void tick(lv_timer_t *t)
     if (steer) { looks = true; face_look(-steer / 100.0f, 0); }
     else if (looks) { looks = false; face_look_auto(); }
     if (tap_at && now - tap_at > 400) { tap_at = 0; if (b.online) link_send(CMD_TAP, 0); }
-    face_battery(b.online && b.mv > 3000 ? screens_percent(b.mv) : -1);
+    face_battery(b.online && b.mv > 3000 ? battery_percent() : -1);
     trip_tick(now);
 
     if (touch_fingers() >= 3) {

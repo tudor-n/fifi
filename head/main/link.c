@@ -1,4 +1,5 @@
 #include "link.h"
+#include "battery.h"
 #include "map.h"
 #include <string.h>
 #include "bsp/esp-bsp.h"
@@ -58,6 +59,10 @@ static void task(void *arg)
             else if (m[8] == seq) { pending = false; ESP_LOGI(TAG, "command %d taken", out[0]); }
         } else bad++;
         bool online = good && now - t_beat < (m[3] == ST_ROUTE ? 15 : 3) * 1000000LL;     // she loads the route: silent for seconds
+        if (good) {                     // before mv is out: whoever sees it finds a % too
+            body_t r = {.online = online, .state = m[3]};
+            battery_feed(m[5] | m[6] << 8, !link_moving(r), now / 1000);
+        }
         portENTER_CRITICAL(&mux);
         bool was = body.online;
         body.online = online;

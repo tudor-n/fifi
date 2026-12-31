@@ -2,7 +2,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
 #include "lvgl.h"
+#include "../main/battery.h"
 #include "../main/face.h"
 #include "../main/link.h"
 #include "../main/map.h"
@@ -38,7 +41,14 @@ static uint32_t ms(void) { return us / 1000; }
 static uint16_t fb[480 * 480];
 static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *p) { lv_display_flush_ready(d); }
 static void rd(lv_indev_t *i, lv_indev_data_t *d) { d->point.x = LV_CLAMP(0, pt.x, 479); d->point.y = LV_CLAMP(0, pt.y, 479); d->state = fingers ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED; }
-static void run(int t) { for (; t > 0; t -= 5) { us += 5000; lv_timer_handler(); } }
+static void run(int t)
+{
+    for (; t > 0; t -= 5) {
+        us += 5000;
+        if (body.online) battery_feed(body.mv, !link_moving(body), us / 1000);     // as link.c: before the screens see it
+        lv_timer_handler();
+    }
+}
 static const char *dir;
 static void shot(const char *n)
 {
@@ -51,8 +61,49 @@ static void tap(int x, int y) { pt.x = x; pt.y = y; fingers = 1; run(60); finger
 static void swipe(int x, int y, int dx, int dy) { fingers = 1; for (int i = 0; i <= 10; i++) { pt.x = x + dx * i / 10; pt.y = y + dy * i / 10; run(20); } fingers = 0; run(60); }
 static int bad;
 static void check(const char *what, bool ok) { printf("%s %s\n", ok ? "ok  " : "FAIL", what); bad += !ok; }
+// the battery %: fed directly, a read every 500 ms as link.c would
+static void reads(int mv, bool still, int t) { for (; t > 0; t -= 500) { us += 500000; battery_feed(mv, still, us / 1000); } }
+static int settled(int mv) { reads(mv, true, 60000); return battery_percent(); }
+static void battery_checks(void)
+{
+    check("battery: nothing heard yet", battery_percent() == -1);
+    reads(0, true, 4000); reads(3000, true, 4000); check("0 and 3000 mV ignored", battery_percent() == -1);
+    reads(7600, true, 500); check("the first reading shows at once", battery_percent() == 53);
+    reads(7600, true, 2500); reads(7800, true, 500); check("then the average of 2", battery_percent() == 61);
+    static const int P[][2] = {{3001, 0}, {6500, 0}, {6917, 0}, {7200, 8}, {7400, 29}, {7600, 53}, {7800, 69}, {8000, 85}, {8210, 100}, {8400, 100}, {7300, 18}, {7856, 73}};
+    for (int i = 0; i < 12; i++) {
+        char f[40]; int got = settled(P[i][0]); snprintf(f, 40, "%d mV = %d %% (%d)", P[i][0], P[i][1], got);
+        check(f, got == P[i][1]);
+    }
+    int lo = 100, hi = 0;
+    for (int i = 0; i < 40; i++) {                     // the Pico measures every 3 s
+        reads(7800 + rand() % 121 - 60, true, 3000);
+        if (i >= 20) { lo = LV_MIN(lo, battery_percent()); hi = LV_MAX(hi, battery_percent()); }
+    }
+    check("+-60 mV around 7800: after a minute it moves by 2 at most", lo >= 67 && hi <= 71 && hi - lo <= 2);
+    int was = settled(7800); reads(7500, false, 60000); check("300 mV lower while driving: held", was == 69 && battery_percent() == was);
+    reads(7500, true, 9000); check("9 s after she stopped: still held", battery_percent() == was);
+    reads(7500, true, 11000); check("then it glides", battery_percent() < was && battery_percent() > 41);
+    reads(7500, true, 50000); check("70 s after: the new level", battery_percent() == 41);
+    reads(0, true, 9000); reads(3000, true, 9000); check("still ignored later", battery_percent() == 41);
+}
+static void battery_on_the_way(void)                   // the display restarted while she drives
+{
+    reads(7400, false, 500); check("starting while she moves: that one reading", battery_percent() == 29);
+    reads(7200, false, 5000); check("  held", battery_percent() == 29);
+    reads(8000, true, 9000); check("  9 s after she stopped: still held", battery_percent() == 29);
+    reads(8000, true, 1500); check("  then replaced, not averaged in", battery_percent() == 85);
+}
+static void as_after_boot(void (*f)(void))             // battery.c keeps its state: each story in a fresh copy of the program
+{
+    int st = 1;
+    fflush(stdout);
+    if (!fork()) { f(); fflush(stdout); _exit(bad != 0); }
+    wait(&st); bad += st != 0;
+}
 int main(int c, char **v)
 {
+    as_after_boot(battery_checks); as_after_boot(battery_on_the_way);
     dir = v[1];
     lv_init();
     lv_tick_set_cb(ms);

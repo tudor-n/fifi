@@ -28,6 +28,7 @@
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "battery.h"
 #include "face.h"
 #include "link.h"
 #include "map.h"
@@ -429,7 +430,7 @@ static esp_err_t h_ws(httpd_req_t *r)
                      "{\"on\":%d,\"st\":%d,\"f\":%d,\"mv\":%d,\"pc\":%d,\"x\":%d,\"y\":%d,\"h\":%d,\"v\":%d,\"fr\":%d,\"l\":%d,\"r\":%d,"
                      "\"why\":%d,\"tof\":%d,\"busy\":%d,\"no\":%d,\"th\":\"%s\","
                      "\"lost\":%d,\"nav\":%d,\"tr\":%d,\"bx\":%d,\"by\":%d,\"ver\":%u,\"vol\":%d,\"li\":%d}",
-                     k.online, k.state, face_now(), k.mv, k.mv > 3000 ? screens_percent(k.mv) : -1, i.x, i.y, i.h, k.speed, k.front, k.left, k.right,
+                     k.online, k.state, face_now(), k.mv, k.mv > 3000 ? battery_percent() : -1, i.x, i.y, i.h, k.speed, k.front, k.left, k.right,
                      k.why, k.flags & 1, !mine, refused, theme_name(), i.lost, i.nav, i.tries, i.bx, i.by, i.ver, set.volume, set.light);
     httpd_ws_frame_t o = {.type = HTTPD_WS_TYPE_TEXT, .payload = (uint8_t *)s, .len = n};
     return httpd_ws_send_frame(r, &o);
