@@ -72,7 +72,36 @@ check("  facing up, back right corner", up === "B: 4 cm from the right edge, 2 c
 const face = h => M.setDown({ ...ex(), starts: { A: [0, 0, h] } }, "A", sh).split(", ").pop();
 check("  the other ways", same([900, 1800, -1800, 150].map(face), ["facing left", "facing towards you", "facing towards you", "turned the way its arrow points"]), [900, 1800, -1800, 150].map(face));
 const two = M.setDown({ ...ex(), rects: [{ k: 1, x0: 500, y0: 500, x1: 900, y1: 900 }, ex().rects[0], { k: 1, x0: -2000, y0: -2000, x1: 2000, y1: 2000 }] }, "A", sh);
-check("  the first desk that holds the point", two === say, two);
+check("  on a small desk inside a big one: the big one's edges", two === "A: 136 cm from the left edge, 174 cm from the front, facing right", two);
+const on = (rects, at, w = "A") => M.setDown({ ...open, rects, starts: { [w]: at } }, w, sh), ARROW = "Put her on A, facing the way its arrow points", away = "facing away from you";
+const down = (w, got, want) => check("  " + w, got === want, got);
+{ const L = [D(-300, -700, 300, 0), D(-300, -20, 900, 700)], back = [L[1], L[0]];                    // 140 cm wide, 60 deep, the left half 120
+  for (const q of [L, back]) down("an L, in its right half" + (q === L ? "" : ", drawn the other way round"), on(q, [0, -90, 0]), `A: 55 cm from the right edge, 22 cm from the back, ${away}`);
+  down("  in its left half, 2 cm from where the right one begins", on(L, [-200, 60, 900], "B"), "B: 56 cm from the left edge, 4 cm from the front, facing left");
+  down("  in the part that sticks out", on(L, [700, 100, 0]), `A: 6 cm from the right edge, 12 cm from the back, ${away}`);
+  const M2 = [D(-900, -700, 300, 0), D(-300, -20, 300, 700)];                                           // it sticks out to the front, on the right
+  down("an L the other way, in its left half", on(M2, [0, 90, 0]), `A: 55 cm from the left edge, 22 cm from the back, ${away}`);
+  down("  across the corner, near the back", on(M2, [200, 0, 1800]), "A: 64 cm from the left edge, 4 cm from the back, facing towards you");
+  down("  across the corner, near the step", on(M2, [-200, 0, 0]), ARROW); }
+{ const side = (a, b) => [D(-300, -700, 300, a), D(-300, b, 300, 700)], long = [D(-300, -700, 300, 700)];
+  for (const [w, q] of [["touching", side(0, 0)], ["overlapping by 5 cm", side(25, -25)]])
+    down(`two desks side by side, ${w}: as one long one`, JSON.stringify([[0, -90, 0], [0, 0, 900], [-200, 40, 1800], [100, 500, -900], [100, -300, 150]].map(p => on(q, p))), JSON.stringify([[0, -90, 0], [0, 0, 900], [-200, 40, 1800], [100, 500, -900], [100, -300, 150]].map(p => on(long, p))));
+  down("  5 cm apart, at the gap", on(side(-25, 25), [0, -90, 0]), ARROW);
+  down("  5 cm apart, at the other end", on(side(-25, 25), [0, -600, 0]), `A: 4 cm from the right edge, 22 cm from the back, ${away}`); }
+{ const step = [D(-300, -700, 300, 0), D(-300, 0, 500, 700)];
+  down("a step behind her, within her width", on(step, [100, 0, 0]), ARROW);
+  down("  turned left: the step is at her side", on(step, [200, 0, 900]), ARROW);
+  down("  turned round", on(step, [200, 0, 1800]), ARROW);
+  down("  beside her, not behind her", on(step, [200, 59, 0]), `A: 58 cm from the left edge, 22 cm from the back, ${away}`);
+  down("  1 mm of her behind the step", on(step, [200, 58, 0]), ARROW);
+  down("  the front is nearer, and straight", on(step, [-200, 0, 0]), `A: 64 cm from the left edge, 4 cm from the front, ${away}`);
+  down("a notch in the edge, narrower than she is", on([D(-300, -700, 300, 700), D(300, -700, 400, -20), D(300, 20, 400, 700)], [200, 0, 0]), ARROW); }
+{ // turned by 90 and 180 degrees: the whole desk with her on it, turned, gives the same distances under other names
+  const L = [D(-300, -700, 300, 0), D(-300, -20, 900, 700)], turn = r => ({ k: 1, x0: -r.y1, y0: r.x0, x1: -r.y0, y1: r.x1 });
+  let q = L, [x, y] = [0, -90]; const said = [];
+  for (const h of [0, 900, 1800, -900]) { said.push(on(q, [x, y, h])); q = q.map(turn); [x, y] = [-y, x]; }
+  down("the L and she turned together", said.join("; "), ["55 cm from the right edge, 22 cm from the back, facing away from you", "22 cm from the left edge, 55 cm from the back, facing left",
+    "55 cm from the left edge, 22 cm from the front, facing towards you", "22 cm from the right edge, 55 cm from the front, facing right"].map(t => "A: " + t).join("; ")); }
 const none = M.setDown({ ...ex(), rects: [] }, "A", sh);
 check("  no desk", none === "Put her on A, facing the way its arrow points", none);
 
@@ -161,6 +190,22 @@ check("  damaged: throws", cut3.length === 0 && throws(() => M.unpackLines(ab(LL
     maps.some(m => Buffer.byteLength(m.name) === 48 && [...m.name].length === 16) && maps.some(m => m.dock) && maps.some(m => !m.dock) && erase.some(e => e?.length === 500) && erase.some(e => e?.length === 0) && erase.includes(undefined));
   check("300 random start points: MapDef.fits = mapdef_fits", fitsDiffer.length === 0, "seed", seed, fitsDiffer.slice(0, 5));
   check(`  both answers happen (${yes} fit, ${300 - yes} don't)`, yes >= 60 && yes <= 240);
+  // the words against walking out from her shell, 1 mm at a time, on every mm of its width
+  const wrong = []; let told = 0, arrow = 0;
+  for (let n = 0; n < 400; n++) {
+    const one = () => { const x0 = 10 * int(-40, 20), y0 = 10 * int(-40, 20); return D(x0, y0, x0 + 10 * int(20, 50), y0 + 10 * int(20, 50)); }, desks = some(int(1, 4), one), d = pick(desks);
+    const at = [int(d.x0, d.x1), int(d.y0, d.y1), pick([0, 900, -900, 1800])], t = on(desks, at); if (!M.fits({ ...open, rects: desks }, at, sh)) { n--; continue; }
+    const [f, b, l, r] = { 0: [59, 80, 59, 59], 900: [59, 59, 80, 59], "-900": [59, 59, 59, 80], 1800: [80, 59, 59, 59] }[at[2]], desk = (x, y) => desks.some(q => x > q.x0 && x < q.x1 && y > q.y0 && y < q.y1);
+    const walk = (from, dir, lo, hi, is) => {                                    // is(out, across). -> [mm to the first end, the same everywhere and nothing behind it]
+      const ends = [], more = []; for (let a = lo + .5; a < hi; a++) { let v = 0; while (is(from + dir * (v + .5), a)) v++; ends.push(v); for (let w = v + .5; w < 1000; w += 5) if (is(from + dir * w, a)) more.push(w); }
+      return [Math.min(...ends), Math.max(...ends) === Math.min(...ends) && !more.length]; };
+    const xy = (o, a) => desk(a, o), yx = (o, a) => desk(o, a), [x, y] = at, L = walk(y + l, 1, x - f, x + b, xy), R = walk(y - r, -1, x - f, x + b, xy), F = walk(x - f, -1, y - r, y + l, yx), B = walk(x + b, 1, y - r, y + l, yx);
+    if (L[0] === R[0] || F[0] === B[0]) { n--; continue; }                        // in the very middle either one is right
+    const [s1, w1] = L[0] <= R[0] ? [L, "left edge"] : [R, "right edge"], [s2, w2] = F[0] <= B[0] ? [F, "front"] : [B, "back"], [, c1, e1, c2, e2] = t.match(/^A: (\d+) cm from the (.*?), (\d+) cm from the (.*?), facing/) ?? [];
+    const good = s1[1] && s2[1] ? e1 === w1 && e2 === w2 && Math.abs(10 * c1 - s1[0]) <= 5 && Math.abs(10 * c2 - s2[0]) <= 5 : t === ARROW;      // 5 mm: either way
+    if (!good) wrong.push([desks, at, t, [s1, w1, s2, w2]]); s1[1] && s2[1] ? told++ : arrow++;
+  }
+  check(`400 random groups of desks: the distances are right (${told}), or it's only the arrow (${arrow})`, !wrong.length && told > 100 && arrow > 40, "seed", seed, wrong.length, JSON.stringify(wrong[0]));
   const took = refusedByBoth.filter(([, m]) => { const r = answer(0); return r.d.length || !throws(() => M.unpack(M.pack(m).buffer)); }).map(q => q[0]);
   check("what's over a limit: both refuse it", took.length === 0 && p === out.length, took);
 }

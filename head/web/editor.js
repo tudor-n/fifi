@@ -9,7 +9,7 @@
 const Editor = (() => {
   "use strict";
   const DESK = 1, THING = 2, EDGE = 3, STEPS = 50, L = MapDef.limits, FAR = L.coord;
-  const MOVING = "Not while she's moving", FAILED = "Not saved. Try again", TIP = "Tap Line again to select";
+  const MOVING = "Not while she's moving", FAILED = "Not saved. Try again", FULL = "10 maps is the most. Delete one first", TIP = "Tap Line again to select";
   const HTML = `<style>
 #edit{gap:8px}
 #edit .head{gap:8px;padding:0}
@@ -367,37 +367,38 @@ const Editor = (() => {
     }
     return null;
   }
-  async function deliver(me) {
+  async function deliver(me, d) {
     if (unsure) {
       const q = await arrived(unsure.map, me);
       if (q === undefined || o !== me) return;
-      const all = q && unsure.core === core(); unsure = null;
-      if (q) { m.i = q.i; m.rev = q.rev; }
+      const all = q && unsure.core === core(), isNew = unsure.map.i === 255; unsure = null;
+      if (q) { m.i = q.i; m.rev = q.rev; m.name = q.name; }
+      if (q && isNew) { me.learned = null; if (tool === "erase") tool = null; paint(); }      // what she learned stays with the old one
       if (all) return { r: "ok" };
     }
-    const was = { map: copy(m), core: core() }; unsure = was;
-    const a = await me.onSave(MapDef.pack(m, me.learned ? gone : []));
+    unsure = { map: copy(d), core: core() };
+    const a = await me.onSave(MapDef.pack(d, d === m && me.learned ? gone : []));
     if (o === me && a && a.r !== "lost") unsure = null;
     return a;
   }
-  async function save() {
+  async function save(d = m) {                           // d: what goes to her. The drawing itself, or it as a new map
     if (!free()) return;
     cancel();
     if (!typed(true) || unfit.length) return;            // not the size that was typed: first to be read, the next Save sends it
     const me = o; let a; busy = true; note = ""; refresh();
-    try { a = await deliver(me); } catch (_) { }         // as good as no answer
+    try { a = await deliver(me, d); } catch (_) { }      // as good as no answer
     if (o !== me) return;                                // closed meanwhile
     busy = false; const r = a ? a.r : "lost";
     if (r === "ok") { done(); return; }
-    if (r === "old") ask("Changed on another phone. Save as a new map?", [["Not now"], ["Save as new", asNew]]); else note = r === "moving" ? MOVING : FAILED;
+    const other = r === "old" ? "Changed on another phone." : r === "bad" && d.i !== 255 ? "This map was deleted on another phone." : "";
+    if (other) ask(other + " Save as a new map?", [["Not now"], ["Save as new", asNew]]); else note = r === "moving" ? MOVING : r === "full" ? FULL : FAILED;
     if (note === MOVING) setTimeout(() => { if (o === me) stands(); }, 2000);      // she may have stood again before the phone saw her move
     refresh();
   }
   function asNew() {
     const fit = end => { const c = [...m.name]; while (c.length + end.length > L.name || new TextEncoder().encode(c.join("") + end).length > L.nameBytes) c.pop(); return c.join("") + end; };
     let n = 2; while (o.names.includes(fit(" " + n))) n++;
-    m.name = fit(" " + n); m.i = 255; m.rev = 0; base = null;                  // not hers yet, so it counts as changed
-    o.learned = null; tool = null; paint(); refresh(); save();                 // what she learned stays with the old one
+    save({ ...copy(m), name: fit(" " + n), i: 255, rev: 0 });                  // the drawing stays the old map until that has worked
   }
   function close() { if (o) { o = null; root.replaceChildren(); } }
   function done() { const f = o.onClose; close(); if (f) f(); }
@@ -421,7 +422,7 @@ const Editor = (() => {
       on("#edel", () => change(() => { if (!sel) return; if (sel.t === "starts") delete m.starts[sel.k]; else m[sel.t].splice(sel.k, 1); sel = null; }), true);
       on("#esize", typing);
       $("#etype").onsubmit = e => { e.preventDefault(); if (free()) typed(true); };
-      $("#esave").onclick = save; $("#eback").onclick = () => Editor.leave();
+      $("#esave").onclick = () => save(); $("#eback").onclick = () => Editor.leave();
       listen(); refresh(); loop(o);
     },
     close, changed,

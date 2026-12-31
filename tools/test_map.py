@@ -7,18 +7,18 @@ import sim_fifi
 subprocess.run([FW + "/../head/sim/map/build.sh", B], check=True, stderr=subprocess.DEVNULL)
 NAV = ["none", "going", "there", "near", "no way", "gave up", "stopped", "short"]
 BOXES = {"desk": 1, "thing": 2}; LINES = {"wall": 2, "edge": 3}
-def mapdef(shapes, learn):      # "D": shapes = {"desk" / "thing": [(x0, y0, x1, y1)], "wall" / "edge": [[(x, y), ...]]}, one start point A = 0, 0, 0
+def mapdef(shapes, learn, starts={0: (0, 0, 0)}):      # "D": shapes = {"desk" / "thing": [(x0, y0, x1, y1)], "wall" / "edge": [[(x, y), ...]]}, starts = {letter: (x, y, h)}, 0 = A
     k = shapes or {}; r = [(BOXES[n], q) for n in BOXES for q in k.get(n, ())]; l = [(LINES[n], q) for n in LINES for q in k.get(n, ())]
-    return b"D\1\0" + struct.pack("<BHB", learn, 0, 1) + b"T" + bytes([len(r)]) + b"".join(struct.pack("<Bhhhh", n, *q) for n, q in r) + bytes([len(l)]) + b"".join(bytes([n, len(q)]) + b"".join(struct.pack("<hh", *p) for p in q) for n, q in l) + b"\1\0" + bytes(6) + b"\0"
+    return b"D\1\0" + struct.pack("<BHB", learn, 0, 1) + b"T" + bytes([len(r)]) + b"".join(struct.pack("<Bhhhh", n, *q) for n, q in r) + bytes([len(l)]) + b"".join(bytes([n, len(q)]) + b"".join(struct.pack("<hh", *p) for p in q) for n, q in l) + bytes([len(starts)]) + b"".join(struct.pack("<Bhhh", c, *q) for c, q in starts.items()) + b"\0"
 class Head:
     """Plays the display: reads the shared memory every 40 ms, passes on what map.c sends (0.3 s later: planning takes time)."""
     n = 0
-    def __init__(s, load=None, shapes=None, learn=1):
+    def __init__(s, load=None, shapes=None, learn=1, **k):
         Head.n += 1; so = "%s/map%d.so" % (B, Head.n); subprocess.run(["cp", B + "/map.so", so]); s.c = ctypes.CDLL(so); s.c.map_go.restype = s.c.map_init.restype = s.c.map_same.restype = s.c.map_worth_saving.restype = ctypes.c_bool      # own copy = fresh variables
         s.c.map_init(); s.fronts = s.last = 0; s.q = []; s.beat = None; s.t = 0; s.due = 0; s.sent = []; s.modes = []; s.edges = s.edge = 0; s.watch = None; s.fw = s.c
-        assert s.load(shapes, learn, load)
-    def load(s, shapes=None, learn=1, cells=None): d = mapdef(shapes, learn); return s.c.t_load(d, len(d), cells, len(cells or b""))
-    def shapes(s, shapes=None, learn=1): d = mapdef(shapes, learn); s.c.t_shapes(d, len(d))
+        assert s.load(shapes, learn, load, **k)
+    def load(s, shapes=None, learn=1, cells=None, unread=False, **k): d = mapdef(shapes, learn, **k); return s.c.t_load(d, len(d), cells, -1 if unread else len(cells or b""))
+    def shapes(s, shapes=None, learn=1, **k): d = mapdef(shapes, learn, **k); s.c.t_shapes(d, len(d))
     def put(s, x=0, y=0, h=0): return s.c.t_put(x, y, h)
     def erase(s, *pts): s.c.map_erase(b"".join(struct.pack("<hh", *p) for p in pts), len(pts))
     def info(s): a = (ctypes.c_int * 9)(); s.c.t_info(a); return dict(zip("x y h lost nav tries bx by ver".split(), a))
@@ -301,6 +301,20 @@ q = tilted(*[(hl.DRIVE, 160, a, 1) for a in range(0, 901, 100)], (hl.IDLE, 160, 
 q = tilted((hl.DRIVE, 165, 0, 1), (hl.STOPPED, 165, 0, 1)); check("  lifted, one more heartbeat: known", q == (1, 1, 1, 160), q)
 q = tilted((hl.STOPPED, 160, 0, 1), (hl.BOOT, 0, 0, 0), (hl.IDLE, 0, 0, 2), (hl.IDLE, 0, 0, 2)); check("  ... and switched off and on: known", q == (1, 1, 1, 160), q)
 h = Head(shapes={"desk": [D]}); idle(h); check("switch-on with a drawn map: asks", h.info()["lost"] == 1 and not h.c.map_go(600, 0, 1))
+# an empty map begins where she stands only if its one start point is A at 0, 0, 0. Anything else: she asks, never "0, 0, 0" by herself
+late = lambda h: [h.c.t_feed(st, 0, fl, 0, 0, 0, 255, 0, 0) for st, fl in ((hl.BOOT, 0), (hl.IDLE, 0), (hl.IDLE, 1 | 9 << 1), (hl.IDLE, 1 | 9 << 1))]
+for what, st, asks in (("A somewhere else", {0: (0, 500, 0)}, 1), ("A at 0, 0, 0 and B", {0: (0, 0, 0), 1: (0, 500, 0)}, 1), ("no start point", {}, 1), ("only B, at 0, 0, 0", {1: (0, 0, 0)}, 1),
+                       ("A at 0, 0, 0, turned", {0: (0, 0, 900)}, 1), ("only A, at 0, 0, 0", {0: (0, 0, 0)}, 0)):
+    got = []
+    for on_ in (idle, late):
+        h = Head(starts=st, learn=0); on_(h); i = h.info(); got.append((i["lost"], h.c.t_same_ok(), int(h.c.map_same()), int(h.c.map_go(300, 0, 1)), i["x"], i["y"], i["h"]))
+    check("switch-on, empty map, %s: %s" % (what, "asks" if asks else "she's there"), all(g == ((1, 0, 0, 0, 0, 0, 0) if asks else (0, 1, 1, 1, 0, 0, 0)) for g in got), got)
+h = Head(starts={0: (0, 500, 0)}); idle(h); check("  put on A at 0, 500: there, and she goes", h.put(0, 500, 0) and h.info()["y"] == 500 and not h.info()["lost"] and h.c.map_go(300, 0, 1), h.info())
+h = Head(); h.shapes(starts={0: (0, 500, 0)}); idle(h); check("  A moved on the phone before her body answers: asks", h.info()["lost"] == 1)
+h = Head(starts={0: (0, 500, 0)}); h.shapes(); idle(h); check("  moved to 0, 0, 0: she's there", h.info()["lost"] == 0)
+h = Head(unread=True); idle(h); check("  what she learned there can't be read: asks", h.info()["lost"] == 1 and not h.c.map_same())
+class Bare(Head): load = lambda s, *a, **k: True      # map_load() had no memory
+h = Bare(); idle(h); a = h.info()["lost"]; h = Bare(); h.shapes(); late(h); check("  the map couldn't be loaded: asks, also when it's saved from the phone after that", a == 1 and h.info()["lost"] == 1 and not h.c.map_same(), a, h.info())
 # ... just while she works out a way on the old one: at every UNLOCK of map_tick() another task stops her, changes the map and sends her off again
 new = mapdef({"thing": [Q]}, 1); ok = []
 for k in range(1, 6):
