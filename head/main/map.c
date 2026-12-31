@@ -62,6 +62,7 @@ static bool blind, dirty, known, stuck_seen, front_seen;
 static bool learn = true, shapes, shaped;       // auto learn; this map has shapes; ... when the planner took them
 static bool found;                              // cell / odds have something keep doesn't have (yet)
 static bool just_on = true;                     // the first contact after the switch-on isn't over
+static bool whole, from_0;                      // what she learned on this map is known; its only start point is A at 0, 0, 0
 static int short_n;                             // edges in this trip where the drawing says desk
 static uint8_t epoch, last_state, last_why;
 static int hx, hy, hh;                          // last good pose in her own numbers
@@ -184,7 +185,7 @@ static void see(const body_t *b)
     epoch = ep;
     hx = b->x; hy = b->y; hh = b->h;
     if (fresh) {
-        bool empty = just_on && !shapes;        // nothing to be wrong about: the map begins where she stands
+        bool empty = just_on && whole && from_0 && !shapes;      // nothing to be wrong about: the map begins where she stands
         for (int i = 0; i < NN && empty; i++) empty = !cell[i];
         known = true;
         if (empty) { place_now(0, 0, 0); I.lost = false; I.same_ok = true; }
@@ -635,6 +636,8 @@ static void take_over(const mapdef_t *d, uint8_t **grid)        // under LOCK. *
     drawn = *grid;
     *grid = old;
     shapes = d->n_rect || d->n_line;
+    const spot_t *a = &d->start[0];
+    from_0 = d->starts == 1 && !a->x && !a->y && !a->h;
     learn = d->learn;
     danger++;                                   // is her way still free?
     I.ver++;
@@ -743,6 +746,7 @@ bool map_load(const mapdef_t *d, const uint8_t *cells, int len)
             take_over(d, &g);
             forget();
             if (known) just_on = false;
+            whole = len >= 0;
             dirty = false;
             way_n = 0;
             short_n = 0;

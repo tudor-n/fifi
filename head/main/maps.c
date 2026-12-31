@@ -178,14 +178,14 @@ void maps_start(void)
         int nr = store_map_nr();
         cur = is(nr) ? nr : first;
         n = read_rec(REC_CELLS + cur, work, MAP_PACK_MAX);
-        loaded = map_load(&map[cur].def, work, n > 0 ? n : 0);
+        loaded = map_load(&map[cur].def, work, n);
     } else {                                        // the first start with this version
         cur = free_place();
         if (cur < 0) cur = 0;                       // no flash at all: only in memory
         empty(scratch, "My map");
         put_in(cur, scratch);
         n = locked ? 0 : store_old_map(work, MAP_PACK_MAX);
-        loaded = map_load(&map[cur].def, work, n > 0 ? n : 0);
+        loaded = map_load(&map[cur].def, work, n);
         // saved like everything else, by map_task: her cells first, the definition last, so a switch-off in between just does it again
         if (n > 0 && !keep_learned()) n = -1;
         if (n < 0) map[cur].save = map[cur].old_cells = false;      // the old map may be there: the next start looks again

@@ -103,8 +103,10 @@ esp_err_t nvs_commit(nvs_handle_t n)
 typedef struct block { struct block *next, *prev; } block_t;
 static block_t blocks = {&blocks, &blocks};
 static int live;
+static bool no_grid;                    // no room for a whole map's cells
 void *t_alloc(size_t n)
 {
+    if (no_grid && n == MAP_N * MAP_N) return NULL;
     block_t *b = calloc(1, sizeof *b + n);
     b->next = blocks.next; b->prev = &blocks;
     b->next->prev = blocks.next = b;
@@ -122,6 +124,7 @@ void t_free(void *p)
 
 // ---- switched on; time
 static const char *dir;
+static bool tight;                      // the next start has no memory for the map she's on
 static void boot(void)
 {
     static void *so;
@@ -142,8 +145,9 @@ static void boot(void)
 #undef X
     h.map_init();
     in_start = true;
+    no_grid = tight;
     h.maps_start();
-    in_start = false;
+    in_start = no_grid = tight = false;
 }
 static void feed(void) { if (body.online) h.map_feed(&body); }
 static void run(int ms)                 // map_task and the link
@@ -446,6 +450,26 @@ static void putting(void)
     check("no such map", h.maps_use(9) == M_BAD && h.maps_use(-1) == M_BAD && h.maps_use(10) == M_BAD && h.maps_delete(9) == M_BAD && h.maps_copy(255) == M_BAD && !h.maps_get(-1, buf) && !h.maps_get(10, buf));
     quiet(); boot(); on();
     check("the map she was on is the one after a restart, and she's lost", h.maps_state().cur == i && h.map_info().lost);
+}
+// She places herself only on a map that begins where she stands: nothing drawn, nothing learned, A at 0, 0, 0 and no other start point
+static void switched_on(void)
+{
+    mapdef_t d = {.starts = 1, .start = {{0, 500, 0}}, .name = "Floor"};
+    fresh(); boot(); on(); quiet(); boot(); on();
+    check("off and on, on \"My map\": she's at 0, 0, 0 as before", blank(0) && !h.map_info().lost && !h.map_info().x && !h.map_info().y && !h.map_info().h);
+    tight = true; boot(); on();
+    check("  no memory for it at the start: she's lost", h.map_info().lost && !h.map_info().same_ok && blank(0));
+    int i = -1;
+    boot(); on(); save(&d, 255, NULL, 0, &i); h.maps_use(i); run(3000); h.maps_put(0); quiet(); boot(); on();
+    check("a floor with A at 0, 500, nothing learned: after a restart she's lost on it", h.maps_state().cur == i && h.map_info().lost && !h.map_info().same_ok && !h.map_go(300, 0, 1));
+    check("  put on A: at 0, 500", h.maps_put(0) == M_OK && !h.map_info().lost && !h.map_info().x && h.map_info().y == 500);
+    h.maps_new_here(); run(3000); int c = h.maps_state().cur; bool knew = !h.map_info().lost;
+    quiet(); boot(); on();
+    check("new map by driving, not driven yet: she knows it, also after a restart", c > i && knew && h.maps_state().cur == c && !h.map_info().lost);
+    for (int k = 0; k < MAPS; k++) if (k != 0) h.maps_delete(k), run(3000);
+    h.maps_put(0); drive(200); quiet(); wear(REC_CELLS); fake_bad_at = worn; worn = worn_end = 0; boot(); on();
+    check("what she learned can't be read at the start: lost, not at 0, 0, 0", count() == 1 && blank(0) && h.map_info().lost && !h.map_info().same_ok);
+    fake_bad_at = -1;
 }
 static bool two_or_one(void) { return blank(0) && (count() == 1 || (count() == 2 && !strcmp(name(1), "Desk"))) && !k_of(1); }
 static void del1(void) { h.maps_delete(1); }
@@ -830,6 +854,7 @@ int main(int argc, char **argv)
     saving();
     while_moving();
     putting();
+    switched_on();
     deleting();
     copying();
     driving();

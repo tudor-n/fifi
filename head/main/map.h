@@ -23,7 +23,9 @@ void map_tick(void);                            // ~10 x a second, own task: pla
 bool map_go(int x, int y, uint8_t mode);        // B, mode 1 crawl, 2 normal (only over ground she already knows)
 void map_stop(void);
 bool map_load(const mapdef_t *d, const uint8_t *cells, int len);    // another map. cells: from map_pack_cells(), len 0 (or damaged) = nothing
-                                                // learned yet. false = a trip is on (or no memory), nothing changed. Else she's lost on it
+                                                // learned yet, -1 = can't be read. false = a trip is on (or no memory), nothing changed. Else
+                                                // she's lost on it. Only at the switch-on, with nothing drawn or learned and no start point
+                                                // but A at 0, 0, 0, the first heartbeat puts her there
 void map_shapes(const mapdef_t *d);             // the shapes or auto learn of the map she's on changed: her place stays
 bool map_put(spot_t s);                         // she stands here. false = a trip is on, or her body was never heard
 bool map_same(void);                            // she wasn't moved. false = the old place isn't known (or as above)
