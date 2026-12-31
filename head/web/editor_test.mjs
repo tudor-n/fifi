@@ -16,18 +16,19 @@ const prep = () => js(`(() => {
     const w = new WebSocket("ws://" + location.host + "/ws"), end = v => { done(v); w.close(); }; w.binaryType = "arraybuffer"; setTimeout(end, 3000, { r: "lost" });
     w.onopen = () => w.send(m); w.onmessage = e => end(typeof e.data === "string" ? JSON.parse(e.data) : e.data); });
   window.saveIt = b => typeof sendMap === "function" ? sendMap(b) : tellHer(b);
+  window.askIt = async t => { const a = await tellHer(t); return !a || a.r ? null : t === "n" ? a : MapDef.unpack(a); };      // as the page's (R13)
   window.openIt = async (map, names, cells) => {
     let learned = null;
     if (cells) { const b = await tellHer("m"), d = new DataView(b); learned = { x0: d.getInt16(2, true), y0: d.getInt16(4, true), w: d.getInt16(6, true), h: d.getInt16(8, true), u: new Uint8Array(b, 10) }; }
     Editor.close(); history.pushState("edit", ""); showIt(); shut = 0;
-    Editor.open(map, { sh: [80, 59, 59], names, learned, moving: () => !!S && ([2, 3, 8].includes(S.st) || S.nav === 1), onSave: b => saveIt(b), onClose: () => { shut++; } });
+    Editor.open(map, { sh: [80, 59, 59], names, learned, moving: () => !!S && ([2, 3, 8].includes(S.st) || S.nav === 1), onSave: b => saveIt(b), ask: t => askIt(t), onClose: () => { shut++; } });
   };
 })()`);
 await prep();
 const last = () => { const b = got.findLast(g => Buffer.isBuffer(g) && g[0] === 68); return b && M.unpack(b); };
 const saves = () => got.filter(g => Buffer.isBuffer(g)).length, off = s => js(`!!document.querySelector(${str(s)})?.disabled`), say = () => txt("#esay");
 const edit = async (map = null, cells = false, names = book().maps.map(m => m.name)) => { got.length = 0; await js(`openIt(${str(map)}, ${str(names)}, ${cells})`); await sleep(350); };
-const save = async () => { await tap("#esave"); await sleep(250); return last(); };
+const save = async () => { await tap("#esave"); await sleep(250); return last() ?? { rects: [{}, {}, {}], lines: [], starts: {}, erase: [] }; };      // nothing sent: the checks fail, the run goes on
 const isOpen = () => js(`!!document.querySelector("#esave")`);
 // the map's point on the screen: x up, y left
 const px = async (x, y) => { const [vx, vy, k, l, t, w, h] = await js(`(()=>{const c=document.querySelector("#edit canvas"),b=c.getBoundingClientRect();return[...c.dataset.view.split(",").map(Number),b.left,b.top,b.width,b.height]})()`); return [l + w / 2 - (y - vy) * k, t + h / 2 - (x - vx) * k]; };
@@ -62,6 +63,16 @@ await type(1, "9999"); for (const t of ["keyDown", "keyUp"]) await cdp("Input.di
 check("typed 9999, Enter: 600 is the most", await txt("#esize") === "20 x 600 cm", await txt("#esize"), await say());
 { const m = await save(); check("  as it arrives", rect(m.rects[0]) === "-3000,-100,3000,100", rect(m.rects[0])); }
 
+// Save, or a tap on the drawing, with the fields still open: never another size than the one typed without saying so
+fresh(plain()); await edit(book().maps[0]); await poke(await px(0, 0)); await tap("#esize"); await type(0, "1.2 m"); await tap("#esave");
+check("1.2 m, then Save: said, stays open, not sent", await say() === "Type a number, in cm" && saves() === 0 && await isOpen() && await js(`!document.querySelector("#etype").hidden`), await say(), saves());
+await type(0, "15"); await tap("#esave"); check("  15, then Save: 20 is the smallest, not sent yet", (await say()).includes("20 cm is the smallest") && saves() === 0 && await isOpen() && await txt("#esize") === "20 x 60 cm", await say(), saves());
+{ const m = await save(); check("  the next Save sends it", saves() === 1 && m && rect(m.rects[0]) === "-300,-100,300,100" && !(await isOpen()), m && str(m.rects)); }
+fresh(plain()); await edit(book().maps[0]); await poke(await px(0, 0)); await tap("#esize"); await type(0, "15"); await poke(await px(-900, 0)); check("  15, then a tap on the drawing: still readable", (await say()).includes("20 cm is the smallest") && await txt("#esize") === "20 x 60 cm", await say());
+await tap("#esize"); await type(1, "7"); await tap("#elearn"); check("  15, then another button: too", (await say()).includes("20 cm is the smallest"), await say());
+await tap("#esize"); await type(0, "1.2 m"); await poke(await px(-900, 0)); check("  what can't be read is dropped, and that's said", (await say()).startsWith("Not a number") && await txt("#esize") === "20 x 20 cm", await say());
+await js("Editor.close()");
+
 // ---- things on it ----
 fresh(plain()); await edit(book().maps[0]);
 await tool("thing"); check("obstacle: 20 x 20 in the middle, selected", await txt("#esize") === "20 x 20 cm", await txt("#esize")); await shot("obstacle");
@@ -75,6 +86,31 @@ fresh(plain({ rects: [DESK, { k: 2, x0: 0, y0: 0, x1: 10, y1: 10 }] })); await e
 { const [x, y] = await px(5, 5), k = await scale(); await drag([x, y], [x + 100 * k, y]); await drag([x + 100 * k + 44, y], [x + 144 * k + 44, y]);
   const m = await save(); check("  moved, and pulled wider at its handle", rect(m.rects[1]) === "0,-140,10,-90", rect(m.rects[1])); }
 await edit(book().maps[0]); await poke(await px(5, -115)); await tap("#edel"); { const m = await save(); check("Delete takes only that one", m.rects.length === 1 && m.rects[0].k === 1, str(m.rects)); }
+
+// what's next to a selected small one comes before its handles, except right at a handle
+fresh(plain({ starts: { A: [0, -250, 0] } })); await edit(book().maps[0]); await tool("thing"); await move([0, -250], [-150, -400]);
+{ const m = await save(); check("start point beside a selected obstacle: it moves, the obstacle stays", str(m.starts.A) === "[-150,-400,0]" && rect(m.rects[1]) === "-100,-100,100,100", str(m.starts), str(m.rects[1])); }
+fresh(plain({ rects: [DESK, { k: 2, x0: -50, y0: -50, x1: 50, y1: 50 }, { k: 2, x0: -50, y0: -310, x1: 50, y1: -210 }] })); await edit(book().maps[0]); await poke(await px(0, 0)); await move([0, -260], [200, -260]);
+{ const m = await save(); check("  an obstacle too", rect(m.rects[2]) === "150,-310,250,-210" && rect(m.rects[1]) === "-50,-50,50,50", str(m.rects)); }
+fresh(plain({ starts: { A: [0, -330, 0] } })); await edit(book().maps[0]); await tool("thing"); { const [x, y] = await px(0, 0), k = await scale(); await drag([x + 46, y], [x + 46 + 100 * k, y]);
+  const m = await save(); check("  at its handle: that one", str(m.starts.A) === "[0,-330,0]" && rect(m.rects[1]) === "-100,-200,100,100", str(m.starts), str(m.rects[1])); }
+
+// the size label leaves the handles alone, above and below
+fresh(plain()); await edit(book().maps[0]); await tool("thing");
+for (const [where, x] of [["above", 0], ["below", 1200]]) {
+  if (x) await move([0, 0], [x, 0]); const [, y, , h] = await mid("#esize"), k = await scale(), c = (await px(x, 0))[1], f = Math.max(44, 100 * k);
+  check(`label ${where}: 44 px from the frame`, x ? y - c - f >= 43.9 && y > c : c - f - y >= 43.9, y, c, f, h); }
+
+// a drag to the border, and one that's taken away
+fresh(plain({ rects: [{ k: 1, x0: -1500, y0: -2500, x1: 1500, y1: 2500 }, { k: 2, x0: -100, y0: -100, x1: 100, y1: 100 }] })); await edit(book().maps[0]); await move([0, 0], [0, -4000]); await shot("border");
+await poke(await px(1000, 1000)); { const a = await px(0, 2500); await drag(a, [2, a[1]]); } await move([1500, 0], [6000, 0]);
+{ const m = await save(); check("nothing goes past 300 cm, moved or pulled", rect(m.rects[1]) === "-100,-3000,100,-2800" && rect(m.rects[0]) === "-1500,-2500,3000,3000", str(m.rects)); }
+fresh(plain()); await edit(book().maps[0]); await tool("thing"); { const a = await px(0, 0); await touch("touchStart", [a]); for (let i = 1; i < 6; i++) await touch("touchMove", [[a[0] + 12 * i, a[1]]]); await touch("touchCancel", []); await sleep(100);
+  const m = await save(); check("touch taken away by the phone: back where it was", rect(m.rects[1]) === "-100,-100,100,100", rect(m.rects[1])); }
+// a finger whose end never came doesn't turn the next one into a pinch
+fresh(plain()); await edit(book().maps[0]); await tool("thing"); { const [x, y] = await px(-250, 600);
+  await js(`document.querySelector("#edit canvas").dispatchEvent(new PointerEvent("pointerdown", { pointerId: 77, isPrimary: true, bubbles: true, pointerType: "touch", clientX: ${x}, clientY: ${y} }))`); await sleep(60); await poke(await px(0, 0)); await move([0, 0], [100, 0]);
+  const m = await save(); check("a lost touch end doesn't block the next touch", rect(m.rects[1]) === "0,-100,200,100", rect(m.rects[1])); }
 
 // ---- start points ----
 fresh(plain()); await edit(book().maps[0]); await tool("start"); await shot("start");
@@ -97,10 +133,14 @@ const stroke = async (n, f) => { await touch("touchStart", [f(0)]); for (let i =
   check("an edge, then an obstacle", m.lines.length === 2 && l.k === 3 && q.k === 2, str(m.lines)); check("  where the finger went, thinned", l.p.length >= 3 && l.p.length < 8 && d(l.p[0], 300, -400) < 6 && d(l.p.at(-1), 0, -700) < 6 && l.p.some(p => d(p, 200, -550) < 12), str(l.p)); }
 await edit(book().maps[0]); await tool("line"); { const [x, y] = await px(0, 0); await stroke(400, u => [x + 150 * Math.sin(u * 91), y + 100 * Math.cos(u * 67)]); await poke([x, y]);
   const m = await save(); check("a scribble: at most 60 points; a tap draws nothing", m.lines.length === 3 && m.lines[2].p.length <= 60 && m.lines[2].p.length > 20, m.lines.length, m.lines[2]?.p.length); }
+await edit(book().maps[0]); await tool("line"); await poke(await px(100, -625)); check("Line on, a tap on a line: how to select it", (await say()).includes("Tap Line again") && !(await js("Editor.changed()")), await say()); await shot("line-hint"); await tool("line");
 await edit(book().maps[0]); await poke(await px(100, -625)); check("a tap on a line selects it", (await say()).startsWith("An edge"), await say()); await tap("#edel"); check("  and Delete", (await save()).lines.length === 2);
 
 // ---- erase ----
 fresh(plain({ learn: 1 })); wall(100, -300, 120, 300, 2); await edit(book().maps[0], true); await shot("learned");
+const ink = async (x, y) => { const [vx, vy, k] = (await js(`document.querySelector("#edit canvas").dataset.view`)).split(",").map(Number); return js(`(()=>{const c=document.querySelector("#edit canvas"),r=c.width/c.clientWidth;return[...c.getContext("2d").getImageData((c.clientWidth/2-(${(y - vy) * k}))*r,(c.clientHeight/2-(${(x - vx) * k}))*r,1,1).data].slice(0,3).reduce((a,b)=>a+b)})()`); };
+{ await tool("thing"); await move([0, 0], [-150, 0]); await poke(await px(-290, 600)); const [drawn, learned] = [await ink(-150, 0), await ink(110, 200)]; await tool("erase"); await sleep(60);
+  check("Erase on: what's drawn gets faint, what she learned doesn't", await ink(-150, 0) < drawn * .7 && await ink(110, 200) === learned, drawn, await ink(-150, 0), learned, await ink(110, 200)); await shot("erase-on"); await tool("erase"); await tap("#eundo"); await tap("#eundo"); }
 { await tool("erase"); const [x, y] = await px(110, 200), [x2] = await px(110, 0); await touch("touchStart", [[x, y]]); for (let i = 1; i <= 10; i++) await touch("touchMove", [[x + (x2 - x) * i / 10, y]]); await sleep(60); await shot("erase"); await touch("touchEnd", []); await sleep(100);
   await stroke(10, u => [x + (x2 - x) * 1.8 - u * 20, y]); await tap("#eundo"); await shot("erased");
   const m = await save(), e = m.erase; check("erase: a point every 20 mm, the undone stroke isn't in it", (e.length === 10 || e.length === 11) && e.every(p => Math.abs(p[0] - 110) < 4 && p[1] < 205 && p[1] > -5) && e.slice(1).every((p, i) => Math.abs(Math.hypot(p[0] - e[i][0], p[1] - e[i][1]) - 20) < 1.5), str(e));
@@ -125,6 +165,13 @@ await edit(book().maps[0]); await tool("thing"); { const k0 = await scale(), a =
   for (let i = 1; i <= 5; i++) await touch("touchMove", [[b[0] - 6 * i, b[1] - 12 * i], [under[0] + 6 * i, under[1] + 12 * i]]); await sleep(80); await shot("zoomed");
   const k1 = await scale(); check("two fingers zoom", k1 > k0 * 1.8, k0, k1); await touch("touchEnd", []); await sleep(100);
   const m = await save(); check("  the shape is back where it was", rect(m.rects[1]) === "-100,-100,100,100", rect(m.rects[1])); }
+await edit(book().maps[0]); await poke(await px(100, 100)); if (await txt("#esize") !== "20 x 20 cm") await poke(await px(0, 0)); { const k0 = await scale(), a = await px(0, 0), b = [a[0] + 40, a[1] + 60];
+  await touch("touchStart", [a]); for (let i = 1; i <= 5; i++) await touch("touchMove", [[a[0] + 8 * i, a[1] + 12 * i]]); await sleep(80); const [lx, ly] = await mid("#esize");
+  await touch("touchStart", [b, [lx, ly]]); await sleep(50); for (let i = 1; i <= 6; i++) await touch("touchMove", [[b[0], b[1] + 12 * i], [lx, ly - 12 * i]]); await sleep(80); const k1 = await scale(); await touch("touchEnd", []); await sleep(100);
+  const c = await js(`Editor.changed()`); check("the second finger on the size: zooms, the shape is back", k1 > k0 * 1.3 && !c, k0, k1, c);
+  const [sx, sy] = await mid("#esize"); await touch("touchStart", [[sx, sy]]); await touch("touchStart", [[sx, sy], [sx, sy + 200]]); for (let i = 1; i <= 6; i++) await touch("touchMove", [[sx, sy + 8 * i], [sx, sy + 200 - 8 * i]]); await sleep(80); const k2 = await scale(); await touch("touchEnd", []); await sleep(300);
+  check("  the first one on it too, and the fields stay shut", k2 < k1 * .8 && await js(`document.querySelector("#etype").hidden`), k1, k2);
+  await tap("#esize"); check("  a tap on it still opens them", await js(`!document.querySelector("#etype").hidden`)); }
 await edit(book().maps[0]); { const [x, y, w] = await mid("#earea"), across = async () => w / await scale();
   const pinch = async (d0, d1) => { const at = d => [[x - d, y], [x + d, y]]; await touch("touchStart", at(d0)); for (let i = 1; i <= 6; i++) await touch("touchMove", at(d0 + (d1 - d0) * i / 6)); await touch("touchEnd", []); await sleep(60); };
   for (let i = 0; i < 4; i++) await pinch(20, 170); const near = await across(); for (let i = 0; i < 6; i++) await pinch(170, 20); const far = await across(); await shot("far"); check("  20 cm to 7 m across", Math.round(near) === 200 && Math.round(far) === 7000, near, far);
@@ -135,7 +182,8 @@ await edit(book().maps[0]); { const [x, y, w] = await mid("#earea"), across = as
 const NO = "Not saved. Try again";
 fresh(plain()); await edit(book().maps[0]); await tool("thing");
 for (const [r, t] of [["moving", "Not while she's moving"], ["full", NO], ["busy", NO], ["bad", NO]]) { set({ refuse: r }); await save(); check(`"${r}": said, the drawing stays`, await say() === t && await isOpen() && await js("Editor.changed()"), await say()); }
-await shot("refused"); set({ refuse: null });
+await shot("refused"); set({ refuse: "moving" }); await save(); await sleep(2300); check('  "moving" goes away once she stands', await say() !== "Not while she's moving", await say());
+await save(); set({ st: 3 }); await sleep(500); set({ st: 1 }); await sleep(500); check("  also after a drive", await say() !== "Not while she's moving", await say()); set({ refuse: null });
 { const m = await save(); check("  then it goes", m.rects.length === 2 && !(await isOpen()) && book().maps[0].rects.length === 2); }
 fresh(plain({ rev: 4 })); await edit(plain({ rev: 3 })); await tool("thing"); await save(); await sleep(200); await shot("old");
 check('"old": asks', await txt("#eask .big") === "Changed on another phone. Save as a new map?" && await isOpen(), await txt("#eask .big"));
@@ -148,7 +196,8 @@ fresh(); await edit(); await tool("thing"); set({ silent: true }); await tap("#e
 check("lost: said, the drawing stays", await say() === NO && await isOpen() && book().maps.length === 2, await say(), book().maps.length);
 await tap("#esave"); await sleep(3400); check("  still no answer: still not sent twice", await say() === NO && book().maps.length === 2, await say(), book().maps.length);
 set({ silent: false }); await sleep(1800); await tap("#esave"); await sleep(1200); check("  Save again: one map, not two", book().maps.length === 2 && !(await isOpen()) && await js("shut") === 1, str(book().maps.map(m => m.name)));
-fresh(); await edit(); set({ silent: true }); await tap("#esave"); await sleep(3400); set({ silent: false }); await sleep(1800); await tool("thing"); await tap("#esave"); await sleep(1200);
+fresh(); await edit(); set({ silent: true }); await tap("#esave"); await sleep(3400); check("lost, nothing drawn since: counts as changed", await js("Editor.changed()")); set({ silent: false }); await sleep(1800);
+await js("window.realAsk = askIt; askIt = async t => t === 'n' ? realAsk(t) : null"); await tap("#esave"); await sleep(900); check("  the list comes, the map doesn't: still not known, not sent", await say() === NO && saves() === 1 && await isOpen(), await say(), saves()); await js("askIt = realAsk"); await tool("thing"); await tap("#esave"); await sleep(1200);
 check("  drawn on in between: the same map, with that", book().maps.length === 2 && book().maps[1].rects.length === 2 && !(await isOpen()), str(book().maps));
 fresh(plain()); await edit(book().maps[0]); await tool("thing"); set({ silent: true }); await tap("#esave"); await sleep(3400); set({ silent: false }); await sleep(1800); await tap("#esave"); await sleep(1200);
 check("  an old map: not taken for another phone's change", !(await isOpen()) && book().maps.length === 1 && book().maps[0].rev === 1 && book().maps[0].rects.length === 2, str(book().maps));
@@ -186,6 +235,11 @@ for (const [w, h] of [[320, 568], [390, 844], [844, 390], [568, 320]]) {
   const cut = await js(`(()=>{const e=document.querySelector("#esay"),i=document.querySelector("#einfo");return e.getBoundingClientRect().height-i.getBoundingClientRect().height})()`); check("  the longest words fit", cut <= 0, cut, await say());
   await js("Editor.leave()"); await sleep(100); }
 await size(390, 844);
+// a whole 6 m desk, however the phone is held
+fresh(plain({ rects: [{ k: 1, x0: -3000, y0: -3000, x1: 3000, y1: 3000 }] }));
+for (const [w, h] of [[844, 390], [568, 320], [390, 844], [320, 568]]) { await size(w, h); await edit(book().maps[0]); const [cx, cy, cw, ch] = await mid("#earea"), [l, t] = await px(3000, 3000), [r, b] = await px(-3000, -3000);
+  check(`${w} x ${h}: 6 x 6 m in sight`, l > cx - cw / 2 && r < cx + cw / 2 && t > cy - ch / 2 && b < cy + ch / 2, l, t, r, b); if (w === 844) await shot("deep-844"); }
+await size(390, 844); fresh(plain({ starts: { A: [-201, 581, -900] } }));
 // turned while drawing: nothing is lost
 await edit(book().maps[0]); await tool("thing"); await size(844, 390); await sleep(300); check("phone turned: the drawing is still there", await js("Editor.changed()") && await txt("#esize") === "20 x 20 cm"); await size(390, 844);
 for (const t of ["fifi", "system", "appy-mono", "appy"]) { set({ th: t }); await sleep(500); if (t !== "appy") await shot("theme-" + t); }
@@ -193,6 +247,7 @@ for (const t of ["fifi", "system", "appy-mono", "appy"]) { set({ th: t }); await
 // names are only ever text
 await edit(plain({ name: "<b>x</b>" })); check("a name is text", await txt("#ename") === "<b>x</b>");
 const file = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "editor.js"), "utf8");
+check("no line of its own to her", !file.includes("WebSocket"));
 check("goes into the page", !/<\/script|<!--/i.test(file) && file.length < 32000, file.length);
 check("no page errors", errors.length === 0, errors);
 await end();

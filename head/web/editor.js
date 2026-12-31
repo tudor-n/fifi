@@ -1,14 +1,15 @@
 // The map editor: draw a desk, the things on it and the start points with fingers. Fills <main id="edit"> of page.html.
 // Classic script. When it's called it uses the page's T, thin, ctxOf and grid, and its classes. Only Editor is global.
-// Editor.open(map, {sh, names, learned, moving, onSave, onClose}): map = a MapDef map, or null for a new one.
+// Editor.open(map, {sh, names, learned, moving, onSave, ask, onClose}): map = a MapDef map, or null for a new one.
 //   names: names in use; learned: her cells {x0, y0, w, h, u} or null; moving(): she moves now;
-//   onSave(bytes) -> {r, i}, "lost" = no answer; onClose(): it has closed itself
+//   onSave(bytes) -> {r, i}, "lost" = no answer; ask("n") -> her list, ask("n,3") -> a MapDef map, null = no answer;
+//   onClose(): it has closed itself
 // changed(): something would be lost. leave(): the user wants out, asks first when needed. close(): away with it.
 // Everything in here is in her map's frame, in mm: x up on the screen, y to the left. On the screen it's cm.
 const Editor = (() => {
   "use strict";
   const DESK = 1, THING = 2, EDGE = 3, STEPS = 50, L = MapDef.limits, FAR = L.coord;
-  const MOVING = "Not while she's moving", FAILED = "Not saved. Try again";
+  const MOVING = "Not while she's moving", FAILED = "Not saved. Try again", TIP = "Tap Line again to select";
   const HTML = `<style>
 #edit{gap:8px}
 #edit .head{gap:8px;padding:0}
@@ -17,7 +18,7 @@ const Editor = (() => {
 #edit button:disabled{opacity:.4}
 #earea{flex:1;min-height:0;border-radius:16px;background:var(--surface);position:relative;overflow:hidden;touch-action:none}
 #earea canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
-#esize{position:absolute;left:0;top:0;height:44px}
+#esize{position:absolute;left:0;top:0;height:44px;touch-action:none}
 #esize span{display:block;padding:0 12px;border-radius:16px;background:var(--ok);color:var(--bg);font-weight:600;line-height:32px;white-space:nowrap;font-variant-numeric:tabular-nums}
 #etype{position:absolute;left:8px;right:8px;top:8px;max-width:380px;margin:auto;padding:12px;border-radius:16px;background:var(--bg);display:flex;gap:8px;align-items:flex-end}
 #etype label{flex:1;min-width:0;color:var(--muted);font-size:14px}
@@ -62,12 +63,13 @@ const Editor = (() => {
   const from = ([px, py]) => [view.x + (H / 2 - py) / scale(), view.y + (W / 2 - px) / scale()];
   const onScreen = r => { const [l, t] = to([r.x1, r.y1]), [e, b] = to([r.x0, r.y0]); return { l, t, w: e - l, h: b - t, x: (l + e) / 2, y: (t + b) / 2 }; };
 
+  const widest = () => W > H ? Math.max(7000, W * 2 * FAR / Math.max(60, H - 136)) : 7000;      // a phone on its side: 6 m has to fit in its height
   function whole() {                                     // all of it in sight, with room for the handles
     const p = [...m.rects.flatMap(r => [[r.x0, r.y0], [r.x1, r.y1]]), ...m.lines.flatMap(l => l.p), ...Object.values(m.starts).flatMap(([x, y]) => [[x - 80, y - 80], [x + 80, y + 80]])];
     const q = o.learned; if (cells) p.push([q.x0 * 20, q.y0 * 20], [(q.x0 + q.w) * 20, (q.y0 + q.h) * 20]);
     if (!p.length) p.push([-300, -600], [300, 600]);
     const [x0, x1, y0, y1] = [0, 1].flatMap(i => [Math.min(...p.map(a => a[i])), Math.max(...p.map(a => a[i]))]);
-    view = { x: (x0 + x1) / 2, y: (y0 + y1) / 2, across: clamp(W * Math.max((y1 - y0) / Math.max(60, W - 56), (x1 - x0) / Math.max(60, H - 128)), 200, 7000) };
+    view = { x: (x0 + x1) / 2, y: (y0 + y1) / 2, across: clamp(W * Math.max((y1 - y0) / Math.max(60, W - 56), (x1 - x0) / Math.max(60, H - 136)), 200, widest()) };
   }
 
   function reveal(r) { const s = onScreen(r); if (s.l < 0 || s.t < 0 || s.l + s.w > W || s.t + s.h > H) whole(); }
@@ -124,6 +126,11 @@ const Editor = (() => {
     const s = onScreen(q), f = frame(s), z = [p[0] - s.x, p[1] - s.y].map((d, i) => Math.abs(d) <= f[i] - 22 ? 0 : Math.abs(d) <= f[i] + 22 ? Math.sign(d) : NaN);
     return z.some(isNaN) ? null : z;
   }
+  const middle = s => { const q = m[s.t][s.k]; if (s.t === "starts") return to(q); const c = onScreen(q); return [c.x, c.y]; };
+  function atHandle(p, z, other) {                       // on the handle as it's drawn, and nearer to it than to what else is there
+    let h; if (z === "turn") h = knob(it()); else if (z.some(v => v)) { const c = middle(sel), f = frame(onScreen(it())); h = [c[0] + z[0] * f[0], c[1] + z[1] * f[1]]; }
+    return !!h && dist(p, h) <= 22 && dist(p, h) < dist(p, middle(other));
+  }
 
   // ---- one finger: act = {was, move(p), end()}. A second finger, or her driving off, puts back what "was" ----
   function cancel() { if (act) { const w = act.was; act = live = null; restore(w); refresh(); } }
@@ -142,7 +149,8 @@ const Editor = (() => {
       end() {
         live = null; let tol = 3, r = thin(q, tol); while (r.length > L.linePts) r = thin(q, tol *= 1.3);
         r = r.map(a => a.map(v => near(Math.round(v))));
-        if (r.reduce((s, a, i) => s + (i && dist(a, r[i - 1])), 0) < 10 || tooMany(r.length)) return;      // under 1 cm: only a tap
+        if (r.reduce((s, a, i) => s + (i && dist(a, r[i - 1])), 0) < 10) { const s = hit(p); if (s && s.t === "lines") note = TIP; return; }      // under 1 cm: only a tap
+        if (tooMany(r.length)) return;
         m.lines.push({ k: kind, p: r }); sel = { t: "lines", k: m.lines.length - 1 };
       } };
   }
@@ -155,8 +163,9 @@ const Editor = (() => {
   }
   function grab(p) {
     const under = hit(p), thing = under && under.t !== "lines" && !isDesk(under), first = from(p); let z = zone(p), moved = false, at = p;
-    // what stands on a selected desk comes before it. A desk moves only once it's selected: it lies under everything
-    if (!z || isDesk(sel) && thing) { z = thing ? [0, 0] : null; sel = under; }
+    // another start point or obstacle under the finger comes before the selected one, except right at a handle.
+    // A desk moves only once it's selected: it lies under everything
+    if (!z || thing && !(under.t === sel.t && under.k === sel.k) && !atHandle(p, z, under)) { z = thing ? [0, 0] : null; sel = under; }
     const was = sel && copy(it());
     return {
       move(q) { at = q; if (moved || dist(q, p) > 5) { moved = true; if (z) drag(it(), was, z, from(q), first); } },
@@ -182,24 +191,25 @@ const Editor = (() => {
   function spread() { const [a, b] = [...fingers.values()]; return { d: Math.max(20, dist(a, b)), c: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] }; }
   function rebase() { if (fingers.size < 2) { pinch = null; return; } const s = spread(); pinch = { d: s.d, p: from(s.c), across: view.across }; }
   function pinched() {
-    const s = spread(); view.across = clamp(pinch.across * pinch.d / s.d, 200, 7000);
+    const s = spread(); view.across = clamp(pinch.across * pinch.d / s.d, 200, widest());
     const p = from(s.c); view.x = near(view.x + pinch.p[0] - p[0]); view.y = near(view.y + pinch.p[1] - p[1]); dirty = true;
   }
   function listen() {
-    const at = e => { const b = cv.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+    const area = $("#earea"), at = e => { const b = cv.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
     cv.addEventListener("touchstart", e => e.preventDefault(), { passive: false });      // or a tap becomes a click on what has just opened there
-    cv.onpointerdown = e => {
-      if (e.button || !view) return;
-      try { cv.setPointerCapture(e.pointerId); } catch (_) { }
+    area.onpointerdown = e => {                          // the size label lies on the drawing: alone a finger there is a tap on it, with another one it zooms
+      if (e.button || !view || e.target.closest("#etype")) return;
+      if (e.isPrimary) { cancel(); fingers.clear(); pinch = null; }                       // the first finger: whatever's still in the list never got its end
+      if (e.target === cv) try { cv.setPointerCapture(e.pointerId); } catch (_) { }
       fingers.set(e.pointerId, at(e));
-      if (fingers.size > 1) { cancel(); rebase(); } else if (free()) { typed(); begin(at(e)); }
+      if (fingers.size > 1) { cancel(); rebase(); } else if (e.target === cv && free() && typed()) begin(at(e));
     };
-    cv.onpointermove = e => {
+    area.onpointermove = e => {
       if (!fingers.has(e.pointerId)) return;
       fingers.set(e.pointerId, at(e));
       if (pinch) pinched(); else if (act) { act.move(at(e)); refresh(); }
     };
-    cv.onpointerup = cv.onpointercancel = cv.onlostpointercapture = e => {
+    area.onpointerup = area.onpointercancel = area.onlostpointercapture = e => {
       if (!fingers.delete(e.pointerId)) return;
       if (pinch) rebase(); else if (act && e.type === "pointerup" && free()) { const a = act; a.end(); act = null; keep(a.was); } else cancel();
     };
@@ -229,11 +239,13 @@ const Editor = (() => {
     [r.y1 - r.y0, r.x1 - r.x0].forEach((v, n) => { i[n].value = i[n].defaultValue = cm(v); i[n].className = ""; });
     $("#etype").hidden = false; refresh(); i[0].focus(); i[0].select();
   }
-  function typed(sure) {                                 // sure: OK was tapped, so say what's wrong; else what can't be read is dropped
-    if ($("#etype").hidden) return;
+  // sure: OK or Save, so what can't be read keeps the fields open; else it's dropped. Both say so: -> false = there's something to read
+  function typed(sure) {
+    if ($("#etype").hidden) return true;
+    note = "";
     const i = all("#etype input"), v = i.map(e => /^\s*\d+([.,]\d+)?\s*(cm)?\s*$/.test(e.value) ? parseFloat(e.value.replace(",", ".")) : NaN), bad = i[v.findIndex(isNaN)];
-    if (bad && sure) { note = "Type a number, in cm"; bad.className = "bad"; bad.focus(); bad.select(); refresh(); return; }
-    if (!bad) change(() => {
+    if (bad && sure) { note = "Type a number, in cm"; bad.className = "bad"; bad.focus(); bad.select(); refresh(); return false; }
+    if (bad) note = "Not a number, so the size stays"; else change(() => {
       const r = it(), least = r.k === DESK ? 200 : 10;
       [["y0", "y1"], ["x0", "x1"]].forEach(([a, b], n) => {
         if (i[n].value === i[n].defaultValue) return;
@@ -244,12 +256,13 @@ const Editor = (() => {
       reveal(r);
     });
     i.forEach(e => e.blur()); $("#etype").hidden = true; refresh();
+    return !note;
   }
 
   // ---- words and buttons ----
   function words() {                                     // [what it says, 1 = in the warning colour]
     if (locked) return [MOVING, 1];
-    if (note) return [note, 1];
+    if (note) return [note, note !== TIP];
     if (busy) return ["Saving"];
     if (unfit.length) return ["She doesn't fit there" + (sel && unfit.includes(sel.k) ? "" : ": " + unfit.join(", ")), 1];
     if (tool === "line") return ["Draw with one finger"];
@@ -280,19 +293,21 @@ const Editor = (() => {
   function draw() {
     const [g] = ctxOf(cv), s = scale(), sq = r => { const q = onScreen(r); return [q.l, q.t, q.w, q.h]; }, desks = m.rects.filter(r => r.k === DESK);
     const mesh = () => grid(g, W, H, ...to([0, 0]), s, view.across > 2500 ? 500 : 100), desk = () => { g.beginPath(); for (const r of desks) g.rect(...sq(r)); };
-    mesh();                                              // desks: a line only round all of them together, that's where the edge is
+    const pale = tool === "erase" ? .3 : 1;              // so it shows what the eraser can take
+    mesh(); g.globalAlpha = pale;                        // desks: a line only round all of them together, that's where the edge is
     g.strokeStyle = T.caution; g.lineWidth = 8; for (const r of desks) g.strokeRect(...sq(r));
-    desk(); for (const c of [T.surface, T.ink + "17"]) { g.fillStyle = c; g.fill(); }
+    g.globalAlpha = 1; desk(); for (const c of [T.surface, T.ink + "17"]) { g.fillStyle = c; g.fill(); }
     g.save(); g.clip(); mesh(); g.restore();
     g.strokeStyle = T.muted; g.lineWidth = 1; g.strokeRect(...sq({ x0: -FAR, y0: -FAR, x1: FAR, y1: FAR }));             // nothing goes further
     if (cells) {
       g.save(); g.imageSmoothingEnabled = false; g.transform(0, -20 * s, -20 * s, 0, ...to([o.learned.x0 * 20, o.learned.y0 * 20])); g.drawImage(paper, 0, 0); g.restore(); }
-    g.fillStyle = T.chip; for (const r of m.rects) if (r.k === THING) g.fillRect(...sq(r));
+    g.globalAlpha = pale; g.fillStyle = T.chip; for (const r of m.rects) if (r.k === THING) g.fillRect(...sq(r));
     [...m.lines, ...(live && live.p ? [live] : [])].forEach((l, i) => {
       const on = sel && sel.t === "lines" && sel.k === i; g.beginPath(); l.p.forEach(p => g.lineTo(...to(p)));
       for (const [c, w] of [...(on ? [[T.ok, 15], [T.surface, 9]] : []), [l.k === EDGE ? T.caution : T.chip, 5]]) { g.strokeStyle = c; g.lineWidth = w; g.stroke(); }
     });
     for (const c in m.starts) drawStart(g, c, m.starts[c], s);
+    g.globalAlpha = 1;
     if (live && live.rub) { g.strokeStyle = T.ok; g.lineWidth = 3; g.beginPath(); g.arc(...to(live.rub), REACH * s, 0, 7); g.stroke(); }
     drawFrame(g);
     cv.dataset.view = [view.x, view.y, s];               // for the tests: where on the screen is what
@@ -317,16 +332,17 @@ const Editor = (() => {
     if (fx > s.w / 2 || fy > s.h / 2) { g.lineWidth = 1.5; g.strokeRect(s.x - fx, s.y - fy, 2 * fx, 2 * fy); }
     g.fillStyle = T.ok; g.strokeStyle = T.surface; g.lineWidth = 3;
     for (const i of [-1, 0, 1]) for (const j of [-1, 0, 1]) if (i || j) { g.beginPath(); g.arc(s.x + i * fx, s.y + j * fy, i && j ? 10 : 8, 0, 7); g.fill(); g.stroke(); }
-    // its size stands above it; no room there: below it; or else in the middle of what's in sight
-    const t = `${cm(r.y1 - r.y0)} x ${cm(r.x1 - r.x0)} cm`, y = [s.y - fy - 30, s.y + fy + 30].find(v => v > 20 && v < H - 20) ?? clamp(s.y, 24, H - 24);
+    // its size stands above it, clear of the handles; no room there: below it; or else in the middle of what's in sight
+    const t = `${cm(r.y1 - r.y0)} x ${cm(r.x1 - r.x0)} cm`, y = [s.y - fy - 44, s.y + fy + 44].find(v => v >= 22 && v <= H - 22) ?? clamp(s.y, 24, H - 24);
     if (size.textContent !== t) size.firstChild.textContent = t;
     const w = size.offsetWidth;
     size.style.transform = `translate(${clamp(s.x - w / 2, 4, W - w - 4)}px,${y - 22}px)`;
   }
+  const stands = () => { if (note === MOVING && !o.moving()) { note = ""; refresh(); } };
   function loop(me) {
     if (o !== me) return;
     const mv = !!o.moving(), w = cv.clientWidth, h = cv.clientHeight;
-    if (mv !== locked) { locked = mv; cancel(); refresh(); }
+    if (mv !== locked) { locked = mv; cancel(); stands(); refresh(); }
     if (w !== W || h !== H) { W = w; H = h; dirty = true; }
     if (theme !== T) { theme = T; paint(); }
     if (W && H) { if (!view) whole(); if (dirty) { dirty = false; draw(); } }
@@ -335,25 +351,19 @@ const Editor = (() => {
 
   // ---- saving ----
   // No answer doesn't mean not saved. So before it's sent again: is it on her already? Else there would be two maps, or
-  // her own save would look like another phone's. Asked on a line of its own, the page's has its own order of answers.
-  const hear = t => new Promise(done => {
-    const w = new WebSocket(`ws://${location.host}/ws`), end = v => { done(v); w.close(); };
-    w.binaryType = "arraybuffer"; setTimeout(end, 3000, null);
-    w.onopen = () => w.send(t); w.onerror = w.onclose = () => end(null);
-    w.onmessage = e => end(typeof e.data === "string" ? JSON.parse(e.data) : e.data);
-  });
-  async function arrived(d) {                            // -> her copy, null = it isn't there, undefined = can't tell
-    const plain = q => String(MapDef.pack({ ...q, i: 0, rev: 0 })), isNew = d.i === 255; let ids = [d.i];
-    if (isNew) { const l = await hear("n"); if (!l || !l.maps) return; ids = l.maps.filter(q => q.n === d.name).map(q => q.i); }
-    for (const i of ids) {
-      const b = await hear("n," + i); if (!b) return;
-      if (b instanceof ArrayBuffer) { const q = MapDef.unpack(b); if (plain(q) === plain(d) && (isNew || q.rev !== d.rev)) return q; }
+  // her own save would look like another phone's.
+  async function arrived(d, me) {                        // -> her copy, null = it isn't there, undefined = can't tell
+    const plain = q => String(MapDef.pack({ ...q, i: 0, rev: 0 })), isNew = d.i === 255, l = await me.ask("n");
+    if (!l || !l.maps) return;
+    for (const { i } of l.maps.filter(q => isNew ? q.n === d.name : q.i === d.i)) {
+      const q = await me.ask("n," + i); if (!q) return;
+      if (plain(q) === plain(d) && (isNew || q.rev !== d.rev)) return q;
     }
     return null;
   }
   async function deliver(me) {
     if (unsure) {
-      const q = await arrived(unsure.map);
+      const q = await arrived(unsure.map, me);
       if (q === undefined || o !== me) return;
       const all = q && unsure.core === core(); unsure = null;
       if (q) { m.i = q.i; m.rev = q.rev; }
@@ -366,14 +376,15 @@ const Editor = (() => {
   }
   async function save() {
     if (!free()) return;
-    cancel(); typed();
-    if (unfit.length) return;
+    cancel();
+    if (!typed(true) || unfit.length) return;            // not the size that was typed: first to be read, the next Save sends it
     const me = o; let a; busy = true; note = ""; refresh();
     try { a = await deliver(me); } catch (_) { }         // as good as no answer
     if (o !== me) return;                                // closed meanwhile
     busy = false; const r = a ? a.r : "lost";
     if (r === "ok") { done(); return; }
     if (r === "old") ask("Changed on another phone. Save as a new map?", [["Not now"], ["Save as new", asNew]]); else note = r === "moving" ? MOVING : FAILED;
+    if (note === MOVING) setTimeout(() => { if (o === me) stands(); }, 2000);      // she may have stood again before the phone saw her move
     refresh();
   }
   function asNew() {
@@ -384,19 +395,19 @@ const Editor = (() => {
   }
   function close() { if (o) { o = null; root.replaceChildren(); } }
   function done() { const f = o.onClose; close(); if (f) f(); }
-  const changed = () => !!o && (busy || core() !== base);
+  const changed = () => !!o && (busy || !!unsure || core() !== base);
 
   return {
     open(map, opts) {
       close();
-      o = { sh: [80, 59, 59], names: [], moving: () => false, ...opts };
+      o = { sh: [80, 59, 59], names: [], moving: () => false, ask: async () => null, ...opts };
       let n = 1; while (o.names.includes("Desk " + n)) n++;
       m = map ? copy(map) : { i: 255, learn: 0, rev: 0, name: "Desk " + n, rects: [{ k: DESK, x0: -300, y0: -600, x1: 300, y1: 600 }], lines: [], starts: {}, dock: null };
       m.i ??= 255; gone = []; past = []; sel = map ? null : { t: "rects", k: 0 }; kind = EDGE; note = ""; busy = locked = false;
       tool = view = act = pinch = live = unsure = null; W = H = 0; fingers = new Map(); theme = T; base = core();
       root = document.querySelector("#edit"); root.innerHTML = HTML; cv = $("canvas");
       paint(); if (!cells) o.learned = null;
-      const on = (s, f) => $(s).onclick = () => { if (free()) { cancel(); typed(); f(); } };
+      const on = (s, f) => $(s).onclick = () => { if (free()) { cancel(); const t = typed() ? "" : note; f(); if (t && !note) { note = t; refresh(); } } };
       for (const t in TOOL) on(`[data-t=${t}]`, () => change(TOOL[t]));
       for (const k of [EDGE, THING]) on(`[data-k="${k}"]`, () => { kind = k; note = ""; refresh(); });
       on("#elearn", () => change(() => m.learn = m.learn ? 0 : 1));
