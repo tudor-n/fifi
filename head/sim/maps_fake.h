@@ -8,6 +8,7 @@
 
 typedef int lv_obj_t, portMUX_TYPE;
 int64_t esp_timer_get_time(void);
+uint32_t esp_random(void);
 static inline void t_log(const char *tag, const char *fmt, ...) { (void)tag; (void)fmt; }
 #define ESP_LOGI t_log
 #define ESP_LOGW t_log

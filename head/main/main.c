@@ -23,7 +23,7 @@ static void map_task(void *arg)                 // plans her ways; keeps the map
     while (1) {
         vTaskDelay(pdMS_TO_TICKS(100));
         map_tick();
-        if (!link_moving(link_body())) settings_tick();    // writing flash stalls the chip: not while she drives, it waits
+        if (!link_moving(link_body()) && map_info().nav != NAV_GOING) settings_tick();     // writing flash stalls the chip: not while she drives, it waits
         maps_tick();
     }
 }

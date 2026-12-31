@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
 #include "esp_app_desc.h"
 #include "esp_event.h"
 #include "esp_heap_caps.h"
@@ -362,7 +363,12 @@ static esp_err_t ws_check(httpd_req_t *r)
     httpd_req_get_hdr_value_str(r, "Host", host, sizeof host);
     httpd_req_get_hdr_value_str(r, "Origin", origin, sizeof origin);
     snprintf(want, sizeof want, "http://%s", host);
-    if ((!strcmp(host, ip) || !strcmp(host, "fifi.local")) && !strcmp(origin, want)) return ESP_OK;
+    if ((!strcmp(host, ip) || !strcmp(host, "fifi.local")) && !strcmp(origin, want)) {
+        // a phone whose WiFi goes in the middle of a message: another one's Stop waits for this one read. The other pages keep their 5 s
+        const struct timeval t = {.tv_sec = 1};
+        if (setsockopt(httpd_req_to_sockfd(r), SOL_SOCKET, SO_RCVTIMEO, &t, sizeof t)) ESP_LOGW(TAG, "WebSocket: no timeout set");
+        return ESP_OK;
+    }
     ESP_LOGW(TAG, "WebSocket refused: host %s, origin %s", host, origin);
     return ESP_FAIL;
 }

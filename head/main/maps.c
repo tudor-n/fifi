@@ -5,6 +5,7 @@
 #include <string.h>
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_random.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -24,7 +25,7 @@ typedef struct {
     bool locked;                    // its record can't be read: not ours to write over, not a free place
     bool stored;                    // a whole definition is in flash
     bool save;                      // the definition isn't in flash yet
-    bool old_def, old_cells;        // of a map that was here before: to be deleted first
+    bool old_def, old_cells;        // of a map that was here before: to be deleted, or written over
     bool learned;                   // she has learned something on it (for the map she's on: map.c knows)
     uint8_t *cells;                 // map_pack_cells(), not in flash yet
     int n_cells;
@@ -45,6 +46,7 @@ static int64_t cur_wait;
 static unsigned lv;
 static enum { J_NONE, J_USE, J_DELETE, J_COPY, J_NEW } job;
 static int job_i;
+static bool unplaced;               // map_task's
 static maps_state_t state;          // a copy for who only asks: nobody waits for that
 static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
 #define LOCK() xSemaphoreTake(mu, portMAX_DELAY)
@@ -65,15 +67,18 @@ static void unlock(void)            // tells what has changed
 }
 
 // ---- in memory, all under LOCK ----
-static int free_place(void)
+static int free_place(void)         // rather one with no deleted map in flash any more
 {
-    for (int i = 0; i < MAPS; i++) if (!map[i].there && !map[i].locked) return i;
-    return -1;
+    int second = -1;
+    for (int i = MAPS - 1; i >= 0; i--) if (!map[i].there && !map[i].locked && map[i].old_def) second = i;
+    for (int i = 0; i < MAPS; i++) if (!map[i].there && !map[i].locked && !map[i].old_def) return i;
+    return second;
 }
 static void put_in(int i, const mapdef_t *d)        // a new map in a free place
 {
+    uint16_t before = map[i].def.rev, rev = esp_random();
     map[i].def = *d;
-    map[i].def.rev = 0;
+    map[i].def.rev = rev == before ? rev + 1 : rev;     // an old page's save of the map that was here before must not fit this one
     map[i].there = map[i].save = true;
     map[i].old_cells = true;                        // whatever still lies there, she never learned it on this one
     map[i].learned = false;
@@ -200,19 +205,21 @@ void maps_start(void)
 
 // ---- flash: map_task, one record a call ----
 static bool gone(int id) { return rec_read(id, work, MAP_PACK_MAX) == 0 || rec_write(id, NULL, 0); }
-static int64_t again(const char *what, int i) { ESP_LOGW(TAG, "%s %d NOT saved", what, i); return sec() + AGAIN; }
+static void said(bool ok, const char *what, int i) { if (!ok) ESP_LOGW(TAG, "%s %d NOT saved", what, i); }      // not under LOCK: slow
 // Every one of these takes its mark away first and puts it back when the write failed: what changes meanwhile is marked anew
 static void write_cells(int i)
 {
     one_t *m = &map[i];
     LOCK();
     m->old_cells = false;
+    uint8_t *c = m->old_def ? NULL : m->cells;      // never this map's cells under a deleted one's definition. Only map_task touches m->cells
     unlock();
-    bool ok = m->cells ? rec_write(REC_CELLS + i, m->cells, m->n_cells) : gone(REC_CELLS + i);      // only map_task touches m->cells
+    bool ok = c ? rec_write(REC_CELLS + i, c, m->n_cells) : gone(REC_CELLS + i);
     LOCK();
-    if (!ok) { m->old_cells = true; m->wait = again("cells of map", i); }
-    else { free(m->cells); m->cells = NULL; }
+    if (!ok) { m->old_cells = true; m->wait = sec() + AGAIN; }
+    else if (c) { free(c); m->cells = NULL; }
     unlock();
+    said(ok, "cells of map", i);
 }
 static void write_def(int i)
 {
@@ -223,9 +230,10 @@ static void write_def(int i)
     unlock();
     bool ok = rec_write(REC_DEF + i, work, n);
     LOCK();
-    if (ok) m->stored = true;
-    else { m->save = true; m->wait = again("map", i); }
+    if (ok) { m->stored = true; m->old_def = false; }
+    else { m->save = true; m->wait = sec() + AGAIN; }
     unlock();
+    said(ok, "map", i);
 }
 static void delete_def(int i)
 {
@@ -235,8 +243,9 @@ static void delete_def(int i)
     unlock();
     bool ok = gone(REC_DEF + i);
     LOCK();
-    if (!ok) { m->old_def = true; m->wait = again("delete of map", i); }
+    if (!ok) { m->old_def = true; m->wait = sec() + AGAIN; }
     unlock();
+    said(ok, "delete of map", i);
 }
 static void write_nr(void)
 {
@@ -245,8 +254,9 @@ static void write_nr(void)
     unlock();
     bool ok = store_map_nr_save(cur);
     LOCK();
-    if (!ok) { cur_save = true; cur_wait = again("number of map", cur); }
+    if (!ok) { cur_save = true; cur_wait = sec() + AGAIN; }
     unlock();
+    said(ok, "number of map", cur);
 }
 static void write_line(int s)
 {
@@ -258,11 +268,13 @@ static void write_line(int s)
     unlock();
     bool ok = n ? rec_write(REC_LINE + s, work, n) : gone(REC_LINE + s);
     LOCK();
-    if (!ok) { l->save = true; l->wait = again("line", s); }
+    if (!ok) { l->save = true; l->wait = sec() + AGAIN; }
     unlock();
+    said(ok, "line", s);
 }
 // The order matters for a switch-off in between. A map's cells before its definition: without one the place counts as free. New maps
-// before old ones go: with none in flash the next start would bring back the older firmware's. A definition goes before its cells
+// before old ones go: with none in flash the next start would bring back the older firmware's. A deleted map's definition goes before its
+// cells. Only a new map in a place where that hasn't happened yet: the old cells go, its definition over the old one, then its own cells
 static bool write_one(void)                         // false = nothing to do (now)
 {
     int64_t now = sec();
@@ -270,16 +282,16 @@ static bool write_one(void)                         // false = nothing to do (no
     for (int i = 0; i < MAPS; i++) {
         one_t *m = &map[i];
         whole += m->there && m->stored;
-        if (!m->there || m->locked || m->old_def || now < m->wait) continue;
-        if (m->cells || m->old_cells) { write_cells(i); return true; }
+        if (!m->there || m->locked || now < m->wait) continue;
+        if (m->old_cells || (m->cells && !m->old_def)) { write_cells(i); return true; }
         if (m->save) { write_def(i); return true; }
     }
     if (cur_save && map[cur].stored && now >= cur_wait) { write_nr(); return true; }
     for (int i = 0; i < MAPS; i++) {
         one_t *m = &map[i];
-        if (m->locked || now < m->wait) continue;
+        if (m->there || m->locked || now < m->wait) continue;
         if (m->old_def && whole) { delete_def(i); return true; }
-        if (!m->there && !m->old_def && m->old_cells) { write_cells(i); return true; }
+        if (!m->old_def && m->old_cells) { write_cells(i); return true; }
     }
     for (int s = 0; s < SAVED; s++)
         if (saved[s].save && !saved[s].locked && now >= saved[s].wait) { write_line(s); return true; }
@@ -289,9 +301,9 @@ static bool write_one(void)                         // false = nothing to do (no
 // ---- the slow jobs: map_task ----
 static void done(const char *dropped)               // NULL = it went well. Under LOCK
 {
-    if (dropped) ESP_LOGW(TAG, "dropped: %s", dropped);
     job = J_NONE;
     unlock();
+    if (dropped) ESP_LOGW(TAG, "dropped: %s", dropped);
 }
 static void drop(const char *why) { LOCK(); done(why); }
 static int cells_of(int i)                          // into work. -> length, 0 = nothing learned, -1 = can't tell
@@ -308,22 +320,24 @@ static bool leave(void)                             // what she learned here goe
     if (!keep_learned()) drop("no memory");
     return false;                                   // the next tick writes it, then the job comes round again
 }
-static bool go_to(int i, int n)                     // work = what she has learned there. false = she has set off (or no memory). Under LOCK
+static const char *go_to(int i, int n)              // work = what she has learned there. NULL = done, else why not. Under LOCK
 {
-    if (!map_load(&map[i].def, work, n)) return false;
+    if (!map_load(&map[i].def, work, n)) return moving() ? "she has set off" : "no memory, or she was driving when last heard of";
     cur = i;
     cur_save = true;
     lv++;
-    return true;
+    return NULL;
 }
-static bool begin(int i, const char *name)          // an empty map that starts where she stands. Under LOCK
+static const char *begin(int i, const char *name)   // an empty map that starts where she stands: the same. Under LOCK
 {
     empty(scratch, name);
     put_in(i, scratch);
-    if (!go_to(i, 0)) { map[i].there = map[i].save = false; return false; }
-    map_put((spot_t){0, 0, 0});
-    return true;
+    const char *why = go_to(i, 0);
+    if (why) map[i].there = map[i].save = false;
+    else unplaced = !map_put((spot_t){0, 0, 0});    // she set off in this moment, or was never heard yet: "I'm on A" is left
+    return why;
 }
+static void placed(void) { if (unplaced) ESP_LOGW(TAG, "on a new map, but where on it isn't known"); unplaced = false; }        // not under LOCK
 static int other(int i)                             // the first map that isn't i. Under LOCK
 {
     for (int k = 0; k < MAPS; k++) if (k != i && map[k].there) return k;
@@ -335,10 +349,10 @@ static void use(int i)
     int n = i == cur ? 0 : cells_of(i);
     if (n < 0) { drop("what she learned there can't be read"); return; }
     LOCK();
-    bool ok = true;
+    const char *why = NULL;
     if (i == cur) lv++;                             // she's on it
-    else ok = go_to(i, n);
-    done(ok ? NULL : "she has set off");
+    else why = map[i].def.starts ? go_to(i, n) : "it has no start point any more";
+    done(why);
 }
 static void delete(int i)
 {
@@ -348,12 +362,13 @@ static void delete(int i)
     int n = next < 0 ? 0 : cells_of(next);
     if (n < 0) { drop("what she learned on the next one can't be read"); return; }
     LOCK();
-    bool ok = true;
+    const char *why = NULL;
     if (i != cur) lv++;
-    else if (next >= 0 || (next = other(i)) >= 0) ok = go_to(next, n);      // other(): saved just now, so nothing's learned there
-    else ok = (next = free_place()) >= 0 && begin(next, "My map");          // it was the last one
-    if (ok) take_out(i);
-    done(ok ? NULL : "she has set off");
+    else if (next >= 0 || (next = other(i)) >= 0) why = go_to(next, n);     // other(): saved just now, so nothing's learned there
+    else why = (next = free_place()) >= 0 ? begin(next, "My map") : "no place for an empty one";        // it was the last one
+    if (!why) take_out(i);
+    done(why);
+    placed();
 }
 static void copy(int i)
 {
@@ -383,7 +398,8 @@ static void new_here(void)
     if (to < 0) { done("no place left"); return; }
     char name[16];
     for (int k = 1; snprintf(name, sizeof name, "Map %d", k), taken(name);) k++;
-    done(begin(to, name) ? NULL : "she has set off");
+    done(begin(to, name));
+    placed();
 }
 void maps_tick(void)
 {
@@ -453,6 +469,7 @@ maps_r maps_put(int letter)
     if (!ready) return M_BUSY;
     if (moving()) return M_MOVING;
     LOCK();
+    if (job && job != J_COPY) { unlock(); return M_BUSY; }      // it's about the map that comes, and she isn't on that yet
     const mapdef_t *d = &map[cur].def;
     bool ok = letter >= 0 && letter < STARTS && d->starts >> letter & 1 && mapdef_fits(d, d->start[letter]);
     maps_r r = !ok ? M_BAD : map_put(d->start[letter]) ? M_OK : link_body().online ? M_MOVING : M_BAD;

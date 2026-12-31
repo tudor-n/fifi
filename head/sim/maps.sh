@@ -3,7 +3,7 @@
 # The five are one library: loading it again is a restart.
 set -e
 cd "$(dirname "$0")"; B=${1:-$(mktemp -d)}; mkdir -p "$B/inc/freertos"
-for h in lvgl esp_log esp_timer nvs nvs_flash esp_heap_caps freertos/FreeRTOS freertos/semphr freertos/task; do echo '#include "maps_fake.h"' > "$B/inc/$h.h"; done
+for h in lvgl esp_log esp_timer esp_random nvs nvs_flash esp_heap_caps freertos/FreeRTOS freertos/semphr freertos/task; do echo '#include "maps_fake.h"' > "$B/inc/$h.h"; done
 echo '#include "fake_flash.h"' > "$B/inc/esp_rom_crc.h"
 echo '#include "fake_flash.h"
 #include "maps_fake.h"

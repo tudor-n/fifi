@@ -24,6 +24,7 @@ static struct { EACH(X) } h;
 // ---- the clock, her body
 static int64_t now_us = 1000000;
 int64_t esp_timer_get_time(void) { return now_us; }
+uint32_t esp_random(void) { static uint32_t r = 5; return r = r * 1664525 + 1013904223; }
 static body_t body;
 body_t link_body(void) { return body; }
 void link_send(uint8_t c, uint8_t a) { if (c == CMD_STOP) body.state = ST_IDLE; }
@@ -34,6 +35,7 @@ static bool moving(void) { return link_moving(body) || h.map_info().nav == NAV_G
 // ---- rules every call has to keep, whatever the test is about
 static bool in_tick, in_start, no_writes, was_moving;    // was_moving: as maps_tick() was called
 static size_t worn, worn_end;           // writing between these fails
+static int worn_times;                  // ... so often, 0 = always
 static int broken, held_n, records, tick_records;
 static bool rule(const char *what, bool ok) { if (!ok && !broken++) printf("     broken: %s\n", what); return ok; }
 static void (*at_write)(void), (*at_unlock)(void);      // another task gets in between, once: in a write, ...
@@ -57,6 +59,12 @@ esp_err_t t_read(const esp_partition_t *p, size_t off, void *dst, size_t n)
     rule("flash read with a lock held", !held_n);
     return esp_partition_read(p, off, dst, n);
 }
+static bool is_worn(size_t off)
+{
+    if (off < worn || off >= worn_end) return false;
+    if (worn_times && !--worn_times) worn = worn_end = 0;
+    return true;
+}
 static void may_write(void)
 {
     rule("flash written outside map_task", in_tick);
@@ -72,7 +80,7 @@ static void record(void)                // one begins
 esp_err_t t_erase(const esp_partition_t *p, size_t off, size_t n)
 {
     record();
-    return no_writes || (off >= worn && off < worn_end) ? ESP_FAIL : esp_partition_erase_range(p, off, n);
+    return no_writes || is_worn(off) ? ESP_FAIL : esp_partition_erase_range(p, off, n);
 }
 esp_err_t t_write(const esp_partition_t *p, size_t off, const void *src, size_t n)
 {
@@ -217,7 +225,7 @@ static void old_map(int w, int hgt, bool damaged)
     memcpy(fake_flash, head, 8);
     memcpy(fake_flash + 8, p, n);
 }
-static void fresh(void) { fake_reset(); nvs_map = -1; no_writes = false; worn = worn_end = 0; }
+static void fresh(void) { fake_reset(); nvs_map = -1; no_writes = false; worn = worn_end = 0; worn_times = 0; }
 static void wear(int id) { int cells = id >= REC_CELLS; worn = 0x10000 + (cells ? 0x4000 * 10 + 0x10000 * (id - REC_CELLS) : 0x4000 * id); worn_end = worn + (cells ? 0x10000 : 0x4000); }     // both places of a record
 
 // Whatever `act` starts, the power goes at every step of it (every stride-th, and all of the first and last 60). After the restart `ok` has to hold,
@@ -303,7 +311,7 @@ static void ten(void)
     check("  not in flash yet, and it says so", h.maps_state().unsaved);
     quiet(); boot(); on();
     ok = count() == 10;
-    for (i = 1; i < 10; i++) { snprintf(n, sizeof n, "Desk %d", i); ok = ok && !strcmp(name(i), n) && def.n_rect == 2 && def.starts == 5 && def.start[0].y == 581 && !def.learn && !def.rev; }
+    for (i = 1; i < 10; i++) { snprintf(n, sizeof n, "Desk %d", i); ok = ok && !strcmp(name(i), n) && def.n_rect == 2 && def.starts == 5 && def.start[0].y == 581 && !def.learn; }
     check("  all there after a restart", ok && blank(0) && !h.maps_state().unsaved);
 
     char seen[MAPS_LIST_MAX + 1];
@@ -325,12 +333,13 @@ static void saving(void)
     fresh(); boot(); on();
     int i = add("Desk 1"), j = -1;
     get(i); mapdef_t d = def;
+    uint16_t rev = d.rev;
     strcpy(d.name, "Changed");
     unsigned lv = h.maps_state().lv;
-    check("save over it: rev goes up", save(&d, i, NULL, 0, &j) == M_OK && j == i && !strcmp(name(i), "Changed") && def.rev == 1 && h.maps_state().lv == lv + 1);
+    check("save over it: rev goes up", save(&d, i, NULL, 0, &j) == M_OK && j == i && !strcmp(name(i), "Changed") && def.rev == (uint16_t)(rev + 1) && h.maps_state().lv == lv + 1);
     strcpy(d.name, "Late");
-    check("save with an old rev: old, nothing changed", save(&d, i, NULL, 0, &j) == M_OLD && !strcmp(name(i), "Changed") && def.rev == 1 && h.maps_state().lv == lv + 1);
-    d.rev = 2; check("  or one from nowhere", save(&d, i, NULL, 0, &j) == M_OLD);
+    check("save with an old rev: old, nothing changed", save(&d, i, NULL, 0, &j) == M_OLD && !strcmp(name(i), "Changed") && def.rev == (uint16_t)(rev + 1) && h.maps_state().lv == lv + 1);
+    d.rev = rev + 2; check("  or one from nowhere", save(&d, i, NULL, 0, &j) == M_OLD);
     check("save over a map that isn't there: bad", save(&d, 5, NULL, 0, &j) == M_BAD && count() == 2);
     int len = h.mapdef_pack(&d, 255, msg);
     check("a save without its erase part: bad", h.maps_save(msg, len, &j) == M_BAD && h.maps_save(msg, 0, &j) == M_BAD && h.maps_save(msg, -5, &j) == M_BAD && count() == 2);
@@ -339,18 +348,18 @@ static void saving(void)
     for (int n = 0; n < len + 2; n++) all = all && h.maps_save(msg, n, &j) == M_BAD;
     check("  or cut short anywhere", all && count() == 2);
     static const uint8_t ref[] = {0x44,1,0xff,0,0,0,6,0x44,0x65,0x73,0x6b,0x20,0x31,2,1,0xd4,0xfe,0x44,0xfd,0x2c,1,0xbc,2,2,0xe8,0xfe,0x9c,0xff,0x7e,0xff,0x5e,1,1,3,3,0x2c,1,0x70,0xfe,0xc8,0,0xda,0xfd,0,0,0x44,0xfd,1,0,0x37,0xff,0x45,2,0x7c,0xfc,0, 2,0,0,0,0,0,0x28,0,0,0};
-    check("the contract's example goes in and comes back out", h.maps_save(ref, sizeof ref, &j) == M_OK && h.maps_get(j, buf) == 56 && buf[2] == j && !memcmp(buf, ref, 2) && !memcmp(buf + 3, ref + 3, 53));
+    check("the contract's example goes in and comes back out", h.maps_save(ref, sizeof ref, &j) == M_OK && h.maps_get(j, buf) == 56 && buf[2] == j && !memcmp(buf, ref, 2) && buf[3] == ref[3] && !memcmp(buf + 6, ref + 6, 50));
 
     // the map she's on: her place stays, the shapes and the eraser work at once
     fresh(); boot(); on(); drive(300); quiet();
     check("driving on a learning map: learned, and saved", !nothing_learned() && k_of(0) && !h.map_worth_saving());
     int x = h.map_info().x, before = cells(buf);
-    get(0); d = def;
+    get(0); d = def; rev = d.rev;
     static int16_t rub[ERASE_MAX][2];
     for (int k = 0; k < ERASE_MAX; k++) { rub[k][0] = -80 + k % 25 * 20; rub[k][1] = -80 + k / 25 * 20; }
     check("a save of her map with the eraser: her place stays, the learned cells go", save(&d, 0, rub, 200, &j) == M_OK && h.map_info().x == x && !h.map_info().lost && nothing_learned() && before > 11 && !k_of(0));
     quiet(); boot(); on();
-    check("  also after a restart", nothing_learned() && !k_of(0) && blank(0) && def.rev == 1);
+    check("  also after a restart", nothing_learned() && !k_of(0) && blank(0) && def.rev == (uint16_t)(rev + 1));
     d = desk("Full"); d.n_rect = RECTS;
     for (int k = 0; k < RECTS; k++) d.rect[k] = (rect_t){SHAPE_THING, -3000, -3000, 3000, 3000};
     d.n_line = LINES;
@@ -373,7 +382,7 @@ static void while_moving(void)
     fresh(); boot(); on();
     int i;
     add("Desk"); line(255, "Way", 3, &i); quiet();
-    mv_d = desk("Moving"); mv_d.rev = 0;
+    get(1); mv_d = def; strcpy(mv_d.name, "Moving");
     unsigned lv = h.maps_state().lv;
     char was[MAPS_LIST_MAX + 1]; strcpy(was, list());
     bool ok = true;
@@ -555,8 +564,9 @@ static void damage(void)
     check("the number of a map that isn't there: the first one", h.maps_state().cur == 0);
 }
 static int lines_n(void) { return h.maps_lines(buf) > 2 ? buf[2] : -1; }
-static void rename_it(void) { mapdef_t d = desk("Second"); d.rev = 0; save(&d, 1, NULL, 0, &(int){0}); }
-static void again_it(void) { mapdef_t d = desk("Fourth"); d.rev = 2; save(&d, 1, NULL, 0, &(int){0}); }
+static uint16_t rev_now;                // what the phone has
+static void rename_it(void) { mapdef_t d = desk("Second"); d.rev = rev_now; save(&d, 1, NULL, 0, &(int){0}); }
+static void again_it(void) { mapdef_t d = desk("Fourth"); d.rev = rev_now + 2; save(&d, 1, NULL, 0, &(int){0}); }
 static void failing(void)
 {
     fresh(); boot(); on(); add("First"); drive(200); quiet();
@@ -575,18 +585,18 @@ static void failing(void)
     check("  the flash works again: all of it is there", !strcmp(name(1), "Second") && lines_n() == 1 && cells(buf2) == n && !memcmp(want, buf2, n));
 
     fresh(); boot(); on(); add("First"); quiet();
-    get(1); d = def; strcpy(d.name, "Mid"); save(&d, 1, NULL, 0, &i); at_write = rename_it;
+    get(1); d = def; strcpy(d.name, "Mid"); rev_now = d.rev; save(&d, 1, NULL, 0, &i); at_write = rename_it;
     quiet();
     check("a save in the middle of a write with an old rev: refused", !strcmp(name(1), "Mid"));
     get(1); d = def; strcpy(d.name, "Third"); save(&d, 1, NULL, 0, &i); at_write = again_it;
     quiet(); boot(); on();
-    check("  with the right one: that's what is in flash in the end", !strcmp(name(1), "Fourth") && def.rev == 3);
+    check("  with the right one: that's what is in flash in the end", !strcmp(name(1), "Fourth") && def.rev == (uint16_t)(rev_now + 3));
 }
 static void worn_out(void)              // one record can't be written, the others can
 {
     fresh(); old_map(6, 5, false); boot(); on();
-    mapdef_t d = desk("Kitchen"); int i;
-    save(&d, 0, NULL, 0, &i); quiet(); wear(REC_DEF + 1);
+    mapdef_t d; int i;
+    get(0); d = def; strcpy(d.name, "Kitchen"); save(&d, 0, NULL, 0, &i); quiet(); wear(REC_DEF + 1);
     h.maps_delete(0); run(60000);
     check("the last one deleted, the new one can't be written: still unsaved, the old one stays in flash", blank(1) && count() == 1 && h.maps_state().unsaved);
     boot(); on();
@@ -603,6 +613,99 @@ static void worn_out(void)              // one record can't be written, the othe
     check("another map's cells can't be deleted: the new one in this place still never gets them", h.maps_use(1) == M_OK && (run(3000), h.maps_state().cur == 1) && nothing_learned() && !k_of(1));
     boot(); on();
     check("  and it isn't in flash before they're gone", count() == 1);
+
+    // the only whole map in flash is one that's deleted: what comes after it still gets there
+    fresh(); old_map(6, 5, false); boot(); on(); quiet();
+    wear(REC_DEF + 1); worn_times = 1;
+    h.maps_delete(0); run(1000); h.maps_delete(1); run(1000);
+    quiet();
+    c = h.maps_state().cur;
+    check("the last one deleted, one failed write, deleted again: saved in the end", count() == 1 && blank(c) && nothing_learned() && !h.maps_state().unsaved);
+    boot(); on();
+    check("  and what was deleted stays away", count() == 1 && h.maps_state().cur == c && blank(c) && nothing_learned());
+
+    fresh(); boot(); on(); quiet(); wear(REC_DEF + 1);
+    h.maps_delete(0); run(3000);
+    int to = add("New"); run(60000); boot(); on();
+    check("the last one deleted, its follower's place worn out, a new one saved: that one is in flash", to > 0 && count() == 1 && !strcmp(name(to), "New"));
+
+    fresh(); boot(); on(); drive(200); quiet();
+    worn = 0x10000 + 0x4000; worn_end = 0x10000 + 0x4000 * 10;      // only place 0 is any good
+    h.maps_delete(0); run(3000);
+    for (int k = 2; k < MAPS; k++) add("Worn");
+    to = add("Good"); run(60000); boot(); on();
+    check("no other place left than the deleted one's: the new one still gets written", to == 0 && count() == 1 && !strcmp(name(0), "Good") && nothing_learned() && !k_of(0));
+
+    fresh(); boot(); on(); drive(200); quiet();
+    worn = 0x10000 + 0x4000; worn_end = 0x10000 + 0x4000 * 10;
+    h.maps_delete(0); run(3000);
+    drive(100);
+    for (int k = 2; k < MAPS; k++) add("Worn");
+    h.maps_copy(1); run(60000); boot(); on();
+    check("  the same with a copy: with its own learned cells", count() == 1 && !strcmp(name(0), "My map 2") && k_of(0));
+}
+static bool good_or_old(void)           // "Good" with nothing learned, or the deleted one (what it learned may be gone); never the older firmware's
+{
+    if (count() < 1) return false;
+    if (!strcmp(name(0), "Good")) return !k_of(0);
+    if (!strcmp(name(0), "My map 2")) return true;
+    int n = cells(buf2);
+    return !strcmp(name(0), "Kitchen") && (n == 11 || (n == want_n && !memcmp(buf2, want, n)));      // never another map's cells
+}
+static bool a_copy;
+static void only_place(void)
+{
+    worn = 0x10000 + 0x4000; worn_end = 0x10000 + 0x4000 * 10;
+    h.maps_delete(0); run(300);
+    for (int k = 2; k < MAPS; k++) add("Worn");
+    if (a_copy) { drive(500); h.maps_copy(1); } else add("Good");
+    for (int i = 0; i < 50 && !fake_dead; i++) run(100);
+    worn = worn_end = 0;
+}
+static void over_a_deleted(void)
+{
+    fresh(); boot(); on(); drive(200);
+    mapdef_t d; get(0); d = def; strcpy(d.name, "Kitchen"); save(&d, 0, NULL, 0, &(int){0}); quiet();
+    want_n = cells(want);
+    old_map(6, 5, false);
+    int nvs = nvs_map, wrong = 0, n = 0;
+    memcpy(image, fake_flash, sizeof image);
+    for (int k = 0; k < 2; k++) for (int torn = 0; torn < 4; torn++) for (n = 0; n < 400; n++) {
+        a_copy = k;
+        memcpy(fake_flash, image, sizeof image); nvs_map = nvs;
+        boot(); on(); fake_power(n, torn); only_place();
+        boot(); on();
+        wrong += !good_or_old();
+    }
+    check("power cut at every step of a new map, or a copy, over a deleted one: one of the two, never a mix", !wrong && !strcmp(name(0), "My map 2") && k_of(0));
+}
+static void old_page(void)              // still has a map that was deleted since
+{
+    fresh(); boot(); on();
+    int i = add("Desk"), j; quiet();
+    get(i); mapdef_t old = def;
+    h.maps_delete(i); run(3000); quiet();
+    bool ok = add("Other") == i && save(&old, i, NULL, 0, &j) == M_OLD && !strcmp(name(i), "Other");
+    h.maps_delete(i); run(3000); quiet(); h.maps_copy(0); run(3000);
+    ok = ok && !strcmp(name(i), "My map 2") && save(&old, i, NULL, 0, &j) == M_OLD;
+    h.maps_delete(i); run(3000); quiet(); h.maps_new_here(); run(3000);
+    ok = ok && !strcmp(name(i), "Map 1") && save(&old, i, NULL, 0, &j) == M_OLD;
+    check("an old page saves a deleted map, another one is in its place: old, whether saved, copied or driven", ok);
+    get(0); uint16_t a = def.rev; get(i); check("  revs start anywhere", a || def.rev);
+}
+static void waiting(void)               // a job is accepted, not done yet
+{
+    fresh(); boot(); on();
+    int i = add("Desk"), j; quiet();
+    bool ok = h.maps_put(0) == M_OK;
+    h.maps_use(i); ok = ok && h.maps_put(0) == M_BUSY; run(1000); ok = ok && h.maps_put(0) == M_OK;
+    h.maps_delete(0); ok = ok && h.maps_put(0) == M_BUSY; run(1000); quiet();
+    h.maps_new_here(); ok = ok && h.maps_put(0) == M_BUSY; run(1000); quiet();
+    h.maps_copy(i); ok = ok && h.maps_put(0) == M_OK; run(1000);
+    check("put on a start point while another map is on its way: busy", ok);
+    get(i); mapdef_t d = def; d.starts = 0;
+    int c = h.maps_state().cur;
+    check("its start points go between use and the tick: not used", c != i && h.maps_use(i) == M_OK && save(&d, i, NULL, 0, &j) == M_OK && (run(3000), h.maps_state().cur == c) && !h.map_info().lost);
 }
 static void just_ended(void)            // a trip is over, no heartbeat since: what she found isn't lost
 {
@@ -731,6 +834,9 @@ int main(int argc, char **argv)
     damage();
     failing();
     worn_out();
+    over_a_deleted();
+    old_page();
+    waiting();
     just_ended();
     lines();
     storm();
