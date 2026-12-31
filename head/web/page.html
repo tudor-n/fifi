@@ -62,6 +62,14 @@ svg.i{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke
 #spd small{font:400 14px Inter;color:var(--muted);margin-left:5px;letter-spacing:0}
 .chip{height:44px;padding:0 20px;border-radius:22px;background:var(--surface);font-weight:500;font-size:16px;white-space:nowrap;flex:none}
 .chip.on{background:var(--ink);color:var(--bg)}
+.sl{position:relative;flex:1;height:44px;border-radius:22px;background:var(--surface);overflow:hidden;touch-action:none;cursor:pointer}
+.sl:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.sl i{position:absolute;inset:0 auto 0 0;background:var(--obstacle);border-right:4px solid var(--ink)}
+.sl span{position:absolute;left:18px;top:0;line-height:44px;font-weight:500;font-size:16px;font-variant-numeric:tabular-nums;pointer-events:none}
+.sw{display:flex;align-items:center;justify-content:space-between;padding:0 10px 0 18px;touch-action:none}
+.sw i{width:46px;height:28px;border-radius:14px;background:var(--ok);padding:3px;transition:background .16s}
+.sw i:after{content:"";display:block;width:22px;height:22px;border-radius:11px;background:var(--bg);transform:translateX(18px);transition:transform .16s,background .16s}
+.sw[aria-checked=false]{color:var(--caution)}.sw[aria-checked=false] i{background:var(--obstacle)}.sw[aria-checked=false] i:after{transform:none;background:var(--caution)}
 #warn{left:636px;top:76px;width:192px;height:64px;font-weight:600;font-size:15px;line-height:1.3;color:var(--caution);text-align:center;display:grid;align-content:center}
 /* draw */
 #map{flex:1;min-height:0;margin:8px 0 12px;border-radius:16px;background:var(--surface);position:relative;overflow:hidden;touch-action:none}
@@ -88,10 +96,12 @@ svg.i{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke
   <div class="stick" id="thr" role="slider" aria-label="Forward and back" aria-valuenow="0"><div class="knob"></div></div>
   <div class="hint" style="left:48px;top:322px;width:140px">Let go to stop</div>
   <div id="card"><canvas></canvas><div id="spd"><span>0</span><small>mm/s</small></div></div>
-  <div class="chips" style="left:232px;top:322px;margin:0;padding:0"><button class="chip press on" data-m="1">Crawl</button><button class="chip press" data-m="2">Normal</button></div>
+  <div class="chips" style="left:232px;top:322px;width:380px;margin:0;padding:0"><button class="chip press on" data-m="1">Crawl</button><button class="chip press" data-m="2">Normal</button>
+    <div class="sl" id="top" role="slider" tabindex="0" aria-label="Top speed" aria-valuemin="40" aria-valuemax="500"><i></i><span></span></div></div>
   <div id="warn" aria-live="polite"></div>
   <div class="stick" id="str" role="slider" aria-label="Left and right" aria-valuenow="0"><div class="knob"></div></div>
   <div class="hint" style="left:652px;top:256px;width:168px">Steer</div>
+  <button class="chip sw" id="safe" role="switch" aria-checked="true" style="left:652px;top:322px;width:168px">Safety<i></i></button>
 </div></main>
 
 <main class="scr" id="draw" hidden>
@@ -191,7 +201,7 @@ setInterval(()=>{const n=performance.now();if(S&&S.ver!==mapVer&&scr!=="home"&&n
 function show(n){scr=n;for(const k of["home","drive","draw"])$("#"+k).hidden=k!==n;redraw=true;fit();update()}
 function open(n){history.pushState(n,"");show(n)}
 addEventListener("popstate",()=>{release();show("home")});
-$("#toDrive").onclick=()=>{trail.length=0;armed=false;setMode(1);open("drive");
+$("#toDrive").onclick=()=>{trail.length=0;armed=false;setMode(1);setSafe(true);open("drive");
   const r=document.documentElement.requestFullscreen;if(r&&matchMedia("(pointer:coarse)").matches)r.call(document.documentElement).then(()=>screen.orientation.lock("landscape")).catch(()=>{})};
 $("#toDraw").onclick=()=>{open("draw");centre()};
 const back=()=>{if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});history.back()};
@@ -199,13 +209,28 @@ $("#dx").onclick=back;$("#dclose").onclick=back;
 $("#hstop").onclick=()=>say("s");
 
 // ---- drive ----
-let thr=0,steer=0,mode=1,turned=false,sc=1,armed=false;const trail=[];
+let thr=0,steer=0,vmax=100,safe=true,turned=false,sc=1,armed=false;const trail=[];
 function fit(){
   const W=innerWidth,H=innerHeight;turned=H>W;sc=Math.min((turned?H:W)/844,(turned?W:H)/390);
   $("#stage").style.transform=(turned?"rotate(90deg) ":"")+`scale(${sc}) translate(-50%,-50%)`;redraw=true}
 addEventListener("resize",fit);
-function setMode(m){mode=m;$$("#drive [data-m]").forEach(b=>b.classList.toggle("on",+b.dataset.m===m))}
+const setMode=m=>setTop(100*m);
+// top speed, mm/s: Crawl = 100, Normal = 200, the slider anything from 40 to 500 (firmware/remote.py, TOP)
+function setTop(v){vmax=Math.max(40,Math.min(500,Math.round(v/20)*20));$$("#drive [data-m]").forEach(b=>b.classList.toggle("on",100*b.dataset.m===vmax));
+  const e=$("#top");e.firstElementChild.style.width=24+76*(vmax-40)/460+"%";text(e.lastElementChild,vmax);e.setAttribute("aria-valuenow",vmax);e.setAttribute("aria-valuetext",vmax+" mm/s")}
+{const e=$("#top");let id=null;
+  const at=p=>{const r=e.getBoundingClientRect(),q=turned?(p.clientY-r.top)/r.height:(p.clientX-r.left)/r.width;setTop(40+460*(q-.24)/.7)};
+  e.onpointerdown=p=>{if(id!==null)return;id=p.pointerId;try{e.setPointerCapture(id)}catch(_){}at(p)};
+  e.onpointermove=p=>{if(p.pointerId===id)at(p)};
+  e.onpointerup=e.onpointercancel=e.onlostpointercapture=p=>{if(p.pointerId===id)id=null};
+  e.onmousedown=p=>p.preventDefault();                                   // a click must not take the arrow keys away from driving
+  e.onkeydown=k=>{const d={ArrowUp:20,ArrowRight:20,ArrowDown:-20,ArrowLeft:-20}[k.key];if(d){setTop(vmax+d);k.preventDefault();k.stopPropagation()}}}
 $$("#drive [data-m]").forEach(b=>b.onclick=()=>setMode(+b.dataset.m));
+// off = her sensors don't stop her (firmware/remote.py, FREE). On again every time Drive is opened.
+// pointerup, not click: a second finger while the other holds a stick makes no click
+function setSafe(on){safe=on;$("#safe").setAttribute("aria-checked",on);update()}
+const flip=()=>{setSafe(!safe);send()};
+$("#safe").onpointerup=flip;$("#safe").onclick=e=>{if(!e.detail)flip()};      // no detail = from the keyboard
 function stick(el,travel,vert,set){
   let id=null,x0,y0;const k=el.firstElementChild;
   const put=v=>{k.style.transform=vert?`translateY(${-v*travel}px)`:`translateX(${v*travel}px)`;el.setAttribute("aria-valuenow",Math.round(v*100));set(v)};
@@ -217,7 +242,7 @@ function stick(el,travel,vert,set){
   return{off,put}}
 const curve=v=>Math.round(100*Math.sign(v)*Math.abs(v)**1.4);
 const s1=stick($("#thr"),70,true,v=>thr=curve(v)),s2=stick($("#str"),46,false,v=>steer=curve(v));
-function send(){if(armed)say(`d,${thr},${steer},${mode}`)}
+function send(){if(armed)say(`d,${thr},${steer},${(vmax>100?2:1)+(safe?0:4)+(vmax===100||vmax===200?0:vmax/20*8)}`)}
 function release(){s1.off();s2.off();keys.clear();armed=false}
 setInterval(()=>{if(scr==="drive"&&armed&&!document.hidden)send()},50);
 document.addEventListener("visibilitychange",()=>{if(document.hidden&&scr==="drive")release()});
@@ -230,9 +255,10 @@ function driveText(){
   const live=link()&&S.on;let w="";
   if(!live)w=words()[0];
   else if(S.busy)w="Another phone is driving her";
-  else if(!S.tof)w=WHY[7];
   else if(S.st===LOW)w="Low battery";
   else if(S.st===ROUTE||S.st===GESTURE)w="She's busy. Touch her to stop";
+  else if(!safe&&![4,6,8].includes(S.why))w="Safety is off. She won't stop for edges or walls";
+  else if(!S.tof)w=WHY[7];
   else if(S.why===1||S.why===2)w=`Edge under her ${S.why===1?"left":"right"} corner. Back up`;
   else if(S.why===8)w="You touched her. Let go of the sticks";
   else if(S.why===3)w="Something's right in front. Back up or turn";

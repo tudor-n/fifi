@@ -11,7 +11,7 @@ class World:
         s.desk = (-5000, -5000, 5000, 5000); s.wall = None; s.script = []; s.said = []; s.faces = []; s.trail = []; s.knock = 0
         s.held = False; s.roll = 0.0; s.volt = 7.6; s.pushed = False; s.stuck = False; s.boxes = []; s.low = []; s.fell = None; s.fell_t = 0; s.hits = 0; s.each = None
         s.real = True if os.environ.get("REAL") else None              # True or {what differs from REAL}: her measured motors instead of perfect ones (test_straight.py)
-        s.deaf = s.spin = False; s.pitch = 0.0; s.acc = s.body = 0.0      # deaf: right encoder disc fell off. spin: stuck on something, the wheels turn and count, she doesn't move. pitch: deg, + = nose up
+        s.deaf = s.spin = s.blind = s.blip = False; s.drop = 850; s.pitch = 0.0; s.acc = s.body = 0.0      # deaf: right encoder disc fell off. spin: stuck on something, the wheels turn and count, she doesn't move. blind: the distance sensors don't answer. blip: one wild corner reading. drop: mm further away what's under the edge reads (30 Dec: 55, a low step). pitch: deg, + = nose up
         s.gyro = s.slip = 1.0; s.soft = 0; s.base = {"left": 52, "right": 38}; s.guide = None      # gyro reads x this / she gets this far per counted mm / mm over which an edge comes into view / x of her corner guide's back stop
 W = World(); W.reset()
 # left 113 / right 91.5 rpm at 45 % (6 Dec), start to turn at ~29 %, sensor edges bunched in pairs. Guessed: drag that changes over a wheel turn, tau = how slowly they answer
@@ -118,12 +118,14 @@ class VL:
     n = 0
     def __init__(s, bus): s.name = ("front", "left", "right")[VL.n % 3]; VL.n += 1; s.next = 0
     def set_address(s, a): pass
-    def init(s): pass
+    def init(s):
+        if W.blind: raise OSError(5)
     def set_timing_budget_us(s, b): pass
     def start_continuous(s): pass
     def stop_continuous(s): pass
     def poll_mm(s):
         adv(200)
+        if W.blind: raise OSError(5)
         if W.us < s.next: return None
         s.next = W.us + 22000
         c, q = math.cos(math.radians(W.h)), math.sin(math.radians(W.h))
@@ -146,11 +148,12 @@ class VL:
             return max(5, int((W.wall - nx) / c + random.gauss(0, 2)))
         px, py = at(70, 62 if s.name == "left" else -62); d = W.desk
         if W.held: return 400
+        if W.blip and s.name == "left": W.blip = False; return 8190
         on = d[0] < px < d[2] and d[1] < py < d[3]
         thing = min((math.hypot(px - max(b[0], min(px, b[2])), py - max(b[1], min(py, b[3]))) for b in W.boxes), default=99)
         if thing < 8: return max(8, int(W.base[s.name] * (.35 + .04 * thing) + random.gauss(0, 2)))       # she looks at its side or top
         near = min(px - d[0], d[2] - px, py - d[1], d[3] - py)
-        return int(W.base[s.name] + (max(0, 1 - near / W.soft) * 60 if W.soft else 0) + random.gauss(0, 1.5)) if on else 900
+        return int(W.base[s.name] + (max(0, 1 - near / W.soft) * 60 if W.soft else 0) + random.gauss(0, 1.5)) if on else int(W.base[s.name] + W.drop + random.gauss(0, 4))
 v.VL53L0X = VL; sys.modules["vl53l0x"] = v
 so = types.ModuleType("sounds")
 def say(n, vol=1): assert os.path.exists(FW + "/voice/%s.pcm" % n), n; W.said.append((round(W.us / 1e6, 1), n)); step(os.path.getsize(FW + "/voice/%s.pcm" % n) / 32 + 100)

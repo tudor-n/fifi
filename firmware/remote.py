@@ -5,13 +5,14 @@
 #        10-15 x, y [mm], heading [0.1 deg] since switch-on, signed 16 bit  19 speed [4 mm/s], signed
 #        29 front distance [cm, 255 = nothing]  30 / 31 left / right corner: mm above the desk reading (0-199), 200 + n = n mm
 #        nearer than the desk: something stands there
-#   in:  24-28 stick frame: seq, throttle, steering (-100..100, + = forward / right), mode (1 crawl, 2 normal, 255 STOP), check
+#   in:  24-28 stick frame: seq, throttle, steering (-100..100, + = forward / right), mode (1 crawl, 2 normal, 255 STOP;
+#               +4 = safety off, see FREE; +8 * n = the speed slider: n * 20 mm/s instead), check
 #        40-255 route: n, mode, crc32, n x (x forward, y left) in mm, signed 16 bit. mode 1 crawl, 2 normal,
 #               +128 = planned by the head on its map: points are in her own x, y (bytes 10-13), a new one may come while she drives
 #               +64 = the same trip goes on: no "fifi"
 #               +32 = look around first: once round on the spot, so the head's map has more on it before it picks a way
 # Safety is all here on the Pico: no new frame for FRAME_MS = she stops; edge under a corner, something in front, lifted,
-# stuck = she stops, whatever the phone says. There is NO sensor at the back: reversing is slow, and only the ROLL stop helps.
+# stuck = she stops, whatever the phone says (unless its safety switch is off: FREE). There is NO sensor at the back: reversing is slow, and only the ROLL stop helps.
 import time
 import math
 import struct
@@ -27,13 +28,21 @@ W_NONE, W_LEFT, W_RIGHT, W_FRONT, W_STUCK, W_LIFTED, W_BATTERY, W_SENSOR, W_TOUC
 
 FRAME_MS = 300                 # no new stick frame for this long = stop (the phone sends one every 50 ms)
 SPEED = {1: 100, 2: 200}       # mm/s: crawl, normal
+TOP = 500                      # mm/s, the slider. Floor, 7 Dec: 520 is all she has at 80 % duty; the rest is for steering
+FAST = 250                     # mm/s: from here one clear corner reading is an edge. Her front caster is 29 mm behind where they look,
+                               # a second reading costs 11 mm at 500 and the full brake takes 12
 TURN = {1: 60, 2: 110}         # deg/s
+FREE = 4                       # in the mode of a stick frame: safety off (30 Dec), the sensors don't stop her. Sticks only, and every frame
+                               # says it again. Still stops her: phone gone, touched, wheels that don't turn, battery
 REVERSE_MAX = 100              # mm/s, no sensors at the back
 ACC, DEC = 400, 800            # mm/s^2 (the design: soft stop <= 1 m/s^2)
 TURN_ACC = 400                 # deg/s^2
+SIDE = 22000                   # mm/s * deg/s: turning harder than this while driving (0.04 g sideways) looks like tipping over (MAX_ROLL_G)
+SOFT = 4                       # 1/s: faster than 200 she brakes with this * speed, or 500 -> 0 would take 16 cm
 FRONT_KEEP = 70                # mm: she slows down towards something in front and stops this far from it
 THING_RISE, THING_N = fifi.THING_RISE, fifi.THING_N
 CLEAR_RISE = 15                # mm over the desk reading: the edge is behind her again
+CLEAR_EDGE = 40                # mm over the desk reading: no noise (that is +-9), at FAST one reading is enough. Floor 30 Dec: a low step read 45-60 over
 LEAD_MAX = 12                  # counts: how far the wanted position may run ahead of the wheels
 STEER_KP = 0.015               # duty per deg of heading error (sprint: 0.010)
 STEER_KD = 0.002               # duty per deg/s she turns faster or slower than wanted (sprint: 0.0015)
@@ -84,6 +93,8 @@ class Cruise:
 
     def __init__(self, rem, f):
         self.rem, self.f = rem, f
+        self.full = False                        # the motors give all they have
+        self.free = self.gone = False            # safety off; tilted like that: she can't know where she is any more
         self.v = self.w = 0.0                    # now wanted, after the acceleration limit
         self.s = self.i = 0.0                    # wanted position of both wheels together, counts from L0 / R0; its integral
         self.ih = 0.0                            # integral of the heading error, duty
@@ -117,6 +128,12 @@ class Cruise:
 
     def _sensors(self, now):
         tof = self.f.tof
+        if self.free:
+            self.edge = self.rem.edge = None
+        if tof is None:                          # only driven like that with the safety off
+            if not self.free and not self.still():
+                raise SafetyStop("ToF sensors not working")
+            return
         for n in tof.poll():
             d = tof.mm[n]
             self.seen[n] = now
@@ -131,9 +148,9 @@ class Cruise:
             self.near[n] = self.near[n] + 1 if rise < -THING_RISE else 0
             q = self.low[n]
             q[0], q[1], q[2] = q[1], q[2], -rise
-            if min(q) <= THING_RISE:
+            if min(q) <= THING_RISE and not self.free:
                 self.close[n] = max(self.close[n], min(q))
-            if self.edge is None and not self.undo and self.hits[n] >= 2 and (self.v > 0 or self.w):
+            if self.edge is None and not self.free and not self.undo and (self.hits[n] >= 2 or rise > CLEAR_EDGE and self.v > FAST) and (self.v > 0 or self.w):
                 self.edge = self.rem.edge = n
                 self.back = 0.0
                 raise SafetyStop("EDGE under the %s corner: %d mm (desk read %d)" % (n, d, tof.base[n]))
@@ -144,13 +161,15 @@ class Cruise:
             elif self.back > 120 and l < 90 and r < 90 and not self.undo:   # not an edge: another surface. Measure from here
                 tof.base["left"], tof.base["right"] = l, r
                 self.edge = self.rem.edge = None
-        if not self.still():
+        if not self.still() and not self.free:
             for n, t in self.seen.items():
                 if time.ticks_diff(now, t) > 400:
                     raise SafetyStop("ToF %s stopped answering" % n)
 
     def log_corners(self):
         """Real numbers to set THING_RISE by: with nothing there, how far under the desk did THING_N readings in a row go?"""
+        if self.f.tof is None:
+            return
         self.f.log("corners: nearest without a thing left %d right %d mm (limit %d), standing still %s" % (
             self.close["left"], self.close["right"], THING_RISE, self.f.tof.noise))
 
@@ -247,25 +266,33 @@ class Cruise:
         if self.edge is not None:
             self.back -= ds
         self._sensors(now)
-        self._spinning(now, l, r, h)
+        if self.free:
+            self.piece = (now, l, r, h)
+            self.spun = self.turned = 0.0
+            self.nose = self.ahead = self.wig = None
+        else:
+            self._spinning(now, l, r, h)
         # what is allowed
         if self.edge is not None and not self.undo:
             vt, wt = min(0, vt), 0
         asked = vt or wt
-        if vt > 0:
+        if vt > 0 and not self.free:
             room = self.front - FRONT_KEEP
             vt = min(vt, math.sqrt(1000 * room)) if room > 0 else 0
             if vt < 25 or self.thing():
                 vt = 0
-        if self.wig is None and vt > 0 and self.v == vt and not self.undo:       # steady: speeding up looks like nose up too
+        if self.wig is None and vt > 0 and self.v == vt and not self.undo and not self.free:       # steady: speeding up looks like nose up too
             at = self._doubt(h)
             if at:
                 self.wig = (0, now, 0, h, at)
         if self.wig is not None:
             vt, wt = self._wiggle(now, asked, vt, wt, l, r, h)
         vt = max(vt, -REVERSE_MAX)
-        a = (DEC if abs(vt) < abs(self.v) or vt * self.v < 0 else ACC) * dt
+        a = (max(DEC, SOFT * abs(self.v)) if abs(vt) < abs(self.v) or vt * self.v < 0 else ACC) * dt
         self.v = min(vt, self.v + a) if vt > self.v else max(vt, self.v - a)
+        if self.v:
+            most = SIDE / abs(self.v)
+            wt = max(-most, min(most, wt))
         a = TURN_ACC * dt
         self.w = min(wt, self.w + a) if wt > self.w else max(wt, self.w - a)
         # wheels
@@ -289,13 +316,18 @@ class Cruise:
         self.s = max(pos - LEAD_MAX, min(pos + LEAD_MAX, self.s + self.v * dt / fifi.MM_PER_COUNT))
         e = self.s - pos
         lim = fifi.I_MAX / fifi.KI
-        self.i = max(-lim, min(lim, self.i + e * dt))
+        if not self.full or e < 0:
+            self.i = max(-lim, min(lim, self.i + e * dt))
         go = fifi.KP * e + fifi.KI * self.i
         e = self.head - h
         self.ih = max(-STEER_I_MAX, min(STEER_I_MAX, self.ih + STEER_KI * e * dt))
         steer = STEER_KP * e + STEER_KD * (self.w - rate) + self.ih
         uL = self._wheel(vL, go - steer)
         uR = self._wheel(vR, go + steer)
+        over = max(uL, uR) - fifi.MAX_DUTY       # all she has: ease both, or there's nothing left to steer with
+        self.full = over > 0
+        if self.full and self.v > 0:
+            uL, uR = max(0.0, uL - over), max(0.0, uR - over)
         if self.v:
             self.slow += (rate - self.slow) * dt
             self.sway += (rate - self.slow) ** 2 * dt
@@ -325,7 +357,11 @@ class Cruise:
             elif t is None:
                 setattr(self, name, now)
             elif time.ticks_diff(now, t) > hold:
-                raise SafetyStop(msg)
+                if not self.free or name == "stall_t":
+                    raise SafetyStop(msg)
+                if name == "tilt_t" and not self.gone:
+                    self.gone = True
+                    self.rem.lost()
         self.n += 1
         if self.n % 20 == 0:
             if f.vbat() > fifi.MIN_VBAT_LOAD:
@@ -469,7 +505,7 @@ class Remote:
         if self.volts(f):
             return ("low",)
         fr = self.frame()
-        if fr and fr[2] in SPEED and (fr[0] or fr[1]):
+        if fr and fr[2] & 3 in SPEED and (fr[0] or fr[1]):
             self.first = fr
             return ("rc",)
         c = self.link.command()
@@ -564,8 +600,11 @@ class Remote:
                 self.m[9] = W_TOUCH
                 if not c.still():
                     self.halt(c, "fi_q", IDLE)
-            if mode not in SPEED or time.ticks_diff(t0, last) > FRAME_MS:
+            if mode & 3 not in SPEED or time.ticks_diff(t0, last) > FRAME_MS:
                 thr = st = 0
+            if mode != 255 and c.free != bool(mode & FREE):      # phone gone or Stop: as it was until she stands
+                c.free = not c.free
+                f.log("RC: safety %s" % ("OFF" if c.free else "on"))
             vt, wt = (0, 0) if neutral else self.sticks(thr, st, mode)
             try:
                 c.step(vt, wt)
@@ -587,10 +626,10 @@ class Remote:
                 quiet = t0                       # still held (also when it's not allowed): keep listening here
                 if (vt or wt) and c.edge is None and not told and self.m[4] != AUTO:
                     self.face(AUTO)
-            side = c.thing()
+            side = None if c.free else c.thing()
             if vt <= 0 or (c.front > FRONT_KEEP + 60 and not side):
                 told = False
-            if vt > 0 and c.v == 0 and c.edge is None and c.wig is None:
+            if vt > 0 and c.v == 0 and c.edge is None and c.wig is None and not c.free:
                 self.m[9] = W_LTHING if side == "left" else W_RTHING if side else W_FRONT
                 if not told and c.still() and c.braked >= 20 and (side or c.front < FRONT_KEEP + 10):
                     told = True
@@ -617,11 +656,13 @@ class Remote:
         return end
 
     def sticks(self, thr, st, mode):
+        n, mode = mode >> 3, mode & 3
         if mode not in SPEED:
             return 0, 0
+        v = min(TOP, 20 * n) if n else SPEED[mode]          # n: the slider
         out = []
         # driving, steering starts from nothing (a thumb resting on the stick made her twitch); on the spot slower than 12 the wheels stick
-        for s, lo, hi in ((thr, 35, SPEED[mode]), (st, 0 if abs(thr) > 6 else 12, TURN[mode])):
+        for s, lo, hi in ((thr, 35, v), (st, 0 if abs(thr) > 6 else 12, min(TURN[2], 10 + v / 2))):         # turning: 60 deg/s at crawl, 110 from normal on
             a = min(100, abs(s))
             q = lo + (hi - lo) * (a - 6) / 94 if a > 6 else 0
             out.append(q if s > 0 else -q)

@@ -384,7 +384,7 @@ static esp_err_t h_ws(httpd_req_t *r)
         esp_timer_stop(calm_t);
         esp_timer_start_once(calm_t, 60 * 1000000LL);
     }
-    // "p" = just tell me; "d,throttle,steering,mode"; "s" = stop; "r,mode,x,y,x,y,..." in mm, from where she stands;
+    // "p" = just tell me; "d,throttle,steering,mode" (mode + 4 = safety off, + 8 * n = n * 20 mm/s); "s" = stop; "r,mode,x,y,x,y,..." in mm, from where she stands;
     // "g,mode,x,y" = find your own way there (map); "a,0|1|2" = map_place(); "m" = the map, please (binary answer)
     int me = httpd_req_to_sockfd(r);
     bool mine = driver == me || now - driver_at > 1500000, refused = false;
@@ -397,7 +397,7 @@ static esp_err_t h_ws(httpd_req_t *r)
         return httpd_ws_send_frame(r, &m);
     }
     if (s[0] == 's') { map_stop(); link_drive(0, 0, 255); link_send(CMD_STOP, 0); }       // anybody may stop her
-    else if (s[0] == 'd' && sscanf(s, "d,%d,%d,%d", &a, &b, &c) == 3 && abs(a) <= 100 && abs(b) <= 100 && (c == 1 || c == 2)) {
+    else if (s[0] == 'd' && sscanf(s, "d,%d,%d,%d", &a, &b, &c) == 3 && abs(a) <= 100 && abs(b) <= 100 && c > 0 && c < 255 && ((c & 3) == 1 || (c & 3) == 2)) {
         if (mine) {
             if (a || b || driver == me) { driver = me; driver_at = now; }
             link_drive(a, b, c);

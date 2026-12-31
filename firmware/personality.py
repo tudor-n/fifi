@@ -497,7 +497,8 @@ def run(motors=True):
         flat = _flat(f.imu)               # also puts the accelerometer back to its drive setting
         if not tof_ok:
             tof_ok = _tof_restart(f)
-        if (what == "taps" and n > 1) or not flat or not tof_ok:
+        free = what == "rc" and rem.first[2] & remote.FREE          # the phone's safety switch is off: she drives anyway
+        if (what == "taps" and n > 1) or not (flat and tof_ok or free):
             if what == "rc":
                 _drop_frames(rem)         # the sticks repeat it 20 times a second: say it once
             rem.set(hl.IDLE, remote.AUTO, remote.W_NONE if flat and tof_ok else remote.W_LIFTED if not flat else remote.W_SENSOR)

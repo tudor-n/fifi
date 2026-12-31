@@ -22,7 +22,7 @@ void link_start(void);
 body_t link_body(void);
 void link_send(uint8_t cmd, uint8_t arg);   // repeated until the Pico confirms it (or 2 s)
 static inline bool link_moving(body_t b) { return b.online && (b.state == ST_GESTURE || b.state == ST_ROUTE || b.state == ST_DRIVE); }
-// driving: sticks -100..100 (+ = forward / right), mode 1 crawl, 2 normal, 255 stop. Passed on once: when the phone goes quiet, she stops
+// driving: sticks -100..100 (+ = forward / right), mode 1 crawl, 2 normal (+4 = safety off: her sensors don't stop her; +8 * n = n * 20 mm/s instead), 255 stop. Passed on once: when the phone goes quiet, she stops
 void link_drive(int8_t throttle, int8_t steer, uint8_t mode);
 int link_steer(void);                       // the steering just passed on, 0 when it's old
 #define ROUTE_MAX 52

@@ -42,6 +42,25 @@ await size(844, 390); await sleep(400);
 await tap('#drive [data-m="2"]'); { const [x, y] = await mid("#thr"); await touch("touchStart", [[x, y]]); await touch("touchMove", [[x, y - 40]]); await sleep(150); check("Normal speed is sent", last()[2] === 2, last());
   await js("window.dispatchEvent(new Event('blur'))"); await sleep(150); const n = got.length; await sleep(300); check("app in the background = 0 and quiet", got.length === n && last()[0] === 0, last()); await touch("touchEnd", []); }
 set({ x: 0, y: 0, h: 0 }); { const [x, y] = await mid("#thr"); await touch("touchStart", [[x, y]]); await touch("touchMove", [[x, y - 80]]); await sleep(3500); check("edge is said", (await txt("#warn")).startsWith("Edge under her left"), await txt("#warn")); await shot("drive-edge"); await touch("touchEnd", []); }
+// the safety switch
+const sw = () => js(`document.querySelector("#safe").getAttribute("aria-checked")`);
+{ check("safety is on, frames say so", await sw() === "true" && last()[2] === 2, last()); set({ x: 0, y: 0, h: 0, why: 0, l: 0 });
+  await tap("#safe"); check("  off: said on the screen", await sw() === "false" && (await txt("#warn")).startsWith("Safety is off"), await txt("#warn"));
+  const [x, y] = await mid("#thr"), [a, b] = await mid("#safe"); await touch("touchStart", [[x, y]]); await touch("touchMove", [[x, y - 80]]); await sleep(3500); await shot("drive-unsafe");
+  check("  off: sent with every frame, drives over the edge", last()[2] === 6 && her.x > 500, last(), her.x);
+  await touch("touchStart", [[x, y - 80], [a, b]]); await sleep(60); await cdp("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [{ x: a, y: b, id: 1 }] }); await sleep(300);
+  check("  back on with the other thumb, while driving", await sw() === "true" && last()[2] === 2 && last()[0] === 100, last()); await touch("touchEnd", []); await sleep(200);
+  await tap("#safe"); check("  off again", await sw() === "false"); await tap("#dx"); await sleep(400); await tap("#toDrive"); await sleep(400); check("  Drive opened again: on", await sw() === "true"); await size(844, 390); await sleep(300); await shot("drive-safe"); }
+// the speed slider
+{ const top = () => js("vmax"), on = () => js(`[...document.querySelectorAll("#drive .chip.on")].map(b=>b.textContent).join()`);
+  check("slider follows Crawl", await top() === 100 && await on() === "Crawl", await top(), await on());
+  for (const [name, w, h] of [["on its side", 844, 390], ["upright", 390, 844]]) {
+    await size(w, h); await sleep(400); const [x, y, bw, bh] = await mid("#top"), p = q => w > h ? [x + bw * (q - .5), y] : [x, y + bh * (q - .5)];
+    await touch("touchStart", [p(.3)]); await touch("touchMove", [p(.98)]); await sleep(60); const hi = await top(), n = await on(); await touch("touchMove", [p(.75)]); await sleep(60); const m = await top(); await touch("touchMove", [p(-.5)]); await sleep(60); const lo = await top(); await touch("touchMove", [p(.75)]); await touch("touchEnd", []); await sleep(60);
+    check("  phone " + name + ": 40 to 500", hi === 500 && n === "" && lo === 40 && m === 380 && await on() === "", hi, m, lo, n); }
+  await size(844, 390); await sleep(400); set({ x: 0, y: 0, h: 0, why: 0, l: 0 }); const [x, y] = await mid("#thr"); await touch("touchStart", [[x, y]]); await touch("touchMove", [[x, y - 80]]); await sleep(500); await shot("drive-slider");
+  check("  sent with every frame, she drives that fast", last()[2] === 2 + 19 * 8 && her.v === 380, last(), her.v); await touch("touchEnd", []); await sleep(200);
+  await tap('#drive [data-m="1"]'); check("  a preset takes over", await top() === 100 && last()[2] === 1, await top(), last()); }
 { await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowDown", code: "ArrowDown" }); await sleep(500); check("arrow keys, backwards", last()[0] < -90, last(), await txt("#warn")); await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowDown", code: "ArrowDown" }); }
 await tap("#dx"); await size(390, 844); await sleep(1800); check("close = home, sticks quiet", await js("scr") === "home"); { const n = got.length; await sleep(300); check("  no frames any more", got.length === n); }
 set({ x: 0, y: 0, h: 300, st: 1, why: 0, l: 0, f: 0, edge: 5000 }); await tap("#toDraw"); await sleep(300); await shot("send-empty");

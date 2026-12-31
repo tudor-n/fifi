@@ -10,6 +10,9 @@ top = max(q[4] for q in W.trail); check("sticks forward, crawl", 85 < top < 140 
 check("driving is silent, back to idle", clips() == ["fifi"] and M[3] == hl.IDLE, clips())
 check("pose for the phone", abs(struct.unpack_from("<h", M, 10)[0] - W.x) < 15, struct.unpack_from("<hhh", M, 10), "real %.0f %.0f %.0f" % (W.x, W.y, W.h))
 go(sticks(S, S + 3, 100, 0, 2), S + 6); top = max(q[4] for q in W.trail); check("normal", 170 < top < 235, "%.0f mm/s, reaction %.0f ms" % (top, 1000 * (next(q[0] for q in W.trail if q[4] > 15) - S)))
+for mm, mode in ((60, 1), (140, 2), (140, 2 + remote.FREE)):       # the speed slider: +8 per 20 mm/s
+    go(sticks(S, S + 3, 100, 0, mode + (mm // 20 << 3)), S + 6); v = (at(S + 3)[1] - at(S + 2)[1]); check("slider, %d mm/s" % mm, abs(v - mm) < .12 * mm, "%.0f mm/s" % v)
+go(sticks(S, S + 1.5, 0, 100, 1 + (3 << 3)), S + 4); check("  slow slider turns slowly too", -78 < W.h < -25, "h %.0f" % W.h)
 go(sticks(S, S + 3, -100, 0, 2), S + 6); check("backwards is slow", -320 < W.x < -200, "%.0f" % W.x)
 go(sticks(S, S + 1.5, 0, 100), S + 4); check("right stick turns right in place", -110 < W.h < -50 and abs(W.x) + abs(W.y) < 12, "h %.0f" % W.h)
 go(sticks(S, S + 3, 60, -60, 2), S + 6); check("curve to the left", W.h > 60 and W.y > 40, "h %.0f x %.0f y %.0f" % (W.h, W.x, W.y))

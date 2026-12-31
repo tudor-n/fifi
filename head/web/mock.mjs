@@ -23,10 +23,10 @@ setInterval(() => {
     const [tx, ty] = route[0], dx = tx - her.x, dy = ty - her.y, off = wrap(Math.atan2(dy, dx) * 180 / Math.PI - her.h / 10);
     if (Math.hypot(dx, dy) < 5) { route.shift(); if (!route.length) { route = null; way = []; her.ver++; her.st = 4; her.f = 7; her.why = 10; if (her.nav === 1) her.nav = 2; setTimeout(() => her.f = 0, 4000); } }
     else if (Math.abs(off) > 20) { w = 110 * Math.sign(off); her.f = off > 0 ? 4 : 3; } else { v = 100; w = off * 6; her.f = 2; }
-  } else if (now - at < 300 && (d[0] || d[1])) { her.st = 8; v = d[0] * (d[2] === 2 ? 2 : 1); if (v < -100) v = -100; w = -d[1] * .6 * d[2]; her.f = v ? 2 : 0; }
+  } else if (now - at < 300 && (d[0] || d[1])) { her.st = 8; const top = (d[2] >> 3) / 5 || (d[2] & 3); v = d[0] * top; if (v < -100) v = -100; w = -d[1] * .6 * top; her.f = v ? 2 : 0; }
   else if (her.st === 8 && now - at > 1500) { her.st = 1; her.f = 0; }
   const a = her.h / 1800 * Math.PI, nx = her.x + v * dt * Math.cos(a);
-  if (nx > edge - 62 && v > 0) { v = 0; her.why = 1; her.l = 255; if (route) { route = null; her.st = 5; } her.f = 9; } else if (v || w) { if (v < 0 || nx < edge - 90) { her.why = 0; her.l = 0; } }
+  if (nx > edge - 62 && v > 0 && (route || !(d[2] & 4))) { v = 0; her.why = 1; her.l = 255; if (route) { route = null; her.st = 5; } her.f = 9; } else if (v || w) { if (v < 0 || nx < edge - 90) { her.why = 0; her.l = 0; } }
   her.x += v * dt * Math.cos(a); her.y += v * dt * Math.sin(a); her.h = wrap(her.h / 10 + w * dt) * 10; her.v = Math.round(v);
   if (v || w) for (let i = -40; i <= 40; i += 20) for (let j = -40; j <= 40; j += 20) put(her.x + i, her.y + j, 1);
   if (her.why === 1) put(edge + 5, her.y + 62, 3);

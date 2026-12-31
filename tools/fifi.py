@@ -14,7 +14,7 @@ import argparse, ast, hashlib, hmac, http.client, json, os, re, socket, struct, 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 FW, HEAD = os.path.join(ROOT, "firmware"), os.path.join(ROOT, "head")
 CACHE = os.path.join(HEAD, "build", "fifi_ip")
-STATES = "boot idle gesture route docked stopped low-battery updater".split()
+STATES = "boot idle gesture route docked stopped low-battery updater driving".split()
 MIN_MV = 7000
 
 
