@@ -1,8 +1,10 @@
 #!/bin/sh
-# Pictures + touch checks of the display's screens on the PC. ./run.sh OUTDIR (build files: /tmp/fifi_sim or $SIM_BUILD)
+# All the display's tests on the PC: the maps (shapes, flash records, the list, the WebSocket), the body link, then pictures + touch
+# checks of its screens.  ./run.sh OUTDIR (build files: /tmp/fifi_sim or $SIM_BUILD)
 set -e
 cd "$(dirname "$0")"; L=../managed_components/lvgl__lvgl; B=${SIM_BUILD:-/tmp/fifi_sim}; O=${1:?where to put the pictures}
 mkdir -p "$B/inc" "$O"
+for t in mapdef rec maps ws; do sh ./$t.sh "$B/$t"; done      # each with fake headers of its own, so a folder of its own
 cat > "$B/inc/lv_conf.h" <<E
 #pragma once
 #define LV_CONF_H

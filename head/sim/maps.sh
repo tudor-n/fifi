@@ -13,6 +13,7 @@ esp_err_t t_erase(const esp_partition_t *p, size_t off, size_t n);
 #define esp_partition_read t_read
 #define esp_partition_write t_write
 #define esp_partition_erase_range t_erase' > "$B/inc/esp_partition.h"
+sh ./again.sh "$B/again"                                      # her side of web/mapdef_test.mjs
 M=../main; F="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -Wextra -Wno-unused-parameter -I$B/inc -I. -I$M"
 gcc $F -fPIC -shared $M/maps.c $M/map.c $M/mapdef.c $M/rec.c $M/store.c -lm -o "$B/her.so"
 gcc $F -rdynamic maps_test.c -ldl -lm -o "$B/maps_test"

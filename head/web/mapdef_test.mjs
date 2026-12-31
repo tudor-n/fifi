@@ -1,4 +1,5 @@
-// mapdef.js against the reference bytes of the contract and its limits:  node web/mapdef_test.mjs
+// mapdef.js against the reference bytes of the contract and its limits, and against her mapdef.c:  node web/mapdef_test.mjs
+// The random maps come from a printed seed; SEED=123 node web/mapdef_test.mjs runs those of seed 123.
 import "./mapdef.js";
 import fs from "node:fs"; import os from "node:os"; import path from "node:path"; import { spawnSync } from "node:child_process"; import { fileURLToPath } from "node:url";
 const M = globalThis.MapDef;
@@ -90,6 +91,79 @@ check("her lines", same(M.unpackLines(ab(LL)), lines), M.unpackLines(ab(LL)));
 check("  none", same(M.unpackLines(ab("4c0100")), []));
 const cut3 = []; for (let n = 0; n < LL.length / 2; n++) if (!throws(() => M.unpackLines(ab(LL.slice(0, 2 * n))))) cut3.push(n);
 check("  damaged: throws", cut3.length === 0 && throws(() => M.unpackLines(ab(LL + "00"))) && throws(() => M.unpackLines(ab("4c02" + LL.slice(4)))), cut3);
+
+// ---- the two languages agree: random maps go to her mapdef.c (sim/mapdef_again.c) and back ----
+{
+  const seed = Number(process.env.SEED || 20261231) >>> 0;
+  console.log("     seed " + seed);
+  let a = seed;                                                                  // mulberry32
+  const rnd = () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  const int = (lo, hi) => lo + Math.floor(rnd() * (hi - lo + 1)), pick = q => q[int(0, q.length - 1)], some = (n, f) => Array.from({ length: n }, f);
+  const co = () => rnd() < .08 ? pick([-3000, 3000]) : int(-3000, 3000), heading = () => rnd() < .5 ? pick([0, 900, -900, 1800, -1800]) : int(-1800, 1800);
+  const name = n => {
+    if (n % 10 === 1) return "€".repeat(16);                                     // 16 letters of 3 bytes
+    if (n % 10 === 2) return "😀".repeat(12);                                     // 48 bytes of 4
+    let q = some(int(1, 16), () => pick([..."abzAZ09 '-_./!?éüß€ő漢字", "😀", "\x7f"]));
+    while (Buffer.byteLength(q.join("")) > 48) q.pop();
+    return q.join("");
+  };
+  const rect = k => {                                                            // mostly desk sized, now and then the whole floor
+    const w = rnd() < .1 ? int(1, 6000) : int(1, k === 1 ? 1600 : 500), h = rnd() < .1 ? int(1, 6000) : int(1, k === 1 ? 1600 : 500);
+    const x0 = int(-3000, 3000 - w), y0 = int(-3000, 3000 - h);
+    return { k, x0, y0, x1: x0 + w, y1: y0 + h };
+  };
+  const map = n => {
+    const most = n % 25 === 0;                                                   // 40 rectangles, 24 lines, 600 points
+    const desks = n % 7 === 0 ? 0 : most ? 30 : int(1, 3), things = most ? 40 - desks : int(0, 3);
+    const lens = most ? (n % 50 ? [...Array(8).fill(60), ...Array(14).fill(2), 46, 46] : Array(24).fill(25)) : some(int(0, 4), () => int(2, 8));
+    return { i: n % 11 === 0 ? 255 : int(0, 9), learn: int(0, 1), rev: n % 13 === 0 ? 65535 : int(0, 65535), name: name(n),
+      rects: [...some(desks, () => rect(1)), ...some(things, () => rect(2))], lines: lens.map(l => ({ k: pick([2, 3]), p: some(l, () => [co(), co()]) })),
+      starts: Object.fromEntries([..."ABCDEF"].filter(() => most || rnd() < .3).map(c => [c, [co(), co(), heading()]])), dock: n % 3 ? null : [co(), co(), heading()] };
+  };
+  // where to stand her: mostly right at a border, so that yes and no both happen, often to the mm
+  const spot = m => {
+    const h = heading(), desks = m.rects.filter(r => r.k === 1);
+    if (desks.length && rnd() < .4) { const d = pick(desks), inside = (lo, hi) => hi - lo > 200 ? int(lo + 100, hi - 100) : lo + hi >> 1; return [inside(d.x0, d.x1), inside(d.y0, d.y1), h]; }
+    const q = m.rects.length && rnd() < .9 ? pick(m.rects) : null;
+    if (!q) return [int(-3000, 3000), int(-3000, 3000), h];
+    const off = () => pick([-81, -80, -79, -60, -59, -58, 0, 58, 59, 60, 79, 80, 81, int(-150, 150)]), cap = v => Math.max(-3000, Math.min(3000, v));
+    const along = (lo, hi) => rnd() < .5 ? pick([lo, hi]) + off() : int(lo, hi);
+    return [cap(along(q.x0, q.x1)), cap(along(q.y0, q.y1)), h];
+  };
+  const maps = some(300, (_, n) => map(n)), spots = maps.map(spot);
+  const erase = maps.map((m, n) => n % 2 ? undefined : some(n % 50 === 0 ? 500 : int(0, 20), () => [int(-3200, 3200), int(-3200, 3200)]));
+  const sent = maps.map((m, n) => Buffer.from(M.pack(m, erase[n])));
+  const one = maps[1], refusedByBoth = [["an empty name", { ...one, name: "" }], ["17 letters", { ...one, name: "a".repeat(17) }], ["13 of 4 bytes", { ...one, name: "😀".repeat(13) }],
+    ["41 rectangles", { ...one, rects: Array(41).fill(rect(1)) }], ["601 points", { ...one, lines: [...Array(10).fill({ k: 2, p: some(60, () => [0, 0]) }), { k: 2, p: [[0, 0], [1, 1]] }] }],
+    ["a quote in the name", { ...one, name: 'a"' }], ["x0 = x1", { ...one, rects: [{ k: 1, x0: 5, y0: 0, x1: 5, y1: 1 }] }], ["id 10", { ...one, i: 10 }]];
+
+  const web = path.dirname(fileURLToPath(import.meta.url)), build = fs.mkdtempSync(path.join(os.tmpdir(), "fifi-again-"));
+  const made = spawnSync("sh", [path.join(web, "../sim/again.sh"), build], { encoding: "utf8" });
+  check("her side builds", made.status === 0 && !made.stderr, made.stderr);
+  const u16 = v => Buffer.from([v & 255, v >> 8]), i16 = q => { const b = Buffer.alloc(2 * q.length); q.forEach((v, i) => b.writeInt16LE(v, 2 * i)); return b; };
+  const ask = (d, at) => [u16(d.length), d, u16(at.length / 3), i16(at)];
+  const her = spawnSync(path.join(build, "mapdef_again"), { input: Buffer.concat([...sent.flatMap((d, n) => ask(d, spots[n])),
+    ...refusedByBoth.flatMap(([, m]) => ask(Buffer.from(M.pack(m)), []))]), maxBuffer: 1 << 24 });
+  check("  and runs", her.status === 0, her.status, String(her.stderr));
+  fs.rmSync(build, { recursive: true, force: true });
+  const out = her.stdout; let p = 0;
+  const answer = n => { const len = out.readUInt16LE(p); p += 2; const d = out.subarray(p, p += len), fits = len ? [...out.subarray(p, p += n)] : []; return { d, fits }; };
+  const differ = [], fitsDiffer = []; let yes = 0;
+  sent.forEach((d, n) => {
+    const r = answer(1), mine = M.fits(maps[n], spots[n], sh);
+    if (!r.d.equals(d)) differ.push(n);
+    else if (r.fits[0] !== +mine) fitsDiffer.push([n, spots[n], mine]);
+    yes += mine;
+  });
+  check("300 random maps: she reads each and writes the same bytes", differ.length === 0, "seed", seed, differ);
+  check("  and the phone reads them back as they were", maps.every((m, n) => same(M.unpack(sent[n]), erase[n] ? { ...m, erase: erase[n] } : m)), "seed", seed);
+  check("  among them the edges", maps.some(m => !m.rects.some(r => r.k === 1)) && maps.some(m => m.rects.length === 40 && m.lines.length === 24 && m.lines.reduce((s, l) => s + l.p.length, 0) === 600) &&
+    maps.some(m => Buffer.byteLength(m.name) === 48 && [...m.name].length === 16) && maps.some(m => m.dock) && maps.some(m => !m.dock) && erase.some(e => e?.length === 500) && erase.some(e => e?.length === 0) && erase.includes(undefined));
+  check("300 random start points: MapDef.fits = mapdef_fits", fitsDiffer.length === 0, "seed", seed, fitsDiffer.slice(0, 5));
+  check(`  both answers happen (${yes} fit, ${300 - yes} don't)`, yes >= 60 && yes <= 240);
+  const took = refusedByBoth.filter(([, m]) => { const r = answer(0); return r.d.length || !throws(() => M.unpack(M.pack(m).buffer)); }).map(q => q[0]);
+  check("what's over a limit: both refuse it", took.length === 0 && p === out.length, took);
+}
 
 // ---- pack.sh, on a copy: a script that would break out of its element must not get onto her display ----
 const web = path.dirname(fileURLToPath(import.meta.url)), copy = fs.mkdtempSync(path.join(os.tmpdir(), "fifi-pack-"));
