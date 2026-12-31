@@ -1,11 +1,9 @@
 #include "store.h"
 #include <string.h>
 #include "esp_log.h"
-#include "esp_heap_caps.h"
 #include "esp_partition.h"
 #include "esp_rom_crc.h"
 #include "face.h"
-#include "map.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "nvs.h"
@@ -68,31 +66,36 @@ void store_settings_save(settings_t s)
     ESP_LOGI("store", "volume %d, brightness %d %s", s.volume, s.light, e == ESP_OK ? "saved" : "NOT saved");
 }
 
-// ---- her map: straight into the "storage" partition: length, crc, map_pack() ----
-static const esp_partition_t *part(void) { return esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, "storage"); }
-void store_map_load(void)
+// ---- her maps: which one she's on. The maps themselves: maps.c ----
+int store_map_nr(void)
 {
-    const esp_partition_t *p = part();
-    uint32_t h[2];
-    if (!p || esp_partition_read(p, 0, h, 8) != ESP_OK || h[0] < 11 || h[0] > MAP_PACK_MAX) return;
-    uint8_t *b = heap_caps_malloc(h[0], MALLOC_CAP_SPIRAM);
-    if (!b) return;
-    bool ok = esp_partition_read(p, 8, b, h[0]) == ESP_OK && esp_rom_crc32_le(0, b, h[0]) == h[1] && map_unpack(b, h[0]);
-    ESP_LOGI("store", "map %s, %u bytes", ok ? "loaded" : "NOT loaded", (unsigned)h[0]);
-    free(b);
+    nvs_handle_t h;
+    uint8_t v;
+    if (nvs_open("fifi", NVS_READONLY, &h) != ESP_OK) return -1;
+    bool ok = nvs_get_u8(h, "map", &v) == ESP_OK;
+    nvs_close(h);
+    return ok ? v : -1;
 }
-void store_map_save(void)
+bool store_map_nr_save(int i)
 {
-    const esp_partition_t *p = part();
-    uint8_t *b = heap_caps_malloc(8 + MAP_PACK_MAX, MALLOC_CAP_SPIRAM);
-    if (!p || !b) { free(b); return; }
-    map_saved();                                // what changes from here on is for the next time
-    uint32_t h[2] = {map_pack(b + 8), 0};
-    h[1] = esp_rom_crc32_le(0, b + 8, h[0]);
-    memcpy(b, h, 8);
-    size_t n = h[0] + 8, sec = (n + 4095) / 4096 * 4096;
-    esp_err_t e = esp_partition_erase_range(p, 0, sec);
-    if (e == ESP_OK) e = esp_partition_write(p, 0, b, n);
-    ESP_LOGI("store", "map %s, %u bytes", e == ESP_OK ? "saved" : "NOT saved", (unsigned)n);
-    free(b);
+    nvs_handle_t h;
+    esp_err_t e = nvs_open("fifi", NVS_READWRITE, &h);
+    if (e == ESP_OK) {
+        e = nvs_set_u8(h, "map", i);
+        if (e == ESP_OK) e = nvs_commit(h);
+        nvs_close(h);
+    }
+    return e == ESP_OK;
+}
+// The older firmware's one map, at byte 0 of the "storage" partition: length, crc, "M". It stays there, in case that firmware comes back
+int store_old_map(uint8_t *out, int max)
+{
+    const esp_partition_t *p = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, "storage");
+    uint32_t h[2];
+    if (!p || esp_partition_read(p, 0, h, 8) != ESP_OK) return -1;
+    if (h[0] < 11 || h[0] > (uint32_t)max) return 0;
+    if (esp_partition_read(p, 8, out, h[0]) != ESP_OK) return -1;
+    bool ok = esp_rom_crc32_le(0, out, h[0]) == h[1];
+    ESP_LOGI("store", "the old map, %u bytes%s", (unsigned)h[0], ok ? "" : ", is damaged");
+    return ok ? (int)h[0] : 0;
 }

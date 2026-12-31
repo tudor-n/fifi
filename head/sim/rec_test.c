@@ -97,10 +97,10 @@ static void basics(void)
     check("most bytes that fit", rec_max(REC_DEF) == 8176 && rec_max(REC_CELLS) == 32752 && rec_max(REC_LINE) == 4080);
     check("longer than that: false, old one kept", !put(REC_DEF, 4, rec_max(REC_DEF) + 1) && is(REC_DEF, 3, 700));
     check("negative length: false", !rec_write(REC_DEF, in, -1) && is(REC_DEF, 3, 700));
-    check("too little room to read into: 0, nothing copied", (out[0] = 9, rec_read(REC_DEF, out, 699) == 0 && out[0] == 9));
+    check("too little room to read into: -1, nothing copied", (out[0] = 9, rec_read(REC_DEF, out, 699) == -1 && out[0] == 9));
     check("no such record", !rec_max(-1) && !rec_max(REC_N) && !rec_write(REC_N, in, 1) && !rec_write(-1, in, 0) &&
           !rec_read(REC_N, out, BIG) && !rec_read(-1, out, BIG));
-    check("delete: 0", rec_write(REC_DEF, NULL, 0) && is(REC_DEF, 0, 0));
+    check("delete: 0, however little room", rec_write(REC_DEF, NULL, 0) && is(REC_DEF, 0, 0) && rec_read(REC_DEF, out, 0) == 0);
     check("write after a delete", put(REC_DEF, 5, 40) && is(REC_DEF, 5, 40));
 }
 static void flips(void)
@@ -140,7 +140,7 @@ static void wrap(void)
     check("over 0xFFFFFFFF: still the newest", put(id, 3, 100) && seq_at(id, 0) == 0 && is(id, 3, 100) &&
           put(id, 4, 100) && seq_at(id, 1) == 1 && is(id, 4, 100));
 }
-static void unreadable(void)                                     // the flash says no: nothing older comes up
+static void unreadable(void)                                     // the flash says no: nothing older comes up, and it's not "empty"
 {
     const int id = REC_DEF + 1;
     static uint8_t was[0x4000];
@@ -149,8 +149,12 @@ static void unreadable(void)                                     // the flash sa
     put(id, 2, 200);
     memcpy(was, fake_flash + at(id, 0), sizeof was);
     fake_bad_at = at(id, 1) + 20;
-    check("newer place can't be read: 0, and nothing is written",
-          is(id, 0, 0) && !put(id, 3, 200) && !memcmp(was, fake_flash + at(id, 0), sizeof was));
+    check("newer place can't be read: -1, and nothing is written",
+          rec_read(id, out, BIG) == -1 && !put(id, 3, 200) && !memcmp(was, fake_flash + at(id, 0), sizeof was));
+    fake_bad_at = at(id, 0) + 3;
+    check("older place can't be read: -1 too", rec_read(id, out, BIG) == -1);
+    fake_bad_at = at(id + 1, 0);
+    check("nor can an empty one: -1, not 0", rec_read(id + 1, out, BIG) == -1);
     fake_bad_at = -1;
     check("readable again", is(id, 2, 200));
 }
