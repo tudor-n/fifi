@@ -218,6 +218,14 @@ fresh(plain({ rev: 65535 })); before = book().maps[0]; await edit(before); await
 check("  an old map: not taken for another phone's change", !(await isOpen()) && book().maps.length === 1 && more(revOf(0), before.rev) && book().maps[0].rects.length === 2, before.rev, str(book().maps));
 fresh(); await edit(); await js("window.real = saveIt; saveIt = async () => ({ r: 'lost' })"); await tap("#esave"); await sleep(200); check("never got there", await say() === NO && book().maps.length === 1); await js("saveIt = real"); await tap("#esave"); await sleep(900); check("  Save again: it's there, once", book().maps.length === 2 && !(await isOpen()), book().maps.length);
 
+// ---- the dock's spot: the editor neither shows nor changes it, and it goes back out as it came ----
+{ const DOCK = [-500, 200, 900], docked = (more = {}) => plain({ rects: [{ k: 1, x0: -700, y0: -700, x1: 300, y1: 700 }], dock: DOCK, ...more }), kept = m => str(m?.dock) === str(DOCK);
+  fresh(docked()); await edit(book().maps[0]); await tool("thing"); let m = await save(); check("dock: goes back out as it came", m.rects.length === 2 && kept(m) && kept(book().maps[0]), str(m.dock));
+  await edit(book().maps[0]); await tool("thing"); await tool("start"); await tap("#eundo"); await tap("#eundo"); await tap("#elearn"); m = await save(); check("  after an undo", m.rects.length === 2 && m.learn === 1 && !m.starts.A && kept(m), str(m));
+  fresh(docked({ rev: 4 })); await edit(docked({ rev: 3 })); await tool("thing"); await save(); await sleep(200); await answer(1); await sleep(300); m = last(); check("  saved as new", m.i === 255 && m.rects.length === 2 && kept(m) && book().maps.length === 2 && kept(book().maps[1]), str(m));
+  fresh(docked()); const was = revOf(0); await edit(book().maps[0]); await tool("thing"); set({ silent: true }); await tap("#esave"); await sleep(3400); set({ silent: false }); await sleep(1800); await tool("thing"); await tap("#esave"); await sleep(1200);
+  m = last(); check("  after a lost answer, and drawn on", saves() === 2 && m.rects.length === 3 && kept(m) && kept(book().maps[0]) && revOf(0) === was + 2 && !(await isOpen()), saves(), was, revOf(0), str(m)); }
+
 // ---- she starts to move ----
 fresh(plain()); await edit(book().maps[0]); await tool("thing"); { const a = await px(0, 0); await touch("touchStart", [a]); for (let i = 1; i < 6; i++) await touch("touchMove", [[a[0] + 10 * i, a[1]]]);
   set({ st: 3, f: 2 }); await sleep(500); await shot("moving"); check("she drives: said, everything off", await say() === "Not while she's moving" && await off("#esave") && await off("#eundo") && await off("#edel") && await off("#elearn") && await off("[data-t=desk]"), await say());
