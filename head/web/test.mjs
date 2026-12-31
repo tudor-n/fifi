@@ -117,6 +117,11 @@ for (let i = 0; i < 6; i++) { await touch("touchStart", [[mx, my]]); for (let j 
 await sleep(300); check("wild scribble: says so, can't run", await txt("#rbig") === "Too many bends" && await js("document.querySelector('#run').disabled")); await shot("send-wild");
 await tap("#dclose"); set({ silent: true }); await sleep(2200); check("she's gone: says so, buttons off", await txt("#hbig") === "No connection" && await js("document.querySelector('#toDrive').disabled")); await shot("home-offline"); set({ silent: false, st: 6, f: 10, pc: 4, why: 6 }); await sleep(500); await shot("home-low");
 set({ st: 1, f: 0, pc: 55, why: 0 }); for (const t of ["fifi", "fifi-black", "appy-mono", "system"]) { set({ th: t }); await sleep(500); await shot("home-" + t); }
-await size(320, 568); await sleep(300); await shot("home-small"); await tap("#toDraw"); await sleep(300); await shot("draw-small");
+await size(320, 568); await sleep(300); await shot("home-small"); await shot("home-gear-small"); check("small phone: battery and gear fit", await js("(()=>{const[t,b,g]=['#home .title','#batt','#toSet'].map(s=>document.querySelector(s).getBoundingClientRect());return t.right<b.left&&b.right<g.left&&g.right<=320&&g.width===44})()")); await tap("#toDraw"); await sleep(300); await shot("draw-small");
+// Settings opened before she has said anything at all
+set({ silent: true }); await cdp("Page.navigate", { url: "http://localhost:8124/" }); await sleep(1500); await tap("#toSet"); await shot("settings-unheard");
+{ const q = await js(`[...["vol","light"]].map(n=>{const e=document.querySelector("#"+n);return[document.querySelector("#"+n+"v").textContent,e.getAttribute("aria-valuenow"),e.getAttribute("aria-disabled")]})`);
+  check("nothing heard yet: blank values, sliders off", await js("scr") === "settings" && q.every(([t, now, off]) => t === "" && now === null && off === "true"), JSON.stringify(q)); }
+set({ silent: false }); await sleep(2500); check("  then she answers: her values", await txt("#volv") === "70 %" && await txt("#lightv") === "100 %", await txt("#volv"), await txt("#lightv"));
 check("no page errors", errors.length === 0, errors);
 console.log(bad ? bad + " FAILED" : "ALL OK"); ws.close(); chrome.kill(); await sleep(500); fs.rmSync(prof, { recursive: true, force: true }); process.exit(bad ? 1 : 0);

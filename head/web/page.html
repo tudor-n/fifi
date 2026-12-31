@@ -254,7 +254,7 @@ function setting(name,min,key,label,msg){
     if(!last&&wait>0){later=setTimeout(tell,wait);return}
     if(last||v!==told){at=performance.now();told=v;say(msg(v,last?1:0))}};
   const s=slider(e,{min,max:100,step:5,base:0,set:n=>{show(n);tell()},end:()=>tell(true)});
-  return()=>{const n=S&&S[key],off=!link()||n===undefined;e.setAttribute("aria-disabled",off);       // an older firmware has no such field
+  return()=>{const n=S?S[key]:undefined,off=!link()||n===undefined;e.setAttribute("aria-disabled",off);       // an older firmware has no such field
     if(n===undefined)text(out,"");else if(!s.busy()){told=n;s.put(n);show(n)}}}
 const volume=setting("vol",0,"vol",v=>v?v+" %":"Off",(v,say)=>`v,${v},${say}`),light=setting("light",10,"li",v=>v+" %",v=>"b,"+v);
 function setText(){volume();light()}
