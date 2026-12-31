@@ -223,13 +223,16 @@ void mapdef_draw(const mapdef_t *d, uint8_t *cells)
     for (int i = 0; i < d->n_line; i++) {
         const line_t *l = &d->line[i];
         uint8_t v = l->kind == SHAPE_EDGE ? D_CLIFF : D_SURE;
+        int wi = cell_of(d->pt[l->first][0]), wj = cell_of(d->pt[l->first][1]);        // the cell before
         for (int k = l->first; k < l->first + l->n - 1; k++) {
             float x = d->pt[k][0], y = d->pt[k][1], dx = d->pt[k + 1][0] - x, dy = d->pt[k + 1][1] - y;
             int steps = (int)ceilf(hypotf(dx, dy) / 5);
             for (int s = 0; s <= steps; s++) {
                 float f = steps ? (float)s / steps : 0;
                 int ci = cell_of((int)floorf(x + dx * f)), cj = cell_of((int)floorf(y + dy * f));
+                if (ci != wi && cj != wj) paint(cells, ci, ci, wj, wj, v);      // no gap at a corner: she'd slip through it
                 paint(cells, ci, ci, cj, cj, v);
+                wi = ci; wj = cj;
             }
         }
     }
