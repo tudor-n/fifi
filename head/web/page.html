@@ -79,6 +79,8 @@ svg.i{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .lbl b{font-weight:500;color:var(--muted);font-variant-numeric:tabular-nums}
 #settings .sl{flex:none;height:64px;border-radius:32px}
 .tip{font-size:14px;color:var(--muted);padding:8px 8px 0}
+#settings .bar{margin-top:auto}
+@media (max-height:480px){#settings{padding-bottom:max(12px,env(safe-area-inset-bottom))}#settings .lbl{margin:6px 0 4px}#settings .sl{height:48px}#settings .tip{display:none}}   /* a phone sideways: Stop stays on the screen */
 /* draw */
 #map{flex:1;min-height:0;margin:8px 0 12px;border-radius:16px;background:var(--surface);position:relative;overflow:hidden;touch-action:none}
 #map canvas{position:absolute;inset:0;width:100%;height:100%}
@@ -131,6 +133,7 @@ svg.i{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke
   <div class="tip">She says fifi when you let go</div>
   <div class="lbl"><span>Brightness</span><b id="lightv"></b></div>
   <div class="sl" id="light" role="slider" tabindex="0" aria-label="Brightness" aria-valuemin="10" aria-valuemax="100" aria-disabled="true"><i></i></div>
+  <div class="bar"><button class="pill stop press" id="sstop" hidden>Stop</button></div>
 </main>
 
 <script>
@@ -209,7 +212,7 @@ function update(){
   battery($("#batt"));battery($("#dbatt"));
   const[a,b]=words();text($("#hbig"),a);text($("#hsub"),b);
   const mv=live&&running();
-  $("#hstop").hidden=!mv;$("#toDraw").hidden=$("#toDrive").hidden=mv;$("#toDraw").disabled=$("#toDrive").disabled=!free();
+  $("#hstop").hidden=$("#sstop").hidden=!mv;$("#toDraw").hidden=$("#toDrive").hidden=mv;$("#toDraw").disabled=$("#toDrive").disabled=!free();
   if(scr==="drive")driveText();if(scr==="draw")drawText();if(scr==="settings")setText();
 }
 setInterval(()=>{if(!link())update()},400);
@@ -225,7 +228,7 @@ $("#toDraw").onclick=()=>{open("draw");centre()};
 const back=()=>{if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});history.back()};
 $("#dx").onclick=back;$("#dclose").onclick=back;$("#sclose").onclick=back;
 $("#toSet").onclick=()=>open("settings");
-$("#hstop").onclick=()=>say("s");
+$("#hstop").onclick=$("#sstop").onclick=()=>say("s");
 
 // ---- sliders: the bar is filled "base" at min. set() gets what the finger or the arrow keys pick, end() the lift ----
 function slider(e,{min,max,step,base,set,end}){

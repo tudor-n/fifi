@@ -47,6 +47,15 @@ check("nothing sent to her by just looking", got.length === 0, got);
   await size(320, 568); await sleep(300); await shot("settings-small"); check("small phone: no sideways scrolling", await js("[...document.querySelectorAll('#settings *')].every(e=>e.getBoundingClientRect().right<=320)")); await size(390, 844); await sleep(300);
   set({ silent: true }); await sleep(2200); check("she's gone: sliders off", await off("#vol") === "true" && await off("#light") === "true");
   got.length = 0; await tap("#vol"); check("  no reaction", got.length === 0 && await val("#vol") === "70", got, await val("#vol")); await shot("settings-offline"); set({ silent: false }); await sleep(2000);
+  // she drives while Settings is open: the same Stop as on home, and the sliders stay where they are
+  const hid = () => js(`document.querySelector("#sstop").hidden`), places = async () => JSON.stringify([await mid("#vol"), await mid("#light")]);
+  const before = await places(); check("she stands: no Stop on settings", await hid() === true);
+  set({ x: 0, y: 0, h: 0, why: 0 }); await js(`say("r,1,0,0,300,0")`); await sleep(500);
+  check("on a route: Stop, same words as home, sliders don't move", await hid() === false && await txt("#sstop") === await txt("#hstop") && await places() === before, before, await places()); await shot("settings-stop");
+  for (const [w, h] of [[320, 568], [844, 340]]) { await size(w, h); await sleep(300); const [, y, , bh] = await mid("#sstop"); check(`  all of it on a ${w} x ${h} screen`, y - bh / 2 >= 0 && y + bh / 2 <= h && bh === 64, y, bh); if (h < 480) await shot("settings-stop-sideways"); }
+  await size(390, 844); await sleep(300); got.length = 0; await tap("#sstop");
+  check("  a tap sends s, she stops, it goes away", got.join() === "s" && her.st === 1 && await hid() === true, got, her.st);
+  set({ x: 0, y: 0, h: 0, why: 0 });
   await tap("#sclose"); check("Close goes home", await js("scr") === "home"); }
 await tap("#toDrive"); await sleep(300); await shot("drive-upright"); got.length = 0;
 check("drive opens, still nothing sent", got.length === 0 && await js("scr") === "drive");
