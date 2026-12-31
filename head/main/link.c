@@ -22,6 +22,7 @@ static uint8_t path[6 + 4 * ROUTE_MAX];     // n, mode, crc, points
 static int path_len;
 static struct { uint8_t pct; int64_t say; } vol = {100, 0};    // say = until when "say it" is held
 static int starts;                          // GO / TAP / PATH queued or not yet taken
+static int pauses;                          // ... and PAUSEs: never more than one
 static int64_t t_taken;                     // one was just taken: she has 600 ms to show the move (0 = none waited for)
 static bool is_start(uint8_t c) { return c == CMD_GO || c == CMD_TAP || c == CMD_PATH; }
 
@@ -46,21 +47,21 @@ static void task(void *arg)
     };
     ESP_ERROR_CHECK(i2c_master_bus_add_device(bsp_i2c_get_handle(), &cfg, &dev));
     uint8_t beat = 0, seq = 0, out[2] = {0}, vsent = 0;
-    bool pending = false, synced = false;
+    bool pending = false, synced = false, scrub = false;
     int64_t t_good = -10000000, t_beat = -10000000, t_send = 0, t_log = 0, t_vol = -10000000;
     unsigned ok = 0, bad = 0;
     while (1) {
         xSemaphoreTake(lock, portMAX_DELAY);
         int64_t now = esp_timer_get_time();
         uint8_t reg = 0, m[32] = {0};
-        bool news = false, took = false, good = i2c_master_transmit_receive(dev, &reg, 1, m, sizeof m, 30) == ESP_OK && m[0] == 0xF1;
+        bool news = false, took = false, acked = false, good = i2c_master_transmit_receive(dev, &reg, 1, m, sizeof m, 30) == ESP_OK && m[0] == 0xF1;
         if (good) {
             ok++;
             t_good = now;
             news = m[2] != beat;
             if (news) { beat = m[2]; t_beat = now; }
             if (!pending) { seq = m[8]; synced = true; }              // continue from the Pico's last ack
-            else if (m[8] == seq) { pending = false; took = is_start(out[0]); ESP_LOGI(TAG, "command %d taken", out[0]); }
+            else if (m[8] == seq) { pending = false; acked = true; took = is_start(out[0]); ESP_LOGI(TAG, "command %d taken", out[0]); }
         } else bad++;
         uint8_t state = good ? m[3] : body.state;      // a bad read says nothing: the last one known
         // one bad read isn't "offline": a touch in that time still has to stop her
@@ -74,6 +75,7 @@ static void task(void *arg)
         bool was = body.online;
         body.online = online;
         if (took) { starts--; t_taken = now; }
+        if (acked && out[0] == CMD_PAUSE) pauses--;
         if (!online || shown || now - t_taken >= 600000) t_taken = 0;      // moving, or she refused
         body.starting = online && (starts || t_taken);
         body.answers = good;
@@ -95,14 +97,26 @@ static void task(void *arg)
             f[5] = f[1] ^ f[2] ^ f[3] ^ f[4] ^ 0x5A;
             i2c_master_transmit(dev, f, 6, 20);
         }
+        // a start given up on still waits in her memory: blank it, or she sets off when she gets to it
+        if (scrub && good) {
+            uint8_t w0[2] = {16, CMD_NONE};
+            scrub = i2c_master_transmit(dev, w0, 2, 30) != ESP_OK;
+        }
         if (!pending && synced && xQueueReceive(q, out, 0) == pdTRUE) { seq++; pending = true; t_send = now; }
         if (pending && good) {
             uint8_t w1[3] = {16, out[0], out[1]}, w2[2] = {18, seq};
-            if ((out[0] != CMD_PATH || send_path()) && i2c_master_transmit(dev, w1, 3, 30) == ESP_OK) i2c_master_transmit(dev, w2, 2, 30);
+            if ((out[0] != CMD_PATH || send_path()) && i2c_master_transmit(dev, w1, 3, 30) == ESP_OK) {
+                scrub = false;                  // this is over it now
+                i2c_master_transmit(dev, w2, 2, 30);
+            }
         }
         if (pending && now - t_send > 2000000) {
             pending = false;
-            if (is_start(out[0])) { portENTER_CRITICAL(&mux); starts--; portEXIT_CRITICAL(&mux); }
+            scrub = is_start(out[0]);
+            portENTER_CRITICAL(&mux);
+            if (scrub) starts--;
+            if (out[0] == CMD_PAUSE) pauses--;
+            portEXIT_CRITICAL(&mux);
             ESP_LOGW(TAG, "command %d not taken", out[0]);
         }
         // the volume: after the sticks and commands. Not to the updater: its answers use these bytes
@@ -136,12 +150,17 @@ body_t link_body(void)
 void link_send(uint8_t cmd, uint8_t arg)
 {
     uint8_t c[2] = {cmd, arg};
-    bool start = is_start(cmd);
-    // said before it's in the queue: from now on a press must pause her
-    if (start) { portENTER_CRITICAL(&mux); starts++; body.starting = true; portEXIT_CRITICAL(&mux); }
-    if (xQueueSend(q, c, 0) != pdTRUE && start) {          // full: nothing is on its way
+    bool start = is_start(cmd), pause = cmd == CMD_PAUSE;
+    // a start is said before it's in the queue: from now on a press must pause her
+    portENTER_CRITICAL(&mux);
+    bool again = pause && pauses;      // she hasn't read the last one: a second behind it would mean "carry on"
+    if (start) { starts++; body.starting = true; }
+    if (pause && !again) pauses++;
+    portEXIT_CRITICAL(&mux);
+    if (!again && xQueueSend(q, c, 0) != pdTRUE) {          // full: nothing is on its way
         portENTER_CRITICAL(&mux);
-        body.starting = --starts || t_taken;
+        if (start) body.starting = --starts || t_taken;
+        if (pause) pauses--;
         portEXIT_CRITICAL(&mux);
     }
 }

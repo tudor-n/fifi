@@ -11,7 +11,7 @@ class Head:
     n = 0
     def __init__(s, load=None):
         Head.n += 1; so = "%s/map%d.so" % (B, Head.n); subprocess.run(["cp", B + "/map.so", so]); s.c = ctypes.CDLL(so); s.c.map_go.restype = s.c.map_init.restype = s.c.map_unpack.restype = ctypes.c_bool      # own copy = fresh variables
-        s.c.map_init(); s.fronts = s.last = 0; s.beat = None; s.t = 0; s.due = 0; s.sent = []; s.fw = s.c
+        s.c.map_init(); s.fronts = s.last = 0; s.q = []; s.beat = None; s.t = 0; s.due = 0; s.sent = []; s.fw = s.c
         if load: assert s.c.map_unpack(load, len(load))
     def info(s): a = (ctypes.c_int * 9)(); s.c.t_info(a); return dict(zip("x y h lost nav tries bx by ver".split(), a))
     def pack(s): b = ctypes.create_string_buffer(40000); n = s.c.map_pack(b); return b.raw[:n]
@@ -28,9 +28,13 @@ class Head:
                 s.due = 0
                 if o.value == hl.CMD_PATH:
                     n = ctypes.c_int.in_dll(c, "out_n").value; xy = (ctypes.c_int16 * 104).in_dll(c, "out_xy"); p = [(xy[2 * i], xy[2 * i + 1]) for i in range(n)]
-                    route(p, ctypes.c_int.in_dll(c, "out_mode").value); s.sent.append(p)
-                else: cmd(o.value)
+                    s.q.append((o.value, p, ctypes.c_int.in_dll(c, "out_mode").value))
+                else: s.q.append((o.value, None, 0))
                 o.value = -1
+        if s.q and (M[18] == M[8] or W.us - W.cmd_at > 2e6):         # as link.c: the next one when she's taken the last (or after 2 s)
+            v, p, mode = s.q.pop(0)
+            if v == hl.CMD_PATH: route(p, mode); s.sent.append(p)
+            else: cmd(v)
 def show(h):
     p = h.pack(); x0, y0, w, n = struct.unpack_from("<hhhh", p, 2)
     for x in range(w - 1, -1, -1): out("   " + "".join(".o#^"[p[10 + (y * w + x) // 4] >> ((y * w + x) % 4 * 2) & 3] if (y * w + x) // 4 + 10 < len(p) else "?" for y in range(n - 1, -1, -1)))
@@ -81,6 +85,33 @@ trip("box put down while she drives", 900, 0, "there", desk=D, script=[(3, lambd
 for gap in (12, 25, 45, 65):
     def leg(gap=gap): x, y, c, q = W.x, W.y, math.cos(math.radians(W.h)), math.sin(math.radians(W.h)); X, Y = x + (65 + gap + 40) * c, y + (65 + gap + 40) * q; W.boxes.append((X - 40, Y - 40, X + 40, Y + 40))
     h = trip("suddenly %d mm in front of her nose" % gap, 900, 0, "there", desk=D, script=[(4, leg)]); check("  doesn't drive at it a second time", h.fronts == 1, h.fronts, "front stops,", clips().count("fi_stut"), "stops")
+# touched while she's stopping by herself (31 Dec): the screen sends PAUSE and leaves the trip to her. She must stay
+mark = {}; _halt, _brake, _back = fifi.Fifi._halt, fifi.Fifi.brake, remote.Remote.back_off; backing = []
+def halt(f): mark.setdefault("halt", W.us); _halt(f)
+def brake(f, ms=150):
+    if backing and ms == 150: mark.setdefault("back", W.us)
+    _brake(f, ms)
+def back_off(r, f):
+    backing.append(1)
+    try: _back(r, f)
+    finally: backing.clear()
+fifi.Fifi._halt, fifi.Fifi.brake, remote.Remote.back_off = halt, brake, back_off
+def touched(what, at_, ms, boxes=(), low=(), leg=True):
+    h = Head(); mark.clear(); got = {}
+    def add(): x, y, c, q = W.x, W.y, math.cos(math.radians(W.h)), math.sin(math.radians(W.h)); X, Y = x + 130 * c, y + 130 * q; W.boxes.append((X - 40, Y - 40, X + 40, Y + 40))
+    def each():
+        if W.done // 1000 % 20 == 0: h.step()
+        if at_ in mark and "press" not in got and W.us >= mark[at_] + ms * 1000: press(); got["press"] = W.us
+        if "press" in got and "pos" not in got and W.us >= got["press"] + 600000: got["pos"] = W.x, W.y
+    def look(): got["was"] = (math.hypot(W.x - got.get("pos", (1e9, 0))[0], W.y - got.get("pos", (0, 1e9))[1]), NAV[h.info()["nav"]], M[3], M[9], len(h.sent))
+    def again(): got["go2"] = h.c.map_go(900, 0, 1)
+    go([(S, lambda: h.c.map_go(900, 0, 1)), (S + 24, look), (S + 25, again)] + ([(S + 4, add)] if leg else []), S + 90, desk=D, boxes=list(boxes), low=list(low), each=each)
+    d, nav, st, why, ways = got.get("was", (-1, "?", 0, 0, 0))
+    check("touched %s: stays, trip over" % what, "press" in got and d < 3 and nav == "stopped" and st == hl.IDLE and why == remote.W_TOUCH and ways <= 2, "moved %.0f mm after, %s, state %d why %d, %d ways sent" % (d, nav, st, why, ways))
+    check("  the next trip goes as ever", got.get("go2") and NAV[h.info()["nav"]] == "there" and math.hypot(W.x - 900, W.y) < 40, NAV[h.info()["nav"]], "%.0f mm from B" % math.hypot(W.x - 900, W.y))
+for ms in (30, 150, 300, 380): touched("%d ms after she began to stop for something in front" % ms, "halt", ms)
+touched("in the last brake of backing off", "back", 50, boxes=[(350, 55, 450, 160)], low=[(350, 55, 450, 160)], leg=False)
+fifi.Fifi._halt, fifi.Fifi.brake, remote.Remote.back_off = _halt, _brake, _back
 # looking around once something stopped her
 def looked(): return max(sum(abs(q[3] - p[3]) for p, q in zip(W.trail, W.trail[1:]) if q[0] > S and math.hypot(q[1] - x, q[2] - y) < 15) for x, y in {(round(q[1], -1), round(q[2], -1)) for q in W.trail if q[0] > S})      # most deg turned on one spot
 L = [(350, 50, 450, 160)]

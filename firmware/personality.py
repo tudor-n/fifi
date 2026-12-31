@@ -554,7 +554,9 @@ def _start_path(f, rem, pts, mode):
         _say(SOUND["leave"])
     f.imu.t = time.ticks_ms()
     try:
-        f.pause(300)
+        f.pause(300)                        # standing, but ROUTE: the head's map sees it, then why she stopped
+        if rem.called_off and mode & remote.GOES_ON:
+            raise fifi.SafetyStop("TOUCH: stopped by hand")
         rem.path(f, pts, mode)
         _ended(rem, None)
     except Exception as e:

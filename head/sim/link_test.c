@@ -138,6 +138,18 @@ int main(void)
     settle(); for (int i = 0; i < 4; i++) link_send(CMD_TOUCH, 0);
     link_send(CMD_TAP, 0); check("queue full: no start", !moving() && !link_body().starting);
     settle(); start_of(CMD_TAP); run(100); dead = true; run(1200); check("offline: a start is over", !moving() && !link_body().starting);
+    // a dropped start may not wait in her memory and set her off later
+    for (int i = 0; i < 3; i++) {
+        char f[80];
+        settle(); start_of(S[i].c); run(2500); snprintf(f, 80, "%s unread for 2.5 s: nothing left to start", S[i].n); check(f, mem[16] == CMD_NONE);
+    }
+    settle(); start_of(CMD_TAP); run(100); dead = true; run(2500); dead = false; run(200); check("  also when the link was gone as it was dropped", mem[16] == CMD_NONE);
+    settle(); start_of(CMD_TAP); run(100); dead = true; run(2500); link_send(CMD_STOP, 0); dead = false; run(200); check("  and never over the command after it", mem[16] == CMD_STOP);
+    // a second PAUSE behind one she hasn't read isn't queued: she'd read it as "carry on"
+    settle(); sent_n = 0; link_send(CMD_PAUSE, 0); run(100); link_send(CMD_PAUSE, 0); run(100); link_send(CMD_PAUSE, 0); run(100); take(); run(200); take(); run(200);
+    check("three PAUSEs before she reads: she gets one", sent_n == 1);
+    link_send(CMD_PAUSE, 0); run(100); check("  the next one after she has read it goes", sent_n == 2);
+    settle(); link_send(CMD_PAUSE, 0); run(2500); sent_n = 0; seq_seen = -1; link_send(CMD_PAUSE, 0); run(100); check("  and after one that was dropped", sent_n == 1);
     // volume and the updater
     settle(); link_volume(40, false); run(100); check("a volume change is written", mem[254] == 40 && mem[255] == (40 ^ 0x5A));
     mem[3] = ST_UPDATE; run(100); link_volume(20, false); run(1500); check("  not to the updater", mem[254] == 40);

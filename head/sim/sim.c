@@ -176,7 +176,9 @@ int main(int c, char **v)
     check("she moves off under a held bar: not told any more", !cmds);
     screens_command("settings"); run(500); cmds = 0; fingers = 1; run(1500); fingers = 0; run(100);
     check("bar pressed while she moves: pause only", !sent(CMD_TOUCH) && sent(CMD_PAUSE) == 1);
-    body.state = ST_IDLE; screens_command("auto"); run(2500); cmds = 0; tap(100, 240); check("short tap elsewhere: told once", sent(CMD_TOUCH) == 1);
+    body.state = ST_IDLE; screens_command("auto"); run(2500);
+    body = (body_t){0}; mapi.nav = NAV_GOING; cmds = 0; tap(240, 240); run(700); check("touched with her link gone in the middle of a way: trip over and a Stop for her", mapi.nav == NAV_STOPPED && sent(CMD_STOP) == 1 && cmds == 1);
+    body = (body_t){.online = true, .state = ST_IDLE, .mv = 8000, .mood = 255}; run(2500); cmds = 0; tap(100, 240); check("short tap elsewhere: told once", sent(CMD_TOUCH) == 1);
     run(700); body = (body_t){0}; run(500); settings_volume(100, false); settings_light(100); run(100);
     fingers = 3; run(2300); fingers = 0; run(500); check("three fingers = debug", face_now() == FACE_NONE); shot("debug");
     fingers = 3; run(2300); fingers = 0; run(700); check("again closes it", face_now() == FACE_IDLE);

@@ -463,7 +463,8 @@ static void on_touch(lv_event_t *e)
             link_send(CMD_PAUSE, 0);
             break;
         }
-        if (map_info().nav == NAV_GOING) { map_stop(); eaten = true; break; }        // she's thinking about the next way: enough
+        // she's thinking about the next way: enough. Or her link is gone in the middle of one: the Stop is for when it's back
+        if (map_info().nav == NAV_GOING) { map_stop(); link_send(CMD_STOP, 0); eaten = true; break; }
         if (link_body().online) link_send(CMD_TOUCH, 0);      // the body feels the knock too: this tells it what it was
         told = now;
         if (trip_n) { trip_end(); eaten = true; break; }

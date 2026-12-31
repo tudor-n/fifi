@@ -392,6 +392,7 @@ class Remote:
         self.go = True                           # False = touched while moving: she waits for another touch
         self.go_t = self.beat_t = self.batt_t = self.touched = time.ticks_ms()
         self.asked = False
+        self.called_off = False                  # touched between two ways of a trip: the head's next one (GOES_ON) doesn't move her
         self.edge = None                         # stays between two drives: she's still standing at that edge
         self.lows = 0
         self.speed = 0
@@ -549,9 +550,13 @@ class Remote:
             return ("tap",)
         elif c[0] == hl.CMD_GO:
             return ("go", c[1])
+        elif c[0] == hl.CMD_PAUSE:               # touched while she was stopping by herself: nothing to pause, the trip is off
+            self.called_off = True
         elif c[0] == hl.CMD_PATH:
             r = self.route()
             if r:
+                if not r[1] & GOES_ON:           # a trip's first way never has it: a new trip
+                    self.called_off = False
                 return ("path",) + r
         return None
 
@@ -565,12 +570,11 @@ class Remote:
         if fr and fr[2] == 255:
             raise SafetyStop("PHONE: stop")
         c = self.link.command()
-        if c and c[0] == hl.CMD_PAUSE:
-            self.go = not self.go
-            self.go_t = now
-            self.asked = False
-            if self.go:
-                self.face(self.was)
+        if c and c[0] == hl.CMD_PAUSE:           # "carry on" only once she has asked "fi?": before that it's the same "stop" again
+            if self.go or self.asked:
+                self.go, self.go_t, self.asked = not self.go, now, False
+                if self.go:
+                    self.face(self.was)
         elif c and c[0] == hl.CMD_STOP:
             raise SafetyStop("PHONE: stop")
         elif c and c[0] == hl.CMD_PATH:
@@ -585,6 +589,9 @@ class Remote:
                 self.asked = True
                 f.stop()
                 self.say("fi_q")
+                m = self.m
+                if m[18] != m[8] and m[16] == hl.CMD_PAUSE:     # pressed while she was still asking: no answer. A Stop or a way waits for the next step
+                    self.link.command()
         if time.ticks_diff(now, self.go_t) > PAUSE_MAX:
             raise SafetyStop("TOUCH: stopped by hand")
         return 0

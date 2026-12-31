@@ -44,6 +44,24 @@ for n, p in R.items():
 p = R["straight"]
 go([(S, lambda: route(p)), (S + 2.5, lambda: cmd(hl.CMD_PAUSE)), (S + 7, lambda: cmd(hl.CMD_PAUSE))], S + 15)
 check("route touched: stops, fi?, touched again: arrives", clips() == ["fifi", "fifi", "fi_q", "fifi_fi"] and abs(at(S + 6.9)[1] - at(S + 4)[1]) < 1 and abs(W.x - 300) < 20, clips())
+# two quick touches: the second one isn't "carry on" before she has asked "fi?" (31 Dec)
+long = [(0, 0), (400, 0)]
+def presses(what, *at, merge=False):
+    go([(S, lambda: route(long))] + [(S + t, lambda: press(merge)) for t in at], S + 14); check("%s: she stays" % what, W.x < 150 and clips().count("fi_q") == 1 and "fifi_fi" not in clips(), "x %.0f" % W.x, clips())
+presses("touched twice, 0.05 and 0.6 s after sending her off", .05, .6)
+presses("touched twice, 0.3 and 0.7 s", .3, .7)
+presses("three quick touches", .1, .5, .8, merge=True)
+presses("three touches, the last two while she asks", .5, 1.25, 1.45, merge=True)
+go([(S, lambda: route(long, 2)), (S + 2, press), (S + 2.06, press)], S + 14); check("touched twice while she eases to a stop from full speed: stays", W.x < 330 and clips().count("fi_q") == 1 and "fifi_fi" not in clips(), "x %.0f" % W.x, clips())
+def asking(do, after=.1):      # once she starts her "fi?"
+    t = []
+    def each():
+        if not t and W.said and W.said[-1][1] == "fi_q": t.append(W.us)
+        if t and len(t) == 1 and W.us > t[0] + after * 1e6: t.append(0); do()
+    return each
+go([(S, lambda: route(long)), (S + 2, press)], S + 8, each=asking(lambda: cmd(hl.CMD_STOP))); check("Stop while she asks \"fi?\": heard", M[9] == remote.W_PHONE and M[3] == hl.IDLE and W.x < 150, "why %d x %.0f" % (M[9], W.x), clips())
+go([(S, lambda: route(long)), (S + 2, press)], S + 16, each=asking(press, 1)); check("touched, she asks, touched again: carries on", abs(W.x - 400) < 25 and clips()[-1] == "fifi_fi", "x %.0f" % W.x, clips())
+go([(S, tap), (S + 1.7, press)], S + 20, each=asking(press, 1.5)); check("  an emote too: carries on, back in place", clips().count("fi_q") == 1 and math.hypot(W.x, W.y) < 15 and M[9] != remote.W_TOUCH, clips(), "x %.0f why %d" % (W.x, M[9]))
 go([(S, lambda: route(p)), (S + 2.5, lambda: frame(0, 0, 255))], S + 8); check("route, Stop on the phone", W.x < 200 and clips()[-1] == "fi_q" and M[9] == remote.W_PHONE, "x %.0f" % W.x, clips())
 go([(S, lambda: route([(0, 0), (500, 0)]))], S + 12, boxes=lo, low=lo); check("route past a low thing at her corner: stops, backs off ~4 cm, not more", W.hits == 0 and M[9] == remote.W_LTHING and 25 < max(q[1] for q in W.trail) - W.x < 75, "back %.0f mm" % (max(q[1] for q in W.trail) - W.x), M[9], clips())
 go([(S, lambda: route(p))], S + 10, wall=250); check("route into a wall: stops", W.x < 135 and clips()[-1] == "fi_stut" and M[9] == remote.W_FRONT, "x %.0f" % W.x)
