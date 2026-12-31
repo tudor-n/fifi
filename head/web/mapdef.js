@@ -84,16 +84,31 @@
     return steps(-back, front).every(f => steps(-side, side).every(l => ok(f, l)));      // all of her shell, 10 mm apart
   }
 
-  // how to put her on a start point, in cm from the nearer edges of its desk
+  // From one side of her shell outwards to where the desks end, joined ones as one: [mm, is that one straight edge over her
+  // whole width]. No = a step or a notch in it, or another desk behind a gap. desks = [from, to, across from, across to]
+  function reach(desks, from, a, b) {
+    const cuts = [a, ...desks.flatMap(d => [d[2], d[3]]).filter(v => v > a && v < b), b].sort((p, q) => p - q), ends = []; let gap = false;
+    cuts.slice(1).forEach((c, i) => {
+      if (c - cuts[i] < .02) return;                                          // turning her isn't exact
+      const mid = (c + cuts[i]) / 2, lane = desks.filter(d => d[2] < mid && d[3] > mid); let end = from;
+      if (!lane.length) return;                                               // she'd hang over there: that's for fits()
+      for (let d; (d = lane.find(d => d[0] <= end + .01 && d[1] > end + .01));) end = d[1];
+      ends.push(end); gap ||= lane.some(d => d[0] > end + .01);
+    });
+    return [Math.min(...ends) - from, !gap && Math.max(...ends) - Math.min(...ends) < .01];
+  }
+  // how to put her on a start point, in cm from the nearer edges of the desk she's on
   function setDown(map, letter, [front, back, side]) {
-    const at = map.starts[letter], desk = map.rects.find(r => r.k === 1 && holds(r, at[0], at[1]));
-    if (!desk) return `Put her on ${letter}, facing the way its arrow points`;
+    const at = map.starts[letter], desks = map.rects.filter(r => r.k === 1), arrow = `Put her on ${letter}, facing the way its arrow points`;
+    if (!desks.some(r => holds(r, at[0], at[1]))) return arrow;
     const to = turn(at), q = [to(front, side), to(front, -side), to(-back, side), to(-back, -side)], xs = q.map(p => p[0]), ys = q.map(p => p[1]);
-    const cm = v => Math.max(0, Math.round(v / 10));
-    const near = (a, an, b, bn) => a <= b ? `${cm(a)} cm from ${an}` : `${cm(b)} cm from ${bn}`;
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    const near = (a, an, b, bn) => { const [[mm, straight], n] = a[0] <= b[0] ? [a, an] : [b, bn]; return straight && `${Math.round(mm / 10)} cm from ${n}`; };
+    const across = near(reach(desks.map(r => [r.y0, r.y1, r.x0, r.x1]), y1, x0, x1), "the left edge", reach(desks.map(r => [-r.y1, -r.y0, r.x0, r.x1]), -y0, x0, x1), "the right edge");
+    const along = near(reach(desks.map(r => [-r.x1, -r.x0, r.y0, r.y1]), -x0, y0, y1), "the front", reach(desks.map(r => [r.x0, r.x1, r.y0, r.y1]), x1, y0, y1), "the back");
+    if (!across || !along) return arrow;
     const facing = { 0: "facing away from you", 900: "facing left", "-900": "facing right", 1800: "facing towards you", "-1800": "facing towards you" }[at[2]] || "turned the way its arrow points";
-    return `${letter}: ${near(desk.y1 - Math.max(...ys), "the left edge", Math.min(...ys) - desk.y0, "the right edge")}, ` +
-      `${near(Math.min(...xs) - desk.x0, "the front", desk.x1 - Math.max(...xs), "the back")}, ${facing}`;
+    return `${letter}: ${across}, ${along}, ${facing}`;
   }
 
   // [x0, y0, x1, y1] round the desks; without one round everything; null when there's nothing

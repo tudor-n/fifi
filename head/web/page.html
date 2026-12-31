@@ -403,14 +403,16 @@ const seen=(v,k,hx,hy)=>{const c=Math.cos(v[2]*Math.PI/180),s=Math.sin(v[2]*Math
     from:(x,y)=>{const f=(hy-y)/k,l=(hx-x)/k;return[v[0]+f*c-l*s,v[1]+f*s+l*c]},
     paint:g=>{if(!map)return;if(map.th!==theme)paintMap();const q=20*k,ox=map.x0*20-v[0],oy=map.y0*20-v[1];
       g.save();g.imageSmoothingEnabled=false;g.transform(q*s,-q*c,-q*c,-q*s,hx-k*(oy*c-ox*s),hy-k*(ox*c+oy*s));g.drawImage(map.cv,0,0);g.restore()}}};
-function mark(g,[x,y],t,fill,ink,ang){                       // A with an arrow, B without
+function mark(g,[x,y],t,fill,ink,ang){                       // a start point with an arrow, the goal without. No letter: a dot
   if(ang!==undefined){g.save();g.translate(x,y);g.rotate(ang);g.fillStyle=fill;g.beginPath();g.moveTo(-7,-13);g.lineTo(0,-24);g.lineTo(7,-13);g.fill();g.restore()}
-  g.fillStyle=fill;g.beginPath();g.arc(x,y,14,0,7);g.fill();g.fillStyle=ink;g.font="600 15px Inter";g.textAlign="center";g.textBaseline="middle";g.fillText(t,x,y+.5)}
+  g.fillStyle=fill;g.beginPath();g.arc(x,y,14,0,7);g.fill();g.fillStyle=ink;if(!t){g.beginPath();g.arc(x,y,4.5,0,7);g.fill();return}
+  g.font="600 15px Inter";g.textAlign="center";g.textBaseline="middle";g.fillText(t,x,y+.5)}
 const line=(g,V,p,c,t)=>{if(p.length<2)return;g.strokeStyle=c;g.lineWidth=t;g.beginPath();p.forEach((q,i)=>i?g.lineTo(...V.to(q)):g.moveTo(...V.to(q)));g.stroke()};
 // ---- her maps and saved lines: asked for when her state says they've changed, while a screen that shows them is open ----
 let onMap,list=null,listLv=-1,def=null,defAt="",lines=null,linesLv=-1,syncing=false,syncAt=0,carryAt=0;      // def: the map she's on
 const has=()=>!!S&&S.map!==undefined;                                    // an older firmware has one map and no list
 const starts=()=>has()?def?def.starts:{}:{A:[0,0,0]};
+const spotName=()=>has()&&(!def||Object.keys(def.starts).length)?"":"B";    // a free goal, on the drawing: with start points there may be another B
 const hasDesk=()=>has()&&!!def&&def.rects.some(r=>r.k===1);
 const current=()=>!!def&&def.i===S.map&&def.rev===S.rev;                // not while her map has changed and the new one isn't here yet
 // "n" -> the list, "n,i" -> map i, null = no answer. The editor asks this way too
@@ -571,12 +573,12 @@ function drawText(){
   else if(wait){a=spot?"Finding a way":"Off she goes";b="Hands off"}
   else if(asked&&!done){a="She didn't start";b=S&&(S.no||S.busy)?"She's busy, or another phone is driving her":(WHY[S&&S.why]||"Try again")}
   else if(done&&ran){[a,b]=words();
-    if(spot&&S.nav===3){a="As close as she can get";b="Something's on that spot, or right next to it"}
-    if(spot&&S.nav===4){a="No way there";b="It's blocked all round on her map"}
+    if(spot&&S.nav===3){a="As close as she can get";b="Something's there, or it's too close to an edge"}
+    if(spot&&S.nav===4){a="No way there";b="It's blocked all round on her map, or the desk ends there"}
     if(spot&&S.nav===5){a="She gave up";b="Too many dead ends. Drive her closer, or pick another spot"}}
   else if(!have){a="Where to?";b=spot?"Tap a spot. She finds the way"+(S&&S.learn===0?"":" and remembers what she meets"):"Draw with your finger, starting from her"}
   else if(wild){a="Too many bends";b="Undo, and draw it a bit simpler"}
-  else if(spot){a=goal?"To "+goal:metres(Math.hypot(B[0]-pose()[0],B[1]-pose()[1]))+" away";b=rmode===2?"Normal speed only where she's been before":"She goes round everything on her map"}
+  else if(spot){a=goal?"To "+goal:metres(Math.hypot(B[0]-pose()[0],B[1]-pose()[1]))+" away";b=rmode===2?hasDesk()?"Normal speed where she's been and on the desk you drew":"Normal speed only where she's been before":"She goes round everything on her map"}
   else{const L=len(raw());a=`${metres(L)}, about ${Math.round(L/(rmode===1?85:150)+3)} s`;b="She follows your line. Hands off once you start"}
   if(!link()||!S.on)[a,b]=words();
   text($("#rbig"),a);text($("#rsub"),b);$("#note").hidden=!!map||have||has()&&(mapVer<0||!S.learn||lost()||!!def&&def.rects.length+def.lines.length>0);text($("#note"),"Her map is empty. It fills up as she drives");
@@ -593,7 +595,7 @@ function drawMap(){
     g.fillStyle=c;g.beginPath();g.arc(...e,10,0,7);g.fill();g.fillStyle=T.surface;g.beginPath();g.arc(...e,4.5,0,7);g.fill()}
   if(tool==="spot"&&B){if(!ran){g.setLineDash([2,12]);line(g,v,[me,B],T.ok,5);g.setLineDash([])}else if(running())line(g,v,plan,T.muted,5)}
   if(ran)line(g,v,ran,T.ok,9);
-  if(tool==="spot"&&B)mark(g,v.to(B),goal||"B",T.ok,T.surface);
+  if(tool==="spot"&&B)mark(g,v.to(B),goal||spotName(),T.ok,T.surface);
   if(!astray())robot(g,...v.to(me),me[2]-eye[2],Math.max(k,.17));
   const p=lost()&&spotOf(onto);if(p)mark(g,v.to(p),onto,T.ok,T.surface,(eye[2]-p[2]/10)*Math.PI/180)}      // where to put her
 

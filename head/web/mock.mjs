@@ -1,6 +1,6 @@
 // A pretend fifi for trying the phone page on the PC:  web/mock.mjs [port]  ->  http://localhost:8123
 // Same messages as head/main/net.c. The desk is 1.6 m wide with an edge 0.5 m ahead of her, so edges can be seen too.
-// Her maps and saved lines are kept here as maps.c keeps them. For tests: set({maps, cur, lines, refuse}) and book().
+// Her maps and saved lines are kept here as maps.c keeps them. For tests: set({maps, cur, lines, refuse}), book() and switchOn().
 import http from "node:http"; import crypto from "node:crypto"; import fs from "node:fs"; import path from "node:path"; import { fileURLToPath } from "node:url";
 import "./mapdef.js";
 const M = globalThis.MapDef, SH = [80, 59, 59], LETTERS = "ABCDEF";
@@ -50,11 +50,16 @@ const freeId = (used, n) => [...Array(n).keys()].find(i => !used.includes(i));
 const fit = (base, end) => { const c = [...base]; while ([...c, ...end].length > 16 || Buffer.byteLength(c.join("") + end) > 48) c.pop(); return c.join("") + end; };
 const taken = name => maps.some(m => m.name === name);
 const home = () => { her.x = her.y = her.h = 0; her.lost = 0; her.kp = 0; way = []; };      // she stands at 0,0,0 and knows it
+// Off and on again, by map.c's rule: she places herself only on a map that begins where she stands (nothing drawn or learned, no start point but A at 0,0,0)
+export const switchOn = () => {
+  const m = here(); route = null; home(); Object.assign(her, { v: 0, st: 1, f: 0, why: 0, l: 0, nav: 0, tr: 0, ver: her.ver + 1 });
+  her.lost = +(m.rects.length + m.lines.length + learned(m) > 0 || JSON.stringify(m.starts) !== '{"A":[0,0,0]}');
+};
 const jobs = {                                                                     // one at a time, done 200 ms later
   u(i) { if (i !== cur) { cur = i; her.lost = 1; her.kp = 0; way = []; } },
   x(i) {
     maps = maps.filter(m => m.i !== i);
-    if (!maps.length) { maps = [blank(0)]; cur = 0; home(); }
+    if (!maps.length) { maps = [blank(freeId([i], 10))]; cur = maps[0].i; home(); }
     else if (i === cur) { cur = maps[0].i; her.lost = 1; her.kp = 0; way = []; }
   },
   c(i) {

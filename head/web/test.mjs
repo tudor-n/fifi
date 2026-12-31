@@ -1,7 +1,7 @@
 // The phone page in a real (headless) Chrome with real touches, against mock.mjs:  node web/test.mjs OUTDIR
 import fs from "node:fs"; import path from "node:path"; import zlib from "node:zlib"; import { execFileSync } from "node:child_process"; import { fileURLToPath } from "node:url";
 import { start } from "./harness.mjs";
-const { her, got, asked, set, book, wall, server, out, sleep, cdp, js, size, shot, touch, mid, tap, txt, check, errors, end } = await start(8124, 9333);
+const { her, got, asked, set, switchOn, book, wall, server, out, sleep, cdp, js, size, shot, touch, mid, tap, txt, check, errors, end } = await start(8124, 9333);
 check("home: ready, battery", await txt("#hbig") === "Ready when you are" && await txt("#batt") === "55%", await txt("#hbig"), await txt("#batt")); await shot("home");
 check("nothing sent to her by just looking", got.length === 0, got);
 // settings: volume and brightness (her side: head/main/net.c)
@@ -157,6 +157,23 @@ set({ maps: [{ ...desk, rects: [...desk.rects, { k: 2, x0: -260, y0: 520, x1: -1
 check("  A doesn't fit any more: it's off, B is picked", await js(`document.querySelector("#chips button").classList.contains("off")`) && await txt("#chips .on") === "B", await txt("#chips .on"));
 await chip("A"); await sleep(200); await shot("maps-lost-nofit"); check("    and it says so", await txt("#rsub") === "She doesn't fit there any more" && await off("#run"), await txt("#rsub"));
 set({ maps: [{ ...desk, starts: {} }, floor], lost: 1 }); await sleep(900); await shot("maps-lost-nostart"); check("  no start point: says so, can't go on", (await txt("#rsub")).startsWith("No start point yet") && await off("#run") && await txt("#run") === "No start point", await txt("#rsub"));
+// off and on again, by map.c's rule: she places herself only on an empty map whose one start point is A at 0,0,0
+{ const said = []; for (const m of [floor, { ...floor, starts: { A: [0, 500, 0] } }, { ...floor, starts: { A: [0, 0, 0], B: [300, 0, 0] } }, { ...floor, starts: { A: [0, 0, 900] } }, { ...floor, starts: { B: [0, 0, 0] } }, { ...floor, starts: {} }, { ...floor, k: 1 }, desk]) {
+    set({ ...stands, maps: [{ ...m, i: 0 }], cur: 0 }); await sleep(300); switchOn(); await sleep(700); said.push(await txt("#rbig") + (her.lost ? "" : " " + [her.x, her.y, her.h])); }
+  await shot("maps-switched-on"); check("switched on: only an empty map with nothing but A at 0,0,0 needs no question", said.shift() === "Where to? 0,0,0" && said.length === 7 && said.every(s => s === "Where is she?"), said); }
+// the free goal spot: "B" only on a map without start points. What's written on the drawing, and two of its pixels
+const free = async (x, y) => { await spotOn(x, y); return js(`(()=>{const P=CanvasRenderingContext2D.prototype,f=P.fillText,l=[];P.fillText=function(t){l.push(t);return f.apply(this,arguments)};drawMap();P.fillText=f;
+    const c=document.querySelector("#map canvas"),r=c.width/c.clientWidth,p=V().to(B),at=d=>[...c.getContext("2d").getImageData(Math.round((p[0]+d)*r),Math.round(p[1]*r),1,1).data].slice(0,3).join();return[l.sort().join(""),at(0)===at(3),at(0)!==at(9),at(9)===at(-9)].join()})()`); };
+set({ ...stands, maps: [desk, floor], cur: 0 }); await sleep(900); { const a = await free(100, -150); await shot("maps-free-goal"); check("a free goal on a map with start points: a circle with a dot, no letter", a === "ABD,true,true,true", a); }
+check("  Crawl", await txt("#rsub") === "She goes round everything on her map", await txt("#rsub")); await chip("Crawl"); await sleep(200);
+check("  Normal, with a desk drawn: what she really does", await txt("#rsub") === "Normal speed where she's been and on the desk you drew", await txt("#rsub"));
+{ await spotOn(150, -300); await sleep(200); check("  on start point B: its letter", await txt("#rbig") === "To B", await txt("#rbig")); }
+set({ maps: [desk, floor], cur: 1 }); await sleep(900); { const a = await free(200, 100); check("  without a desk: a dot too, and the words as before", a === "A,true,true,true" && await txt("#rsub") === "Normal speed only where she's been before", a, await txt("#rsub")); } await chip("Normal");
+set({ maps: [desk, { ...floor, starts: {} }], cur: 1 }); await sleep(900); { const a = await free(200, 100); check("  no start points: it's B", a.startsWith("B,"), a); }
+// why she didn't get there
+for (const [nav, a, b] of [[3, "As close as she can get", "Something's there, or it's too close to an edge"], [4, "No way there", "It's blocked all round on her map, or the desk ends there"]]) {
+  set({ ...stands, maps: [desk, floor], cur: 0 }); await sleep(900); await spotOn(0, 0); await js(`$("#run").click()`); for (let i = 0; i < 40 && !(await js("running()&&done")); i++) await sleep(10); set({ nav, st: 1 }); await sleep(500); await shot("maps-nav" + nav);
+  check(`nav ${nav}: ${a}`, await txt("#rbig") === a && await txt("#rsub") === b, await txt("#rbig"), "/", await txt("#rsub")); }
 // an L of two desks: one edge round both. Sideways too
 set({ ...stands, maps: [{ ...desk, rects: [{ k: 1, x0: -300, y0: -700, x1: 300, y1: 200 }, { k: 1, x0: -900, y0: 200, x1: 300, y1: 700 }, { k: 1, x0: -400, y0: -100, x1: 100, y1: 300 }] }, floor], cur: 0 }); await sleep(900); await shot("maps-two-desks");
 check("desks that touch: no edge between them", await js(`(()=>{const c=document.querySelector("#map canvas"),r=c.width/c.clientWidth,at=(x,y)=>{const p=V().to([x,y]).map(v=>Math.round(v*r));return[...c.getContext("2d").getImageData(p[0]-9,p[1]-9,19,19).data].reduce((n,v,i,d)=>n+(i%4===0&&v>200&&d[i+2]<120),0)};return at(250,200)===0&&at(-350,250)===0&&at(300,450)>50})()`));
@@ -203,9 +220,9 @@ const cut = s => js(`(e=>e.scrollWidth>e.clientWidth&&getComputedStyle(e).textOv
 check("  a long name is cut off", await cut(row(4, ".use span"))); const show = s => js(`document.querySelector(${JSON.stringify(s)}).scrollIntoView({block:"center"})`); await show(row(4)); await tap(row(4, ".more")); await show(row(4, "[data-a=rename]")); await tap(row(4, "[data-a=rename]")); check("  nor while renaming", await inside()); await shot("maps-rename-small");
 await tap("#mclose"); await sleep(400); await shot("maps-send-small"); check("  nor on Send her", await inside() && await cut("#mname span")); set({ lost: 1, kp: 1 }); await sleep(500); await shot("maps-lost-small"); check("  nor when she's lost", await inside());
 const all = s => js(`(r=>r.top>=0&&r.bottom<=innerHeight)(document.querySelector("${s}").getBoundingClientRect())`); check("  the button is on the screen", await all("#run")); await size(390, 844);
-// the last map deleted: hers is an empty one then, with the same number
+// the last map deleted: hers is an empty one then, in another place
 set({ ...stands, maps: [desk], cur: 0 }); await sleep(900); await tap("#mname"); await sleep(300); await tap(row(1, ".more")); await tap(row(1, "[data-a=delete]")); await tap(row(1, "[data-a=delete]")); await sleep(900); const left = await rows(); await tap("#mclose"); await sleep(500);
-check("the last one deleted: an empty map, nothing left of the old one", left.join() === "My map|Auto learn, 1 start point|in use" && (await txt("#mname")).startsWith("My map") && await js("def.rects.length") === 0 && (await chips()).includes("Centre"), left, await txt("#mname"));
+check("the last one deleted: an empty map, nothing left of the old one", left.join() === "My map|Auto learn, 1 start point|in use" && (await txt("#mname")).startsWith("My map") && await js("def.rects.length") === 0 && await js("def.i") !== 0 && her.map === await js("def.i") && (await chips()).includes("Centre"), left, await txt("#mname"));
 // the editor, a pretend one
 await js(`window.ed={left:0,closed:0,dirty:false};Object.assign(Editor,{open(m,o){ed.m=m;ed.o=o},close(){ed.closed++},changed:()=>ed.dirty,leave(){ed.left++}})`);
 set({ ...stands, maps: [desk, { ...floor, starts: {} }], cur: 0 }); await sleep(900); wall(0, 0, 100, 0, 2); await sleep(900); await tap("#mname"); await sleep(400); check("no start point: said in the list", (await rows())[1] === "My map|No start point yet", await rows());
@@ -312,6 +329,7 @@ check("  and closes: one map, not two, not sent a second time, back on the list"
 set({ ...stands, maps: [floor], cur: 1, lines: [] }); set({ map: undefined, rev: undefined, lv: undefined, learn: undefined, kp: undefined, sv: undefined }); await home(); got.length = asked.length = 0; await tap("#toDraw"); await sleep(600); await shot("maps-old-firmware");
 check("older firmware: no name, no questions, the chips of before", await js(`document.querySelector("#mname").hidden`) && asked.length === 0 && (await chips()).join() === "To a spot,Draw a line,Crawl,1 m wide,Centre,New map", asked, await chips());
 set({ lost: 1 }); await sleep(500); check("  lost: as before", (await chips()).join() === "She hasn't moved,New map from here" && await txt("#run") === "She's on A", await chips()); got.length = 0; await tap("#run"); await sleep(300); check("  sends a,1", got[0] === "a,1", got); set({ lost: 0 }); await sleep(600);
+{ const a = await free(200, 100); check("  her one start point is A, the goal is B", a.startsWith("AB,"), a); await tap("#undo"); }
 got.length = 0; await chip("New map"); await sleep(100); check("  New map asks first", got.length === 0 && (await txt("#chips")).includes("Sure?")); await chip("Sure? Tap again"); await sleep(700); check("    then clears", got[0] === "a,0", got);
 await chip("Draw a line"); { const [cx, cy] = await mid("#map"); await touch("touchStart", [[cx, cy]]); for (let i = 1; i <= 10; i++) await touch("touchMove", [[cx + 4 * i, cy - 6 * i]]); await touch("touchEnd", []); await sleep(300); got.length = 0; await tap("#save"); check("  lines are kept on the phone", got.length === 0 && (await keptHere()).join() === "Route 1" && (await chips()).includes("Route 1"), got, await keptHere()); }
 set({ ...stands, maps: [floor], cur: 1, rev: 0, learn: 1, sv: 0 });

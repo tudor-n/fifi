@@ -194,17 +194,37 @@ await edit(book().maps[0]); { const [x, y, w] = await mid("#earea"), across = as
   await tool("line"); await touch("touchStart", [[x, y]]); for (let i = 1; i < 6; i++) await touch("touchMove", [[x + 10 * i, y]]); await touch("touchStart", [[x + 50, y], [x, y + 90]]); await touch("touchEnd", []); await sleep(60); check("  a line it lands in is gone", !(await js("Editor.changed()"))); }
 
 // ---- she says no ----
-const NO = "Not saved. Try again";
+const NO = "Not saved. Try again", FULL = "10 maps is the most. Delete one first", CHANGED = "Changed on another phone. Save as a new map?", GONE = "This map was deleted on another phone. Save as a new map?";
 fresh(plain()); await edit(book().maps[0]); await tool("thing");
-for (const [r, t] of [["moving", "Not while she's moving"], ["full", NO], ["busy", NO], ["bad", NO]]) { set({ refuse: r }); await save(); check(`"${r}": said, the drawing stays`, await say() === t && await isOpen() && await js("Editor.changed()"), await say()); }
+for (const [r, t] of [["moving", "Not while she's moving"], ["full", FULL], ["busy", NO]]) { set({ refuse: r }); await save(); check(`"${r}": said, the drawing stays`, await say() === t && await isOpen() && await js("Editor.changed()"), await say()); }
 await shot("refused"); set({ refuse: "moving" }); await save(); await sleep(2300); check('  "moving" goes away once she stands', await say() !== "Not while she's moving", await say());
 await save(); set({ st: 3 }); await sleep(500); set({ st: 1 }); await sleep(500); check("  also after a drive", await say() !== "Not while she's moving", await say()); set({ refuse: null });
 { const m = await save(); check("  then it goes", m.rects.length === 2 && !(await isOpen()) && book().maps[0].rects.length === 2); }
 fresh(plain({ rev: 4 })); await edit(plain({ rev: 3 })); await tool("thing"); await save(); await sleep(200); await shot("old");
 check('"old": asks', await txt("#eask .big") === "Changed on another phone. Save as a new map?" && await isOpen(), await txt("#eask .big"));
-const answer = async n => { const [x, y] = await js(`(()=>{const b=document.querySelectorAll("#eask button")[${n}].getBoundingClientRect();return[b.x+b.width/2,b.y+b.height/2]})()`); await poke([x, y]); await sleep(400); };
+const answer = async n => { const p = await js(`(()=>{const b=document.querySelectorAll("#eask button")[${n}]?.getBoundingClientRect();return b&&[b.x+b.width/2,b.y+b.height/2]})()`); if (p) await poke(p); await sleep(400); };
 await answer(0); check("  Not now: still there, her map as it was", await isOpen() && book().maps.length === 1 && book().maps[0].rects.length === 1);
 await save(); await sleep(200); await answer(1); check("  Save as new: two maps, two names", !(await isOpen()) && book().maps.length === 2 && book().maps[1].rects.length === 2 && book().maps[0].rects.length === 1 && book().maps[1].name === "Desk 1 2", str(book().maps.map(m => m.name)));
+
+// deleted on another phone: the same two buttons
+fresh(plain({ i: 1, name: "Other" })); set({ cur: 1 }); await edit(plain()); await tool("thing"); await save(); await sleep(200); await shot("deleted");
+check("deleted on another phone: asks", await txt("#eask .big") === GONE && await txt("#eask .bar") === "Not nowSave as new" && await isOpen(), await txt("#eask .big"), await say());
+await answer(0); check("  Not now: still there, nothing on her", await isOpen() && book().maps.length === 1 && await js("Editor.changed()"));
+await save(); await sleep(200); await answer(1); check("  Save as new", !(await isOpen()) && book().maps.length === 2 && book().maps.find(m => m.i !== 1).rects.length === 2, str(book().maps.map(m => [m.i, m.name])));
+fresh(); await edit(); set({ refuse: "bad" }); await save(); check("  a new map can't have been deleted", await say() === NO && await js(`document.querySelector("#eask").hidden`), await say()); set({ refuse: null });
+// "Save as new" that doesn't work: the drawing is still the map it was
+const ten = many10 => Array.from({ length: many10 }, (_, i) => plain({ i, name: "Desk " + (i + 1), rev: 4, learn: 1 }));
+fresh(...ten(10)); wall(100, -100, 120, 100, 2); await edit(plain({ rev: 3 }), true); await tool("thing"); await save(); await sleep(200); await answer(1); await shot("full-as-new");
+check("Save as new with ten maps: says why", await say() === FULL && await isOpen() && book().maps.length === 10, await say());
+check("  still Desk 1, with what she learned", await txt("#ename") === "Desk 1" && await js(`document.querySelector("[data-t=erase]").offsetWidth`) > 0, await txt("#ename"));
+{ const m = await save(); check("  Save again: her map 0, so it's asked again", m.i === 0 && m.name === "Desk 1" && m.rev === 3 && await txt("#eask .big") === CHANGED && !(await js(`document.querySelector("#eask").hidden`)), str(m)); }
+set({ maps: ten(9) }); await answer(1); check("  one deleted: now it goes, as Desk 1 2", !(await isOpen()) && book().maps.length === 10 && book().maps[9].name === "Desk 1 2" && book().maps[9].rects.length === 2 && book().maps[0].rects.length === 1, str(book().maps.map(m => m.name)));
+fresh(...ten(10)); await edit(); await save(); check("a new one with ten maps: the same words", await say() === FULL && await isOpen() && last().i === 255, await say());
+for (const more of [false, true]) {
+  fresh(plain({ rev: 4 })); await edit(plain({ rev: 3 })); await tool("thing"); await save(); await sleep(200); set({ silent: true }); await answer(1); await sleep(3400); const lost = await say(); set({ silent: false }); await sleep(1800); if (more) await tap("#elearn"); await tap("#esave"); await sleep(1200);
+  const q = book().maps; check(`Save as new, the answer is lost${more ? ", drawn on" : ""}: one new map, the old one as it was`, lost === NO && !(await isOpen()) && q.length === 2 && q[0].rects.length === 1 && !q[0].learn && q[1].name === "Desk 1 2" && q[1].rects.length === 2 && q[1].learn === +more, lost, str(q)); }
+fresh(plain({ rev: 4 })); await edit(plain({ rev: 3 })); await tool("thing"); await save(); await sleep(200); await js("window.real = saveIt; saveIt = async () => ({ r: 'lost' })"); await answer(1); await js("saveIt = real"); await tap("#esave"); await sleep(600);
+check("  it never got there: asks again", await txt("#eask .big") === CHANGED && !(await js(`document.querySelector("#eask").hidden`)) && book().maps.length === 1, await say()); await answer(1); check("    then one new map", !(await isOpen()) && book().maps.length === 2, book().maps.length);
 
 // ---- the answer gets lost ----
 fresh(); await edit(); await tool("thing"); set({ silent: true }); await tap("#esave"); await sleep(200); await shot("saving"); check("no answer yet: nothing can be changed", await off("#eundo") && await off("[data-t=thing]") && await js("Editor.changed()")); await sleep(3200);
