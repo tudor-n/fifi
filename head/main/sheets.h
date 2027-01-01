@@ -24,6 +24,9 @@ typedef struct {
     bool (*touch)(void);                // finger down, before anything else. true = dealt with, that finger does nothing more
 } screen_t;
 extern const screen_t SCREEN_DRIVE, SCREEN_SEND;
+extern const screen_t SCREEN_LOAD;      // what's in her: two fingers held on her face open it, not the menu
+void text_fit(const char *name, char *out, int max, const lv_font_t *f, int w);     // in her fonts' letters, cut with "..." to w px. max: at most the bytes of name + 4
+void load_line(char *out, int max, const lv_font_t *f, int w);                      // everything in her, in one line
 
 // A clean see-through page for screen s over her face, eyes = FACE_MENU (small on top) or FACE_NONE. Whatever was open closes;
 // called again by the screen that is open, only the page is new (no closed(), and a finger that's down stays). Fine from a timer

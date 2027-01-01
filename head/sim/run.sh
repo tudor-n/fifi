@@ -43,6 +43,15 @@ typedef int portMUX_TYPE;
 echo '#pragma once
 #define ESP_LOGI(...) (void)TAG' > "$B/inc/esp_log.h"
 echo '#pragma once
+typedef int SemaphoreHandle_t;
+#define portMAX_DELAY 0
+#define xSemaphoreCreateMutex() 1
+#define xSemaphoreTake(m, t) (void)(m)
+#define xSemaphoreGive(m) (void)(m)' > "$B/inc/freertos/semphr.h"
+echo '#pragma once
+#include <stdint.h>
+uint32_t esp_rom_crc32_le(uint32_t crc, const uint8_t *buf, uint32_t len);' > "$B/inc/esp_rom_crc.h"
+echo '#pragma once
 #define esp_app_get_elf_sha256(b, n) snprintf(b, n, "a1b2c3d4")' > "$B/inc/esp_app_desc.h"
 # the body link alone: the real link.c, its ESP-IDF headers empty (link_test.c has what they'd give)
 mkdir -p "$B/link/bsp" "$B/link/freertos"
@@ -52,5 +61,5 @@ gcc -O1 -g -fsanitize=address,undefined -Wall -Wno-unused-parameter -I"$B/link" 
 F="-O1 -g -fsanitize=address,undefined -DLV_CONF_INCLUDE_SIMPLE -DLV_LVGL_H_INCLUDE_SIMPLE -I$B/inc -I$L"
 find $L/src -name '*.c' | xargs -P 12 -I{} sh -c 'o='"$B"'/o_$(echo {} | tr / _).o; [ -f $o ] || gcc -O1 -w -DLV_CONF_INCLUDE_SIMPLE -I'"$B/inc"' -I'"$L"' -c {} -o $o'
 V=; [ ! -f ../main/mapview.c ] || V=../main/mapview.c                        # real in the sim: the Send her screen's picture of the map
-gcc $F -Wall -Wno-unused-parameter sim.c sim_drive.c sim_send.c ../main/battery.c ../main/face.c ../main/screens.c ../main/screen_drive.c ../main/screen_send.c ../main/mapdef.c $V ../main/settings.c ../main/fonts/*.c "$B"/*.o -lm -lpthread -o "$B/sim"
+gcc $F -Wall -Wno-unused-parameter sim.c sim_drive.c sim_send.c sim_load.c ../main/battery.c ../main/face.c ../main/screens.c ../main/screen_drive.c ../main/screen_send.c ../main/screen_load.c ../main/load.c ../main/mapdef.c $V ../main/settings.c ../main/fonts/*.c "$B"/*.o -lm -lpthread -o "$B/sim"
 "$B/sim" "$O"
