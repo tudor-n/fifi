@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include "mapview.h"
 
 static int bad;
@@ -144,7 +145,7 @@ static void fit(void)
     check("a 6 m map: whole", inside(v, 3000, 3000) && inside(v, -3000, -3000));
     d.rect[0] = (rect_t){SHAPE_DESK, -30000, -30000, 30000, 30000};
     v = view_fit(&d, NULL, (spot_t){0, 0, 0}, 448, 280);
-    check("never more than 6.4 m across", 280 / v.k <= 6400 * 280 / 264.f + 1 && 280 / v.k > 6000);
+    check("a desk past the grid: fitted to the grid's 6.4 m only", 280 / v.k <= 6400 * 280 / 264.f + 1 && 280 / v.k > 6000);
 }
 
 static void drawing(const char *dir)
@@ -224,6 +225,112 @@ static void drawing(const char *dir)
     check("shapes and cells far outside the picture: nothing outside the buffer", true);
 }
 
+// ---- blocks of cells that aren't what map_pack() sends today ----
+static bool only_bg(void)
+{
+    for (int i = 0; i < V.w * V.h; i++) if (!is(pic[i], T.bg)) return false;
+    return true;
+}
+static void odd_blocks(void)
+{
+    memset(&d, 0, sizeof d);
+    view_t v = {500, 500, 0.4f, 400, 300};
+    no_cells(0, 0);
+    learned(210, 210, 2, true);
+    cells[1] = 1;                               // version 1: what follows the cells isn't trip bits
+    draw(v, &d, cells);
+    check("cells of version 1: full strength", is(at(210, 210), T.muted));
+    int16_t q[][4] = {{0, 0, 0, CH}, {0, 0, CW, 0}, {150, 0, CW, CH}, {0, 150, CW, CH}, {-161, 0, CW, CH}, {0, -161, CW, CH}};
+    const char *what[] = {"w = 0: only the background", "h = 0: only the background", "cells past the grid's top: only the background",
+                          "  past its left", "  past its bottom", "  past its right"};
+    for (int i = 0; i < 6; i++) {
+        no_cells(0, 0);
+        memset(cells + 10, 0x55, CW * CH / 4);
+        memcpy(cells + 2, q[i], 8);
+        draw((view_t){3300, 3300, 0.04f, 300, 300}, &d, cells);
+        check(what[i], only_bg());
+    }
+    no_cells(0, 0);
+    memset(cells + 10, 0x55, CW * CH / 4);
+    cells[0] = 'D';
+    draw(v, &d, cells);
+    check("not a map's bytes: only the background", only_bg());
+}
+
+// ---- lines, against the plain way of drawing them: a dot every px along all of each, every pixel of the dot checked ----
+static uint16_t *ref;
+static void ref_stroke(view_t v, float ax, float ay, float bx, float by, float wide, uint16_t c)
+{
+    float u = (v.y0 - ay) * v.k, w = (v.x0 - ax) * v.k, du = (v.y0 - by) * v.k - u, dw = (v.x0 - bx) * v.k - w, r = wide / 2;
+    int n = (int)ceilf(fmaxf(fabsf(du), fabsf(dw)));
+    for (int i = 0; i <= n; i++) {
+        float f = n ? (float)i / n : 0, cu = u + du * f, cw = w + dw * f;
+        for (int y = (int)floorf(cw - r); y <= (int)(cw + r); y++)
+            for (int x = (int)floorf(cu - r); x <= (int)(cu + r); x++)
+                if (x >= 0 && y >= 0 && x < v.w && y < v.h && (x + 0.5f - cu) * (x + 0.5f - cu) + (y + 0.5f - cw) * (y + 0.5f - cw) <= r * r) ref[y * v.w + x] = c;
+    }
+}
+static void add_line(const int16_t (*p)[2], int n)
+{
+    int first = d.n_line ? d.line[d.n_line - 1].first + d.line[d.n_line - 1].n : 0;
+    d.line[d.n_line++] = (line_t){SHAPE_EDGE, n, first};
+    memcpy(d.pt[first], p, 4 * n);
+}
+static double cost(view_t v)            // s to draw d, the best of a few
+{
+    double best = 1e9;
+    for (int i = 0; i < 5; i++) {
+        clock_t from = clock();
+        draw(v, &d, NULL);
+        best = fmin(best, (double)(clock() - from) / CLOCKS_PER_SEC);
+    }
+    return best;
+}
+static void lines(void)
+{
+    // from everywhere to everywhere: most cross a border or a corner, or miss the picture
+    view_t v = {300, 400, 0.4f, 320, 240};
+    memset(&d, 0, sizeof d);
+    unsigned seed = 3;
+    for (int l = 0; l < LINES; l++) {
+        int16_t p[12][2];
+        for (int i = 0; i < 12; i++)
+            for (int k = 0; k < 2; k++) {
+                seed = seed * 1103515245 + 12345;
+                p[i][k] = (int)((seed >> 16) % (l % 2 ? 6001 : 1601)) - (l % 2 ? 3000 : 800);
+            }
+        if (l == 0) { p[1][0] = p[0][0]; p[3][1] = p[2][1]; p[5][0] = p[4][0]; p[5][1] = p[4][1]; }     // straight up, across, a dot
+        add_line((const int16_t (*)[2])p, 12);
+    }
+    draw(v, &d, NULL);
+    ref = malloc(sizeof *ref * v.w * v.h);
+    uint16_t bg, c = 0xFDA8;                            // caution as the picture has it
+    draw((view_t){9000, 9000, 0.4f, 320, 240}, &d, NULL);
+    bg = pic[0];
+    for (int i = 0; i < v.w * v.h; i++) ref[i] = bg;
+    for (int l = 0; l < d.n_line; l++)
+        for (int k = d.line[l].first; k < d.line[l].first + 11; k++) ref_stroke(v, d.pt[k][0], d.pt[k][1], d.pt[k + 1][0], d.pt[k + 1][1], fmaxf(3, 8 * v.k), c);
+    draw(v, &d, NULL);
+    check("lines in and out of the picture: every pixel as the plain way has it", !memcmp(pic, ref, sizeof *ref * v.w * v.h));
+    free(ref);
+
+    // 600 points of lines far from a small desk: long ones beside it, and ones whose box holds it
+    memset(&d, 0, sizeof d);
+    view_t close = {150, 200, 1, 400, 300};
+    double without = cost(close);
+    for (int l = 0; l < 10; l++) {
+        int16_t p[60][2];
+        for (int i = 0; i < 60; i++) {
+            if (l < 5) { p[i][0] = 2000 + l * 100; p[i][1] = i % 2 ? 3000 : -3000; }
+            else { p[i][0] = i % 2 ? 3000 : -1000 - l * 10; p[i][1] = i % 2 ? -1000 - l * 10 : 3000; }
+        }
+        add_line((const int16_t (*)[2])p, 60);
+    }
+    double with = cost(close);
+    printf("     %.1f ms without them, %.1f ms with\n", without * 1000, with * 1000);
+    check("600 points far off the picture cost next to nothing", with - without < 0.01 && only_bg());
+}
+
 static bool plain(const char *in, const char *want)
 {
     char *out = malloc(49);
@@ -240,6 +347,8 @@ static void names(void)
     check("  what her fonts have stays", plain("Desk 2 (top) ~°±·–—’", "Desk 2 (top) ~°±·–—’"));
     check("  anything else is a ?", plain("\U0001F600", "?") && plain("a\u2764\uFE0Fb", "a?b") && plain("ß€Ω×“x”", "?????x?"));
     check("  16 letters of 3 bytes", plain("€€€€€€€€€€€€€€€€", "????????????????") && plain("––––––––––––––––", "––––––––––––––––"));
+    check("  a byte from the middle of a letter, on its own: ?", plain("\x80", "?") && plain("\xB0", "?") && plain("a\xB7" "b\xBF", "a?b?"));
+    check("  nothing but accents: ?, and an empty name stays empty", plain("\u0306\u0301", "?") && plain("\uFE0F", "?") && plain("", ""));
     char *s = malloc(6);
     name_plain("ab––", s, 6);
     check("  cut to the room there is, never inside a letter", !strcmp(s, "ab–"));
@@ -291,6 +400,8 @@ int main(int argc, char **argv)
 {
     fit();
     drawing(argc > 1 ? argv[1] : ".");
+    odd_blocks();
+    lines();
     names();
     thinning();
     free(pic);

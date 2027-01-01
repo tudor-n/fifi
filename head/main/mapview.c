@@ -120,16 +120,33 @@ static void rect(view_t v, const rect_t *r, int more, uint16_t c, uint16_t *px) 
     for (int y = t; y < b; y++)
         for (int x = l; x < rt; x++) px[y * v.w + x] = c;
 }
-// from a to b (mm), `wide` px, round ends: a dot every px along it
+// the part f0..f1 of u .. u + du that's within lo..hi. false = none of it
+static bool within(float u, float du, float lo, float hi, float *f0, float *f1)
+{
+    if (!du) return u >= lo && u <= hi;
+    float a = (lo - u) / du, b = (hi - u) / du;
+    *f0 = fmaxf(*f0, fminf(a, b));
+    *f1 = fminf(*f1, fmaxf(a, b));
+    return *f0 <= *f1;
+}
+// from a to b (mm), `wide` px, round ends: a dot every px along it. Only the dots that can reach the picture are gone
+// through: this runs in her drawing task, and most of a line can be far outside a small desk
 static void stroke(view_t v, float ax, float ay, float bx, float by, float wide, uint16_t c, uint16_t *px)
 {
     float u = (v.y0 - ay) * v.k, w = (v.x0 - ax) * v.k, du = (v.y0 - by) * v.k - u, dw = (v.x0 - bx) * v.k - w, r = wide / 2;
+    float f0 = 0, f1 = 1;
+    if (!within(u, du, -r - 1, v.w + r + 1, &f0, &f1) || !within(w, dw, -r - 1, v.h + r + 1, &f0, &f1)) return;
     int n = (int)ceilf(fmaxf(fabsf(du), fabsf(dw)));
-    for (int i = 0; i <= n; i++) {
+    for (int i = (int)floorf(f0 * n), last = (int)ceilf(f1 * n); i <= last; i++) {
         float f = n ? (float)i / n : 0, cu = u + du * f, cw = w + dw * f;
-        for (int y = (int)floorf(cw - r); y <= (int)(cw + r); y++)
-            for (int x = (int)floorf(cu - r); x <= (int)(cu + r); x++)
-                if (x >= 0 && y >= 0 && x < v.w && y < v.h && (x + 0.5f - cu) * (x + 0.5f - cu) + (y + 0.5f - cw) * (y + 0.5f - cw) <= r * r) px[y * v.w + x] = c;
+        int l = (int)floorf(cu - r), t = (int)floorf(cw - r), rt = (int)(cu + r), b = (int)(cw + r);
+        if (l < 0) l = 0;
+        if (t < 0) t = 0;
+        if (rt >= v.w) rt = v.w - 1;
+        if (b >= v.h) b = v.h - 1;
+        for (int y = t; y <= b; y++)
+            for (int x = l; x <= rt; x++)
+                if ((x + 0.5f - cu) * (x + 0.5f - cu) + (y + 0.5f - cw) * (y + 0.5f - cw) <= r * r) px[y * v.w + x] = c;
     }
 }
 // Per pixel, so nothing is blended twice. A pixel wider than a cell takes the strongest of the cells under it: none gets lost
@@ -198,6 +215,7 @@ void name_plain(const char *utf8, char *out, int max)
         const uint8_t *from = s;
         uint32_t u = *s++;
         if (u >= 0xC0) u &= u >= 0xF0 ? 0x07 : u >= 0xE0 ? 0x0F : 0x1F;
+        else if (u >= 0x80) u = '?';                            // from the middle of a letter, on its own
         while (*from >= 0xC0 && (*s & 0xC0) == 0x80) u = u << 6 | (*s++ & 0x3F);
         if ((u >= 0x300 && u < 0x370) || (u >= 0xFE00 && u < 0xFE10)) continue;    // an accent or a style on its own
         char one = '?';
@@ -212,6 +230,7 @@ void name_plain(const char *utf8, char *out, int max)
         memcpy(out + n, add, len);
         n += len;
     }
+    if (!n && *utf8 && max > 1) out[n++] = '?';                // nothing but accents: still a name
     out[n] = 0;
 }
 
