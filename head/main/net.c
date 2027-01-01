@@ -29,12 +29,14 @@
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "appy.h"
 #include "battery.h"
 #include "face.h"
 #include "link.h"
 #include "map.h"
 #include "maps.h"
 #include "screens.h"
+#include "load.h"
 #include "settings.h"
 #include "bsp/esp-bsp.h"
 #include "mbedtls/md.h"
@@ -413,6 +415,25 @@ static bool ws_maps(httpd_req_t *r, const char *s, uint8_t *big, esp_err_t *e)
     *e = ws_r(r, how, -1);          // an old page's "a,0" and "a,1" end here: bad, and nothing has happened
     return true;
 }
+// What's in her. "l" = the list; "lp,KIND" = one of these in, "lx,ID" = that one out, "ln,ID,NAME" = its name ("" = none), "l+,NAME" and "l-,NAME" = a
+// preset more or less. Also while she moves. big: BIG_MAX bytes. false = none of these
+static bool ws_load(httpd_req_t *r, const char *s, uint8_t *big, esp_err_t *e)
+{
+    if (s[0] != 'l') return false;
+    if (!s[1]) { *e = ws_send(r, HTTPD_WS_TYPE_TEXT, big, load_json((char *)big, BIG_MAX)); return true; }
+    maps_r how = M_BAD;
+    const char *a = s[2] == ',' ? s + 3 : "";
+    char *z = NULL;
+    long id = a[0] >= '0' && a[0] <= '9' ? strtol(a, &z, 10) : 0;
+    if (id > 65535) id = 0;
+    if (s[1] == 'x' && id > 0 && !*z) how = load_take(id, BY_PHONE) ? M_OK : M_BAD;
+    else if (s[1] == 'n' && id > 0 && *z == ',') how = load_rename(id, z + 1) ? M_OK : M_BAD;
+    else if (s[1] == 'p' && a[0]) how = load_put("", a, BY_PHONE) ? M_OK : load_get().things >= LOAD_MAX ? M_FULL : M_BAD;
+    else if (s[1] == '+' && a[0]) how = load_preset_add(a) ? M_OK : load_get().presets >= PRESET_MAX ? M_FULL : M_BAD;
+    else if (s[1] == '-' && a[0]) how = load_preset_remove(a) ? M_OK : M_BAD;
+    *e = ws_r(r, how, -1);
+    return true;
+}
 static esp_err_t h_ws(httpd_req_t *r)
 {
     static char s[WS_MAX + 1];                      // one server task: one at a time
@@ -445,6 +466,7 @@ static esp_err_t h_ws(httpd_req_t *r)
     s[f.len] = 0;
     esp_err_t e;
     if (ws_maps(r, s, big, &e)) return e;
+    if (ws_load(r, s, big, &e)) return e;
     // "p" = just tell me; "d,throttle,steering,mode" (mode + 4 = safety off, + 8 * n = n * 20 mm/s); "s" = stop; "r,mode,x,y,x,y,..." in mm, from where she stands;
     // "g,mode,x,y" = find your own way there (map); "h,mode" = into the dock; "m" = what she has seen of the map, please (binary answer);
     // "v,0..100,0|1" = volume (1 = say it, not while she moves); "b,10..100" = brightness; "z,0|1" = sleep when left alone, "zm,1..20" = after so many minutes. Any phone may set them
@@ -489,11 +511,11 @@ static esp_err_t h_ws(httpd_req_t *r)
     settings_t set = settings_get();
     maps_state_t m = maps_state();
     int n = snprintf(s, sizeof s,
-                     "{\"on\":%d,\"st\":%d,\"f\":%d,\"mv\":%d,\"pc\":%d,\"x\":%d,\"y\":%d,\"h\":%d,\"v\":%d,\"fr\":%d,\"l\":%d,\"r\":%d,"
+                     "{\"on\":%d,\"st\":%d,\"f\":%d,\"mv\":%d,\"pc\":%d,\"ld\":%u,\"x\":%d,\"y\":%d,\"h\":%d,\"v\":%d,\"fr\":%d,\"l\":%d,\"r\":%d,"
                      "\"why\":%d,\"tof\":%d,\"busy\":%d,\"no\":%d,\"th\":\"%s\","
                      "\"lost\":%d,\"nav\":%d,\"tr\":%d,\"bx\":%d,\"by\":%d,\"ver\":%u,\"vol\":%d,\"li\":%d,\"nap\":%d,\"nm\":%d,"
                      "\"map\":%d,\"rev\":%u,\"lv\":%u,\"learn\":%d,\"kp\":%d,\"sv\":%d,\"dk\":%d,\"td\":%d}",
-                     k.online, k.state, face_now(), k.mv, k.mv > 3000 ? battery_percent() : -1, i.x, i.y, i.h, k.speed, k.front, k.left, k.right,
+                     k.online, k.state, face_now(), k.mv, k.mv > 3000 ? battery_percent() : -1, load_rev(), i.x, i.y, i.h, k.speed, k.front, k.left, k.right,
                      k.why, k.flags & 1, !mine, refused, theme_name(), i.lost, i.nav, i.tries, i.bx, i.by, i.ver, set.volume, set.light, set.sleep, set.wait,
                      m.cur, m.rev, m.lv, m.learn, i.lost && i.same_ok, m.unsaved, i.has_dock, i.to_dock);
     return ws_send(r, HTTPD_WS_TYPE_TEXT, s, n);
@@ -545,4 +567,5 @@ void net_start(void)
     };
     for (size_t i = 0; i < sizeof page / sizeof page[0]; i++) ESP_ERROR_CHECK(httpd_register_uri_handler(s, &page[i]));
     for (size_t i = 0; i < sizeof u / sizeof u[0]; i++) ESP_ERROR_CHECK(httpd_register_uri_handler(s, &u[i]));
+    appy_start(s);                      // with these it's 16 addresses: max_uri_handlers
 }

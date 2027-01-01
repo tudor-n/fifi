@@ -5,7 +5,7 @@ set -e
 cd "$(dirname "$0")"; L=../managed_components/lvgl__lvgl; B=${SIM_BUILD:-/tmp/fifi_sim}; O=${1:?where to put the pictures}
 mkdir -p "$B/inc" "$O"
 for t in mapdef rec maps ws; do sh ./$t.sh "$B/$t"; done      # each with fake headers of its own, so a folder of its own
-sh ./load.sh "$B/load"
+for t in load appy; do sh ./$t.sh "$B/$t"; done
 cat > "$B/inc/lv_conf.h" <<E
 #pragma once
 #define LV_CONF_H

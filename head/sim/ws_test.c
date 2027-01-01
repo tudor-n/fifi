@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include "load.h"
 #include "map.h"
 #include "maps.h"
 #include "settings.h"
@@ -97,6 +98,15 @@ int maps_list(char *o, int max) { memset(o, 'n', max - 1); o[max - 1] = 0; retur
 int maps_get(int i, uint8_t *o) { if (i != 2) return 0; memset(o, 'D', MAPDEF_MAX); return MAPDEF_MAX; }
 int maps_lines(uint8_t *o) { memset(o, 'L', MAPS_LINES_MAX); return MAPS_LINES_MAX; }
 maps_state_t maps_state(void) { return (maps_state_t){.cur = 4, .rev = 65535, .lv = 9, .learn = true, .unsaved = true}; }
+static bool room = true;
+unsigned load_rev(void) { return 4000000000u; }
+load_t load_get(void) { return (load_t){.things = room ? 1 : LOAD_MAX, .presets = room ? 3 : PRESET_MAX}; }
+bool load_put(const char *n, const char *k, int by) { note("in[%s|%s|%d] ", n, k, by); return room && k[0]; }
+bool load_take(uint16_t id, int by) { note("out%d,%d ", id, by); return id == 7; }
+bool load_rename(uint16_t id, const char *n) { note("name%d[%s] ", id, n); return id == 7; }
+bool load_preset_add(const char *n) { note("add[%s] ", n); return room && n[0]; }
+bool load_preset_remove(const char *n) { note("remove[%s] ", n); return !strcmp(n, "Tool"); }
+int load_json(char *o, int max) { return snprintf(o, max, "{\"things\":[]}"); }
 static int face_now(void) { return 1; }
 static int battery_percent(void) { return 50; }
 static const char *theme_name(void) { return "appy"; }
@@ -187,6 +197,15 @@ int main(void)
     check("d, g, r, v, b as before", state("d,10,-5,1", "drive10,-5,1 ") && state("g,1,100,-50", "go100,-50 ") && state("r,1,0,0,10,10", "stop path2 ") && state("v,50,1", "vol50,1 ") && state("b,50", "light50 "));
     check("z,1 and z,0: sleep when alone; nothing else", state("z,1", "sleep1 ") && state("z,0", "sleep0 ") && state("z,2", "") && state("z", ""));
     check("zm,1..20: after how many minutes; nothing else", state("zm,1", "wait1 ") && state("zm,20", "wait20 ") && state("zm,0", "") && state("zm,21", "") && state("zm,5,1", "") && state("zm", "") && strstr(out, "\"nap\":1,\"nm\":3,"));
+    check("l: what's in her", is("l", "", "{\"things\":[]}"));
+    check("lp, lx, ln, l+, l-", is("lp,Drink", "in[|Drink|1] ", OK) && is("lx,7", "out7,1 ", OK) && is("ln,7,Cola, cold", "name7[Cola, cold] ", OK) && is("ln,7,", "name7[] ", OK) && is("l+,A,b", "add[A,b] ", OK) && is("l-,Tool", "remove[Tool] ", OK));
+    check("  not there (any more): bad", is("lx,8", "out8,1 ", BAD) && is("ln,8,x", "name8[x] ", BAD) && is("l-,x", "remove[x] ", BAD));
+    check("  not that: bad, nothing done", is("lx", "", BAD) && is("lx,", "", BAD) && is("lx,abc", "", BAD) && is("lx,7x", "", BAD) && is("lx,-1", "", BAD) && is("lx,65543", "", BAD) && is("ln,7", "", BAD) && is("lp", "", BAD) && is("lq,1", "", BAD) && is("lp,", "", BAD) && is("l+,", "", BAD));
+    room = false; check("  full", is("lp,Drink", "in[|Drink|1] ", "{\"r\":\"full\"}") && is("l+,x", "add[x] ", "{\"r\":\"full\"}")); room = true;
+    body.state = ST_ROUTE; check("  while she moves: fine", is("lp,Drink", "in[|Drink|1] ", OK)); body.state = ST_IDLE;
+    text("p"); check("her state says which list it is", strstr(out, "\"ld\":4000000000,"));
+    body = (body_t){.online = true, .state = 8, .mv = 32767, .x = -32768, .y = -32768, .h = -32768, .speed = -32768, .front = 255, .left = 255, .right = 255, .why = 255};
+    mi = (map_info_t){.x = -32768, .y = -32768, .h = -32768, .bx = -32768, .by = -32768, .ver = 4294967295u}; text("p"); check("  the longest one is whole, with room for more", out[out_n - 1] == '}' && out_n < WS_MAX - 200);
     printf(bad ? "%d FAILED\n" : "all ok\n", bad);
     return bad != 0;
 }
