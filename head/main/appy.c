@@ -7,12 +7,14 @@
 #include "battery.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "link.h"
 #include "load.h"
 #include "map.h"
 #include "step.h"
 
 #define ASK_BYTES 1024
+#define BODY_US 2000000             // and a read waits 1 s at most
 #define OUT_MAX (LOAD_JSON_MAX + 400)
 static const char *TAG = "appy";
 
@@ -60,9 +62,10 @@ static esp_err_t h_load(httpd_req_t *r)
     setsockopt(httpd_req_to_sockfd(r), SOL_SOCKET, SO_RCVTIMEO, &t, sizeof t);
     char *s = heap_caps_malloc(ASK_BYTES + OUT_MAX, MALLOC_CAP_SPIRAM), *out = s + ASK_BYTES;
     if (!s) return no(r, "500 Internal Server Error", "no memory");
+    int64_t till = esp_timer_get_time() + BODY_US;
     for (size_t p = 0; p < r->content_len;) {
         int k = httpd_req_recv(r, s + p, r->content_len - p);
-        if (k <= 0) { heap_caps_free(s); return no(r, "400 Bad Request", "the message was cut off"); }
+        if (k <= 0 || esp_timer_get_time() > till) { heap_caps_free(s); return no(r, "400 Bad Request", "the message was cut off"); }
         p += k;
     }
     int n = load_apply(s, r->content_len, out, OUT_MAX);

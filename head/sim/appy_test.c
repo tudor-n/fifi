@@ -14,7 +14,8 @@
 #include "step.h"
 #include "store.h"
 
-int64_t esp_timer_get_time(void) { return 5000000; }
+static int64_t now_us = 5000000, piece_us;              // piece_us: how long each piece of a body takes
+int64_t esp_timer_get_time(void) { return now_us; }
 uint32_t esp_random(void) { return 1; }
 uint32_t esp_rom_crc32_le(uint32_t c, const uint8_t *b, uint32_t n) { return 0; }
 bool store_load_read(void *b, int n) { return false; }
@@ -38,6 +39,7 @@ int httpd_req_recv(httpd_req_t *r, char *b, size_t n)
     size_t have = r->content_len - r->at;
     if (r->cut >= 0 && (long)r->at >= r->cut) return HTTPD_SOCK_ERR_TIMEOUT;
     if (n > have) n = have;
+    now_us += piece_us;
     if (n > 7) n = 7;                                       // it comes in pieces
     memcpy(b, r->body + r->at, n);
     r->at += n;
@@ -68,6 +70,10 @@ int main(int argc, char **argv)
 {
     if (socketpair(AF_UNIX, SOCK_STREAM, 0, sock)) return 1;
     load_start(); appy_start(0); check("three addresses", n_at == 3);
+    const char *slow = "{\"in\":[\"One after the other\",\"and another one\",\"and one more\"]}";
+    piece_us = 900000; int64_t from = now_us; check("a body that trickles in: given up after 2-3 s", !load(slow) && is("400") && now_us - from <= 3000000 && !load_get().things);
+    piece_us = 100000; check("  a slow one is fine", load(slow) && is("200") && load_get().things == 3); piece_us = 0; while (load_get().things) load_take(load_get().thing[0].id, BY_APPY);
+    load_start();
     body = (body_t){.online = true, .state = ST_IDLE, .mv = 8000};
     load_put("Cola", "Drink", BY_SCREEN); load_put("", "Tool", BY_PHONE);
     check("state", ask(HTTP_GET, "/appy/state", NULL, NULL, -1) && is("200") && strstr(out, "\"moving\":false") && strstr(out, "\"battery_pct\":55")); file(argv[1], "state.json");

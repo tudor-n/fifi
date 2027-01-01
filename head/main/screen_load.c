@@ -15,12 +15,14 @@ LV_FONT_DECLARE(inter_15)
 
 #define UNTOUCHED 30000
 #define NOTE_MS 3000
+#define SLID_MS 400                     // the second tap of a double tap, or a finger on its way down
 enum { B_PRESET = LOAD_MAX, B_MORE = B_PRESET + 3, B_CROSS };     // buttons 0-7: the things. With 4 presets the 4th is where More would be
 static load_t l;                        // what's on the screen
 static unsigned rev, drawn;             // drawn: goes up with every page, so a finger knows whether it still sees what it touched
 static unsigned under;                  // the page the finger came down on
 static int page;
 static int64_t last, note_till;
+static int64_t slid;                    // when another thing came to where one was
 static lv_obj_t *v_note;
 static int64_t now_ms(void) { return esp_timer_get_time() / 1000; }
 
@@ -71,8 +73,12 @@ static void draw(void)
 {
     lv_obj_t *s = sheet_new(&SCREEN_LOAD, FACE_NONE);
     char t[LOAD_NAME + 8];
+    uint16_t was[LOAD_MAX];
+    int n_was = l.things;
+    for (int i = 0; i < n_was; i++) was[i] = l.thing[i].id;
     rev = load_rev();
     l = load_get();
+    for (int i = 0; i < n_was && i < l.things; i++) if (was[i] != l.thing[i].id) slid = now_ms();
     drawn++;
     label(s, 28, 22, "In me", &inter_sb_30, TH.eye, -1);
     v_note = label(s, 28, 62, "", &inter_20, TH.caution, 0);
@@ -113,13 +119,15 @@ static void load_open(void)
     page = 0;
     last = now_ms();
     draw();
+    slid = 0;
 }
 static bool load_touch(void)
 {
     last = now_ms();
     lv_point_t p;
     lv_indev_get_point(lv_indev_active(), &p);
-    under = drawn * 32 + hit(p) + 1;
+    int i = hit(p);
+    under = i >= 0 && i < LOAD_MAX && slid && last - slid < SLID_MS ? 0 : drawn * 32 + i + 1;
     return false;                       // the frame does the rest: if she moves, it stops her
 }
 static void load_tap(int i, lv_point_t p)

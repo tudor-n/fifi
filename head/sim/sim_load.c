@@ -50,6 +50,10 @@ void sim_load(void)
 
     two(1100); tap(PRESET(0, 3)); tap(PRESET(0, 3)); run(300); check("Drink twice: two in her", load_get().things == 2 && !strcmp(load_get().thing[1].kind, "Drink") && find(lv_screen_active(), "Drink"));
     uint16_t second = load_get().thing[1].id; tap(THING(0)); run(300); check("a tap on the first: out, the other stays", load_get().things == 1 && load_get().thing[0].id == second);
+    load_put("A", "", BY_PHONE); load_put("B", "", BY_PHONE); run(900); tap(THING(0)); tap(THING(0)); run(300); check("a double tap takes out one", load_get().things == 2);
+    run(300); tap(THING(0)); run(600); check("  a later tap the next one", load_get().things == 1 && !strcmp(load_get().thing[0].name, "B"));
+    load_put("C", "", BY_PHONE); run(900); load_take(load_get().thing[0].id, BY_PHONE); run(150); tap(THING(0)); run(300); check("another one came there a moment before the finger: nothing", load_get().things == 1);
+    run(600); tap(THING(0)); run(600); load_put("", "Drink", BY_PHONE); second = load_get().thing[0].id; run(600);
     load_rename(second, "Cola"); load_put("Surubelnita mare", "Tool", BY_PHONE); load_put("m\xC4\x83r", "", BY_APPY); run(500);
     check("changed elsewhere: shown", find(lv_screen_active(), "Cola") && find(lv_screen_active(), "mar")); shot("load-three");
     pt = (lv_point_t){THING(0)}; fingers = 1; run(60); load_take(second, BY_PHONE); run(200); fingers = 0; run(300);
