@@ -1,5 +1,5 @@
 // The map editor: draw a desk, the things on it and the start points with fingers. Fills <main id="edit"> of page.html.
-// Classic script. When it's called it uses the page's T, thin, ctxOf and grid, and its classes. Only Editor is global.
+// Classic script. When it's called it uses the page's T, seenAs, thin, ctxOf and grid, and its classes. Only Editor is global.
 // Editor.open(map, {sh, names, learned, moving, onSave, ask, onClose}): map = a MapDef map, or null for a new one.
 //   names: names in use; learned: her cells {x0, y0, w, h, u} or null; moving(): she moves now;
 //   onSave(bytes) -> {r, i}, "lost" = no answer; ask("n") -> her list, ask("n,3") -> a MapDef map, null = no answer;
@@ -22,8 +22,8 @@ const Editor = (() => {
 #esize span{display:block;padding:0 12px;border-radius:16px;background:var(--okOnBg);color:var(--bg);font-weight:600;line-height:32px;white-space:nowrap;font-variant-numeric:tabular-nums}
 #etype{position:absolute;left:8px;right:8px;top:8px;max-width:380px;margin:auto;padding:12px;border-radius:16px;background:var(--bg);display:flex;gap:8px;align-items:flex-end}
 #etype label{flex:1;min-width:0;color:var(--muted);font-size:14px}
-#etype input{display:block;width:100%;height:44px;margin-top:4px;padding:0 12px;border:2px solid var(--obstacle);border-radius:12px;background:var(--surface);color:var(--onSurface);font:600 18px Inter,system-ui,sans-serif;outline:0;-webkit-user-select:text;user-select:text}
-#etype input:focus{border-color:var(--ok)}#etype .bad:focus{border-color:var(--caution)}
+#etype input{display:block;width:100%;height:44px;margin-top:4px;padding:0 12px;border:2px solid var(--obstacleOnBg,var(--obstacle));border-radius:12px;background:var(--surface);color:var(--onSurface);font:600 18px Inter,system-ui,sans-serif;outline:0;-webkit-user-select:text;user-select:text}
+#etype input:focus{border-color:var(--okOnBg)}#etype .bad:focus{border-color:var(--cautionOnBg)}
 #einfo{flex:none;height:44px;display:flex;align-items:center;gap:8px;font-size:15px;line-height:1.3;color:var(--muted)}
 #einfo.no{color:var(--cautionOnBg);font-weight:600}
 #esay{flex:1;min-width:0;padding:0 4px}
@@ -31,7 +31,7 @@ const Editor = (() => {
 #etools .chip,#elast .chip{flex:1 1 auto;padding:0 6px;min-width:44px}
 #ekind{color:var(--onBg);font-weight:400}#ekind .chip{padding:0 12px}
 #elast .sw{padding:0 9px 0 14px;gap:8px}
-#elast .sw[aria-checked=false]{color:var(--onSurface)}#elast .sw[aria-checked=false] i:after{background:var(--muted)}
+#elast .sw[aria-checked=false]{color:var(--onSurface)}#elast .sw[aria-checked=false] i:after{background:var(--knobIdle,var(--mutedS))}
 #eask{position:absolute;inset:0;background:#000A;display:flex;align-items:flex-end;justify-content:center}
 #eask>div{width:100%;max-width:560px;padding:28px 16px max(28px,env(safe-area-inset-bottom));border-radius:24px 24px 0 0;background:var(--bg)}
 #eask .big{font-size:26px;padding:0 8px}
@@ -89,7 +89,7 @@ const Editor = (() => {
     cells = Uint8Array.from({ length: q.w * q.h }, (_, i) => q.u[i >> 2] >> (i % 4 * 2) & 3);
     if (!cells.some(v => v)) { cells = null; return; }
     paper = document.createElement("canvas"); paper.width = q.w; paper.height = q.h;
-    const g = paper.getContext("2d"), C = [0, T.ink + "17", T.chip, T.caution];
+    const g = paper.getContext("2d"), C = [0, T.onSurface + "17", seenAs(T.chip), seenAs(T.caution)];
     cells.forEach((v, i) => { if (v) { g.fillStyle = C[v]; g.fillRect(i % q.w, i / q.w | 0, 1, 1); } });
     gone.forEach(wipe);
   }
@@ -301,25 +301,25 @@ const Editor = (() => {
     const mesh = () => grid(g, W, H, ...to([0, 0]), s, view.across > 2500 ? 500 : 100), desk = () => { g.beginPath(); for (const r of desks) g.rect(...sq(r)); };
     const pale = tool === "erase" ? .3 : 1;              // so it shows what the eraser can take
     mesh(); g.globalAlpha = pale;                        // desks: a line only round all of them together, that's where the edge is
-    g.strokeStyle = T.caution; g.lineWidth = 8; for (const r of desks) g.strokeRect(...sq(r));
-    g.globalAlpha = 1; desk(); for (const c of [T.surface, T.ink + "17"]) { g.fillStyle = c; g.fill(); }
+    g.strokeStyle = seenAs(T.caution); g.lineWidth = 8; for (const r of desks) g.strokeRect(...sq(r));
+    g.globalAlpha = 1; desk(); for (const c of [T.surface, T.onSurface + "17"]) { g.fillStyle = c; g.fill(); }
     g.save(); g.clip(); mesh(); g.restore();
-    g.strokeStyle = T.muted; g.lineWidth = 1; g.strokeRect(...sq({ x0: -FAR, y0: -FAR, x1: FAR, y1: FAR }));             // nothing goes further
+    g.strokeStyle = T.mutedS; g.lineWidth = 1; g.strokeRect(...sq({ x0: -FAR, y0: -FAR, x1: FAR, y1: FAR }));             // nothing goes further
     if (cells) {
       g.save(); g.imageSmoothingEnabled = false; g.transform(0, -20 * s, -20 * s, 0, ...to([o.learned.x0 * 20, o.learned.y0 * 20])); g.drawImage(paper, 0, 0); g.restore(); }
-    g.globalAlpha = pale; g.fillStyle = T.chip; for (const r of m.rects) if (r.k === THING) g.fillRect(...sq(r));
+    g.globalAlpha = pale; g.fillStyle = seenAs(T.chip); for (const r of m.rects) if (r.k === THING) g.fillRect(...sq(r));
     [...m.lines, ...(live && live.p ? [live] : [])].forEach((l, i) => {
       const on = sel && sel.t === "lines" && sel.k === i; g.beginPath(); l.p.forEach(p => g.lineTo(...to(p)));
-      for (const [c, w] of [...(on ? [[T.ok, 15], [T.surface, 9]] : []), [l.k === EDGE ? T.caution : T.chip, 5]]) { g.strokeStyle = c; g.lineWidth = w; g.stroke(); }
+      for (const [c, w] of [...(on ? [[seenAs(T.ok), 15], [T.surface, 9]] : []), [seenAs(l.k === EDGE ? T.caution : T.chip), 5]]) { g.strokeStyle = c; g.lineWidth = w; g.stroke(); }
     });
     for (const c in m.starts) drawStart(g, c, m.starts[c], s);
     g.globalAlpha = 1;
-    if (live && live.rub) { g.strokeStyle = T.ok; g.lineWidth = 3; g.beginPath(); g.arc(...to(live.rub), REACH * s, 0, 7); g.stroke(); }
+    if (live && live.rub) { g.strokeStyle = seenAs(T.ok); g.lineWidth = 3; g.beginPath(); g.arc(...to(live.rub), REACH * s, 0, 7); g.stroke(); }
     drawFrame(g);
     cv.dataset.view = [view.x, view.y, s];               // for the tests: where on the screen is what
   }
   function drawStart(g, c, at, s) {
-    const on = sel && sel.k === c, C = unfit.includes(c) ? Theme.word(T.caution, T.surface, T) : on ? Theme.word(T.ok, T.surface, T) : T.onSurface, [x, y] = to(at), [front, back, side] = o.sh.map(v => v * s);
+    const on = sel && sel.k === c, C = unfit.includes(c) ? seenAs(T.caution) : on ? seenAs(T.ok) : T.onSurface, [x, y] = to(at), [front, back, side] = o.sh.map(v => v * s);
     const arrow = (x, y, a, r) => { g.save(); g.translate(x, y); g.rotate(a); g.beginPath(); g.moveTo(-r, r * .7); g.lineTo(0, -r * .9); g.lineTo(r, r * .7); g.fill(); g.restore(); };
     const disc = (x, y, r) => { g.fillStyle = C; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.fillStyle = T.surface; }, a = -at[2] * Math.PI / 1800;
     g.fillStyle = C + "33"; g.strokeStyle = C; g.lineWidth = on ? 3 : 2;
@@ -334,9 +334,9 @@ const Editor = (() => {
     size.hidden = !r || !$("#etype").hidden;
     if (!r) return;
     const s = onScreen(r), [fx, fy] = frame(s);
-    g.strokeStyle = T.ok; g.lineWidth = 3; g.strokeRect(s.l, s.t, s.w, s.h);
+    g.strokeStyle = seenAs(T.ok); g.lineWidth = 3; g.strokeRect(s.l, s.t, s.w, s.h);
     if (fx > s.w / 2 || fy > s.h / 2) { g.lineWidth = 1.5; g.strokeRect(s.x - fx, s.y - fy, 2 * fx, 2 * fy); }
-    g.fillStyle = T.ok; g.strokeStyle = T.surface; g.lineWidth = 3;
+    g.fillStyle = seenAs(T.ok); g.strokeStyle = T.surface; g.lineWidth = 3;
     for (const i of [-1, 0, 1]) for (const j of [-1, 0, 1]) if (i || j) { g.beginPath(); g.arc(s.x + i * fx, s.y + j * fy, i && j ? 10 : 8, 0, 7); g.fill(); g.stroke(); }
     // its size stands above it, clear of the handles; no room there: below it; or else in the middle of what's in sight
     const t = `${cm(r.y1 - r.y0)} x ${cm(r.x1 - r.x0)} cm`, y = [s.y - fy - 44, s.y + fy + 44].find(v => v >= 22 && v <= H - 22) ?? clamp(s.y, 24, H - 24);

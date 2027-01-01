@@ -6,6 +6,25 @@ import { spawn } from "node:child_process"; import fs from "node:fs"; import os 
 
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+// every word and icon in sight: [what, its colour, what it's on] where they're less than 70 apart
+export const unread = `(()=>{const Y=c=>{const[r,g,b]=c.match(/[\\d.]+/g).map(Number);return(54*r+183*g+19*b)/256};
+  const clear=c=>c==="rgba(0, 0, 0, 0)";const bad=[];let n=0;
+  for(const e of document.querySelectorAll("body *")){
+    if(!e.getClientRects().length||getComputedStyle(e).visibility==="hidden")continue;
+    if(!([...e.childNodes].some(c=>c.nodeType===3&&c.textContent.trim())&&!e.matches("style,script"))&&!e.matches("input,svg.i"))continue;
+    let p=e;if(e.matches("#esize"))p=e.firstElementChild;const color=getComputedStyle(p).color;
+    while(p&&clear(getComputedStyle(p).backgroundColor))p=p.parentElement;
+    const on=getComputedStyle(p||document.body).backgroundColor;n++;
+    // a slider's fill lies under its words without being their parent
+    const under=[on];const f=e.parentElement.matches(".sl")&&e.parentElement.querySelector(":scope>i");
+    if(f&&f.getBoundingClientRect().right>e.getBoundingClientRect().left)under.push(getComputedStyle(f).backgroundColor);
+    for(const b of under)if(Math.abs(Y(color)-Y(b))<69.5)bad.push((e.id||e.className.baseVal||e.className||e.tagName)+" "+e.textContent.trim().slice(0,16)+" "+color+" on "+b)}
+  // and where a slider's fill can't be told from the slider, its edge shows the level
+  for(const f of document.querySelectorAll(".sl>i")){if(!f.getClientRects().length)continue;
+    const edge=getComputedStyle(f).borderRightColor,on=getComputedStyle(f.parentElement).backgroundColor;
+    if(Math.abs(Y(edge)-Y(on))<69.5)bad.push(f.parentElement.id+" edge "+edge+" on "+on)}
+  return{n,bad}})()`;
+
 export async function start(webPort, chromePort, fifi = "./mock.mjs") {
   const out = process.argv[2] ?? os.tmpdir(); process.argv[2] = String(webPort);      // mock.mjs takes its port from there
   const mock = await import(fifi);

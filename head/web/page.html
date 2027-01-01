@@ -28,7 +28,7 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .batt{display:flex;align-items:center;gap:8px;color:var(--muted);font-weight:500}
 .batt i{width:26px;height:13px;border:1.5px solid var(--muted);border-radius:4px;padding:1.5px;position:relative}
 .batt i:after{content:"";position:absolute;right:-4.5px;top:3px;width:2.5px;height:4px;border-radius:1px;background:var(--muted)}
-.batt b{display:block;height:100%;border-radius:1.5px;background:var(--ink)}
+.batt b{display:block;height:100%;border-radius:1.5px;background:var(--onBg)}
 .batt.low,.batt.low i{color:var(--cautionOnBg);border-color:var(--cautionOnBg)}.batt.low b{background:var(--cautionOnBg)}
 .big{font:var(--dw) 40px/1.08 var(--display);letter-spacing:-.025em;text-wrap:balance}
 .sub{color:var(--muted);margin-top:8px;min-height:46px;text-wrap:pretty}
@@ -53,7 +53,7 @@ svg.i{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke
 #dface{left:356px;top:12px;width:132px;height:56px;border-radius:16px;background:var(--surface)}
 .stick{background:var(--surface);touch-action:none}
 .stick:after{content:"";position:absolute;inset:-24px}
-.knob{position:absolute;width:72px;height:72px;border-radius:36px;background:var(--ink);left:50%;top:50%;margin:-36px;transition:transform .18s cubic-bezier(.22,1.15,.36,1)}
+.knob{position:absolute;width:72px;height:72px;border-radius:36px;background:var(--onSurface);left:50%;top:50%;margin:-36px;transition:transform .18s cubic-bezier(.22,1.15,.36,1)}
 .held .knob{transition:none}
 #thr{left:72px;top:84px;width:92px;height:224px;border-radius:46px}
 #str{left:652px;top:150px;width:168px;height:92px;border-radius:46px}
@@ -71,9 +71,9 @@ svg.i{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .sl i{position:absolute;inset:0 auto 0 0;background:var(--obstacle);border-right:4px solid var(--inkOnSurface)}
 .sl span{position:absolute;left:18px;top:0;line-height:44px;font-weight:500;font-size:16px;font-variant-numeric:tabular-nums;pointer-events:none}
 .sw{display:flex;align-items:center;justify-content:space-between;padding:0 10px 0 18px;touch-action:none}
-.sw i{width:46px;height:28px;border-radius:14px;background:var(--ok);padding:3px;transition:background .16s}
-.sw i:after{content:"";display:block;width:22px;height:22px;border-radius:11px;background:var(--bg);transform:translateX(18px);transition:transform .16s,background .16s}
-.sw[aria-checked=false]{color:var(--cautionOnSurface)}.sw[aria-checked=false] i{background:var(--obstacle)}.sw[aria-checked=false] i:after{transform:none;background:var(--caution)}
+.sw i{width:46px;height:28px;border-radius:14px;background:var(--okOnSurface);padding:3px;transition:background .16s}
+.sw i:after{content:"";display:block;width:22px;height:22px;border-radius:11px;background:var(--knobOn,var(--bg));transform:translateX(18px);transition:transform .16s,background .16s}
+.sw[aria-checked=false]{color:var(--cautionOnSurface)}.sw[aria-checked=false] i{background:var(--obstacleOnSurface,var(--obstacle))}.sw[aria-checked=false] i:after{transform:none;background:var(--knobOff,var(--caution))}
 #warn{left:636px;top:76px;width:192px;height:64px;font-weight:600;font-size:15px;line-height:1.3;color:var(--cautionOnBg);text-align:center;display:grid;align-content:center}
 /* settings */
 .lbl{display:flex;justify-content:space-between;padding:0 8px;margin:24px 0 10px;font-weight:600;font-size:18px;flex:none}
@@ -81,6 +81,8 @@ svg.i{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke
 #settings .sl{flex:none;height:64px;border-radius:32px}
 .tip{font-size:14px;color:var(--muted);padding:8px 8px 0}
 #settings .bar{margin-top:auto}
+#toThemes{display:flex;align-items:center;justify-content:space-between;height:56px;margin-top:12px;padding:0 20px;border-radius:28px;background:var(--surface);color:var(--onSurface);font-weight:600;font-size:18px;flex:none}
+@media (max-height:480px){#toThemes{align-self:center;gap:12px;height:44px;margin-top:-44px}}
 @media (max-height:480px){#settings{padding-bottom:max(12px,env(safe-area-inset-bottom))}#settings .lbl{margin:6px 0 4px}#settings .sl{height:48px}#settings .tip{display:none}}   /* a phone sideways: Stop stays on the screen */
 /* draw */
 #map{flex:1;min-height:0;margin:8px 0 12px;border-radius:16px;background:var(--surface);position:relative;overflow:hidden;touch-action:none}
@@ -158,9 +160,12 @@ svg.i{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke
 </main>
 
 <main class="scr" id="edit" hidden></main>
+<main class="scr" id="themes" hidden></main>
+<main class="scr" id="tedit" hidden></main>
 
 <main class="scr" id="settings" hidden>
   <div class="head"><span class="title">Settings</span><button class="link" id="sclose">Close</button></div>
+  <button class="press" id="toThemes">Themes<span aria-hidden="true">›</span></button>
   <div class="lbl"><span>Volume</span><b id="volv"></b></div>
   <div class="sl" id="vol" role="slider" tabindex="0" aria-label="Volume" aria-valuemin="0" aria-valuemax="100" aria-disabled="true"><i></i></div>
   <div class="tip">She says fifi when you let go</div>
@@ -172,14 +177,17 @@ svg.i{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke
 <script src="/theme.js"></script>
 <script src="/mapdef.js"></script>
 <script src="/editor.js"></script>
+<script src="/themes.js"></script>
 <script>
 "use strict";
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const THEMES=Theme.builtin;
 let T=THEMES.appy,theme="appy";
-function setTheme(n){if(n===theme||!THEMES[n])return;theme=n;T=THEMES[n];
-  const v={...T};for(const k of["ok","caution"]){v[k+"OnSurface"]=Theme.word(T[k],T.surface,T);v[k+"OnBg"]=Theme.word(T[k],T.bg,T)}     // coloured words: on menus, on the background
+// c: the six colours of an own theme, or of one she's trying on
+function setTheme(n,c){if(c)n="="+c;if(n===theme||!c&&!THEMES[n])return;theme=n;T=c?Theme.make(c.match(/.{6}/g).map(h=>"#"+h)):THEMES[n];
+  const v={...T};for(const k of["ok","caution","obstacle"]){v[k+"OnSurface"]=Theme.word(T[k],T.surface,T);v[k+"OnBg"]=Theme.word(T[k],T.bg,T)}     // coloured words: on menus, on the background
   v.inkOnSurface=Theme.word(T.ink,T.surface,T);      // a slider's edge
+  v.knobOn=Theme.word(T.bg,v.okOnSurface,T);v.knobOff=Theme.word(T.caution,v.obstacleOnSurface,T);v.knobIdle=Theme.word(T.mutedS,v.obstacleOnSurface,T);      // a switch's knob, on its track
   for(const k in v)document.documentElement.style.setProperty("--"+k,v[k]);
   const g=n.startsWith("fifi");document.documentElement.style.setProperty("--display",g?"Grotesk":"Inter");document.documentElement.style.setProperty("--dw",g?700:600);redraw=true}
 
@@ -250,7 +258,7 @@ function text(el,s){if(el.textContent!==s)el.textContent=s}
 function battery(el){const p=link()&&S.on?S.pc:-1;el.style.visibility=p<0?"hidden":"";el.classList.toggle("low",p<15);el.querySelector("b").style.width=Math.max(8,p)+"%";text(el.lastElementChild,p+"%")}
 function update(){
   const now=performance.now();
-  if(S){setTheme(S.th);
+  if(S){setTheme(S.th,S.tc);
     if(S.st!==lastSt){if(S.st===ROUTE)routeT=now;lastSt=S.st}
     seenRoute=S.st===ROUTE?now-routeT:0;if(S.map!==onMap)otherMap();track();sync()}
   const live=link()&&S.on;
@@ -259,26 +267,27 @@ function update(){
   const[a,b]=words();text($("#hbig"),a);text($("#hsub"),b);
   const mv=live&&running();
   $("#hstop").hidden=$("#sstop").hidden=!mv;$("#toDraw").hidden=$("#toDrive").hidden=mv;$("#toDraw").disabled=$("#toDrive").disabled=!free();
-  if(scr==="drive")driveText();if(scr==="draw")drawText();if(scr==="maps")mapsText();if(scr==="settings")setText();
+  if(scr==="drive")driveText();if(scr==="draw")drawText();if(scr==="maps")mapsText();if(scr==="settings")setText();if(scr==="themes"||scr==="tedit")Themes.update();
 }
 setInterval(()=>{if(!link())update()},400);
 setInterval(()=>{const n=performance.now();if(S&&S.ver!==mapVer&&["drive","draw","maps"].includes(scr)&&n-mapAsked>400){mapAsked=n;say("m")}else if(n-sent>=190)say("p")},50);
 
 // ---- screens ----
-function show(n){scr=n;said=null;for(const k of["home","drive","draw","maps","edit","settings"])$("#"+k).hidden=k!==n;redraw=true;fit();update()}
+function show(n){scr=n;said=null;for(const k of["home","drive","draw","maps","edit","settings","themes","tedit"])$("#"+k).hidden=k!==n;redraw=true;fit();update()}
 function open(n){history.pushState(n,"");show(n)}
 addEventListener("popstate",e=>{release();
   if(scr==="edit"&&editing){
     if(Editor.changed()){history.pushState("edit","");Editor.leave();return}
     editing=false;Editor.close();show("maps");return}
-  if(e.state==="edit"){history.back();return}                            // forward: what was drawn there is gone
-  show(["draw","maps"].includes(e.state)?e.state:"home")});
+  if(scr==="tedit"){Themes.back();return}
+  if(e.state==="edit"||e.state==="tedit"){history.back();return}         // forward: what was made there is gone
+  show(["draw","maps","settings","themes"].includes(e.state)?e.state:"home")});
 $("#toDrive").onclick=()=>{trail.length=0;armed=false;setMode(1);setSafe(true);open("drive");
   const r=document.documentElement.requestFullscreen;if(r&&matchMedia("(pointer:coarse)").matches)r.call(document.documentElement).then(()=>screen.orientation.lock("landscape")).catch(()=>{})};
 $("#toDraw").onclick=()=>{near=false;open("draw");centre();chips()};
 const back=()=>{if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});history.back()};
 $("#dx").onclick=back;$("#dclose").onclick=back;$("#mclose").onclick=back;$("#sclose").onclick=back;
-$("#toSet").onclick=()=>open("settings");
+$("#toSet").onclick=()=>open("settings");$("#toThemes").onclick=()=>Themes.open();
 $("#hstop").onclick=$("#sstop").onclick=()=>say("s");
 
 // ---- sliders: the bar is filled "base" at min. set() gets what the finger or the arrow keys pick, end() the lift ----
@@ -311,7 +320,7 @@ function setting(name,min,key,label,msg){
   return()=>{const n=S?S[key]:undefined,off=!link()||n===undefined;e.setAttribute("aria-disabled",off);       // an older firmware has no such field
     if(n===undefined)text(out,"");else if(!s.busy()){told=n;s.put(n);show(n)}}}
 const volume=setting("vol",0,"vol",v=>v?v+" %":"Off",(v,say)=>`v,${v},${say}`),light=setting("light",10,"li",v=>v+" %",v=>"b,"+v);
-function setText(){volume();light()}
+function setText(){volume();light();$("#toThemes").hidden=!!S&&S.tv===undefined;$("#toThemes").disabled=!link()}      // an older firmware has no own themes
 
 // ---- drive ----
 let thr=0,steer=0,vmax=100,safe=true,turned=false,sc=1,armed=false;const trail=[];
@@ -379,6 +388,8 @@ function robot(g,x,y,deg,k){             // from above, 118 mm; deg = her headin
   const b=(s,r,c)=>{g.fillStyle=c;g.beginPath();g.roundRect(-s/2,-s/2,s,s,r);g.fill()};
   b(118,26,"#DAD8D0");b(98,18,"#4A4A46");g.fillStyle=T.bg;g.beginPath();g.roundRect(-39,-45,78,42,9);g.fill();
   g.fillStyle=T.ink;for(const i of[-14,14]){g.beginPath();g.ellipse(i,-24,7,11,0,0,7);g.fill()}g.restore()}
+// a colour on a map: in an own theme one that can be seen there
+const seenAs=c=>Theme.word(c,T.surface,T);
 function grid(g,w,h,ox,oy,k,step){g.strokeStyle=T.obstacle;g.lineWidth=1;g.beginPath();
   for(let x=ox%(step*k);x<w;x+=step*k){g.moveTo(x,0);g.lineTo(x,h)}for(let y=oy%(step*k);y<h;y+=step*k){g.moveTo(0,y);g.lineTo(w,y)}g.stroke()}
 // ---- her map (head/main/map.c): frame = A at 0,0, x the way she looked there, y left, mm ----
@@ -394,7 +405,7 @@ function readMap(b){
   const cv=document.createElement("canvas");cv.width=w;cv.height=h;const g=cv.getContext("2d");
   map={cv,x0,y0,th:theme,u,trip,w,h};paintMap()}
 function paintMap(){const g=map.cv.getContext("2d");g.clearRect(0,0,map.w,map.h);map.th=theme;
-  const C=[null,T.ink+"17",T.chip,T.caution],half=[null,T.ink+"0C",T.chip+"80",T.caution+"80"];
+  const thing=seenAs(T.chip),edge=seenAs(T.caution),C=[null,T.onSurface+"17",thing,edge],half=[null,T.onSurface+"0C",thing+"80",edge+"80"];
   for(let k=0;k<map.w*map.h;k++){const v=map.u[k>>2]>>(k%4*2)&3;if(v){g.fillStyle=(map.trip&&map.trip[k>>3]>>(k%8)&1?half:C)[v];g.fillRect(k%map.w,k/map.w|0,1,1)}}}
 // view v = [x, y, heading] drawn at (hx, hy), heading up, k px per mm
 const seen=(v,k,hx,hy)=>{const c=Math.cos(v[2]*Math.PI/180),s=Math.sin(v[2]*Math.PI/180);
@@ -433,16 +444,16 @@ const another=(a,b)=>{const d=b.rev-a.rev&65535;return d>50||d===0&&!same(a,b)};
 function otherMap(){onMap=S.map;def=null;defAt="";map=null;mapVer=-1;plan=[];trail.length=0;cam=null;near=false;onto=null;byHand=false;clean()}
 function shapes(g,v,k){if(!has()||!def)return;
   const desks=def.rects.filter(r=>r.k===1),quad=(r,o=0)=>{[[r.x0-o,r.y0-o],[r.x1+o,r.y0-o],[r.x1+o,r.y1+o],[r.x0-o,r.y1+o]].forEach((p,i)=>i?g.lineTo(...v.to(p)):g.moveTo(...v.to(p)));g.closePath()};
-  if(desks.length){g.save();g.fillStyle=T.ink+"17";g.beginPath();desks.forEach(r=>quad(r));g.fill();
+  if(desks.length){g.save();g.fillStyle=T.onSurface+"17";g.beginPath();desks.forEach(r=>quad(r));g.fill();
     for(const r of desks){g.beginPath();g.rect(-1e4,-1e4,3e4,3e4);quad(r,.5/k);g.clip("evenodd")}      // the edge goes round all desks together
-    g.strokeStyle=T.caution;g.lineWidth=6;g.beginPath();desks.forEach(r=>quad(r));g.stroke();g.restore()}
-  g.fillStyle=T.chip;for(const r of def.rects)if(r.k===2){g.beginPath();quad(r);g.fill()}
-  for(const l of def.lines)line(g,v,l.p,l.k===2?T.chip:T.caution,Math.max(3,(l.k===2?20:8)*k))}
+    g.strokeStyle=seenAs(T.caution);g.lineWidth=6;g.beginPath();desks.forEach(r=>quad(r));g.stroke();g.restore()}
+  g.fillStyle=seenAs(T.chip);for(const r of def.rects)if(r.k===2){g.beginPath();quad(r);g.fill()}
+  for(const l of def.lines)line(g,v,l.p,seenAs(l.k===2?T.chip:T.caution),Math.max(3,(l.k===2?20:8)*k))}
 const markStarts=(g,v,deg)=>{for(const[c,p]of Object.entries(starts()))mark(g,v.to(p),c,T.mutedS,T.surface,(deg-p[2]/10)*Math.PI/180)};
 // her dock from above, open where she comes out (cad/dock.scad): the docked place is the middle
 const theDock=()=>has()&&def&&def.dock||null;
 function drawDock(g,v,k,deg,c){const d=theDock();if(!d)return;const[x,y]=v.to(d);
-  g.save();g.translate(x,y);g.rotate((deg-d[2]/10)*Math.PI/180);g.scale(Math.max(k,.17),Math.max(k,.17));g.strokeStyle=c||T.muted;g.lineWidth=14;
+  g.save();g.translate(x,y);g.rotate((deg-d[2]/10)*Math.PI/180);g.scale(Math.max(k,.17),Math.max(k,.17));g.strokeStyle=c||T.mutedS;g.lineWidth=14;
   g.beginPath();g.moveTo(-84,-50);g.lineTo(-68,20);g.lineTo(-68,68);g.lineTo(68,68);g.lineTo(68,20);g.lineTo(84,-50);g.stroke();g.restore()}
 let cam=null;
 function drawTrail(){
@@ -451,7 +462,7 @@ function drawTrail(){
   cam[0]+=(S.x-cam[0])*.2;cam[1]+=(S.y-cam[1])*.2;
   const V=seen([cam[0],cam[1],0],k,w/2,h/2+16),[ax,ay]=V.to([0,0]),me=V.to([S.x,S.y]);
   grid(g,w,h,((ax%22)+22)%22,((ay%22)+22)%22,k,100);shapes(g,V,k);V.paint(g);if(has()){drawDock(g,V,k,0);markStarts(g,V,0)}
-  line(g,V,[...trail,[S.x,S.y]],T.ok,7);
+  line(g,V,[...trail,[S.x,S.y]],seenAs(T.ok),7);
   robot(g,me[0],me[1],S.h/10,k*1.3)}
 
 // ---- send her: to a spot (she finds the way) or along a drawn line. Everything here in the map's frame ----
@@ -600,15 +611,15 @@ function drawText(){
 function drawMap(){
   if(!B&&!strokes.length&&!ran&&drawing===null)view=stand();         // follows her until something's placed
   const[g,w,h]=ctxOf($("#map canvas")),[eye,k,hx,hy]=sight(),v=seen(eye,k,hx,hy),me=pose();
-  grid(g,w,h,hx,hy,k,w/k>2000?500:100);shapes(g,v,k);v.paint(g);drawDock(g,v,k,eye[2],goal===DOCK||lost()&&onto===DOCK?T.ok:"");markStarts(g,v,eye[2]);
+  grid(g,w,h,hx,hy,k,w/k>2000?500:100);shapes(g,v,k);v.paint(g);drawDock(g,v,k,eye[2],goal===DOCK||lost()&&onto===DOCK?seenAs(T.ok):"");markStarts(g,v,eye[2]);
   if(ran&&running()){const l=ran[ran.length-1];if(Math.hypot(me[0]-l[0],me[1]-l[1])>4)ran.push(me.slice(0,2))}
-  if(tool==="line"&&strokes.length){const p=raw(),e=v.to(p[p.length-1]),c=ran?T.muted:T.ok;line(g,v,p,c,ran?5:9);
+  if(tool==="line"&&strokes.length){const p=raw(),e=v.to(p[p.length-1]),c=ran?T.mutedS:seenAs(T.ok);line(g,v,p,c,ran?5:9);
     g.fillStyle=c;g.beginPath();g.arc(...e,10,0,7);g.fill();g.fillStyle=T.surface;g.beginPath();g.arc(...e,4.5,0,7);g.fill()}
-  if(tool==="spot"&&B){if(!ran){g.setLineDash([2,12]);line(g,v,[me,B],T.ok,5);g.setLineDash([])}else if(running())line(g,v,plan,T.muted,5)}
-  if(ran)line(g,v,ran,T.ok,9);
-  if(tool==="spot"&&B&&goal!==DOCK)mark(g,v.to(B),goal||spotName(),Theme.word(T.ok,T.surface,T),T.surface);
+  if(tool==="spot"&&B){if(!ran){g.setLineDash([2,12]);line(g,v,[me,B],seenAs(T.ok),5);g.setLineDash([])}else if(running())line(g,v,plan,T.mutedS,5)}
+  if(ran)line(g,v,ran,seenAs(T.ok),9);
+  if(tool==="spot"&&B&&goal!==DOCK)mark(g,v.to(B),goal||spotName(),seenAs(T.ok),T.surface);
   if(!astray())robot(g,...v.to(me),me[2]-eye[2],Math.max(k,.17));
-  const p=lost()&&onto!==DOCK&&spotOf(onto);if(p)mark(g,v.to(p),onto,Theme.word(T.ok,T.surface,T),T.surface,(eye[2]-p[2]/10)*Math.PI/180)}      // where to put her
+  const p=lost()&&onto!==DOCK&&spotOf(onto);if(p)mark(g,v.to(p),onto,seenAs(T.ok),T.surface,(eye[2]-p[2]/10)*Math.PI/180)}      // where to put her
 
 // ---- the list of her maps. Names are what somebody typed: text, never HTML ----
 let openRow=null,naming=null,sure=0,working=false,editing=false,listFor="";     // naming: what's typed for a new name
