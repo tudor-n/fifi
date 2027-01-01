@@ -176,7 +176,7 @@ static void on_event(void *a, esp_event_base_t base, int32_t id, void *data)
         here = 0;
         put(W_SPOT, SPOT_IP);
         ESP_LOGI(TAG, "her own network is up, http://" SPOT_IP);
-        if (!want) wake_in(0);                          // flipped meanwhile. Not from in here: ESP-IDF's own handler for this event comes after this one
+        if (!want) wake_in(0);                          // flipped meanwhile. Not from in here: mDNS's handler for this event comes after this one
     } else if (base == WIFI_EVENT && (id == WIFI_EVENT_AP_STACONNECTED || id == WIFI_EVENT_AP_STADISCONNECTED) && st.what == W_SPOT) {
         if (id == WIFI_EVENT_AP_STACONNECTED) here |= 1u << (((wifi_event_ap_staconnected_t *)data)->aid & 31);
         else here &= ~(1u << (((wifi_event_ap_stadisconnected_t *)data)->aid & 31));

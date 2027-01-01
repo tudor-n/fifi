@@ -206,6 +206,9 @@ static void bright(void)
     wifi_is(W_SPOT, 0); run(300); check("  the code arrives: bright", light == 100);
     wifi_is(W_SPOT_FAILED, 0); run(300); wifi_is(W_HOME, 0); run(61000); check("  only words (failed): dims", page() && light == 30);
     tap(440, 40); run(300);
+    body.state = ST_LOWBATT; wifi_is(W_SPOT, 0); run(300); menu(); tap(120, ROW_Y); run(61000);
+    check("a code opened on an already low battery: dims", code(lv_screen_active()) && light == 30);
+    tap(440, 40); run(300); idle(); run(2500);
 }
 static void no_memory(void)
 {

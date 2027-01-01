@@ -681,7 +681,7 @@ static void tick(lv_timer_t *t)
         else if (open_ == S_MENU) fill_spot();
     }
 
-    bool busy = trip_n || open_ == S_DELIVERY || open_ == S_DEBUG || link_moving(b) || (open_ == S_SCREEN && screen->lit && screen->lit());
+    bool busy = trip_n || open_ == S_DELIVERY || open_ == S_DEBUG || link_moving(b) || (open_ == S_SCREEN && st != ST_LOWBATT && screen->lit && screen->lit());
     static uint8_t light;
     uint8_t set = settings_get().light;
     if (busy || set != light) touched = now;        // a new brightness is shown, not dimmed away

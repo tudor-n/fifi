@@ -478,13 +478,6 @@ static esp_err_t h_ws(httpd_req_t *r)
     return ws_send(r, HTTPD_WS_TYPE_TEXT, s, n);
 }
 
-// mDNS sets itself up on her own network when that starts, but here it hears of it before ESP-IDF has brought the interface up
-// (ESP-IDF's handlers come with the first "on", after mDNS's) and may not answer there. So it's told again when a phone is there
-static void mdns_phone(void *a, esp_event_base_t base, int32_t id, void *data)
-{
-    mdns_netif_action(esp_netif_get_handle_from_ifkey("WIFI_AP_DEF"), MDNS_EVENT_ENABLE_IP4);
-}
-
 void net_start(void)
 {
     esp_err_t e = nvs_flash_init();
@@ -497,7 +490,6 @@ void net_start(void)
     ESP_ERROR_CHECK(mdns_init());
     mdns_hostname_set("fifi");
     mdns_service_add(NULL, "_http", "_tcp", 80, NULL, 0);
-    ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_AP_STACONNECTED, mdns_phone, NULL));
 
     httpd_config_t h = HTTPD_DEFAULT_CONFIG();
     h.stack_size = 8192;

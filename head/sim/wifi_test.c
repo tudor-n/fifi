@@ -1,6 +1,6 @@
 // Home WiFi or her own network on the PC: the real wifi.c with a pretend WiFi driver, event loop and timers. wifi.sh builds and runs it.
 // Each test runs in a process of its own: every one starts with her just switched on.
-// What it can't show: two tasks at once (here everything takes turns), ESP-IDF's own handlers for the same events, which come after
+// What it can't show: two tasks at once (here everything takes turns), ESP-IDF's own handlers for the same events, which come before
 // on_event(), the event task's small stack, and what the real driver does. That has to be tried on her.
 #include <stdarg.h>
 #include <sys/mman.h>
