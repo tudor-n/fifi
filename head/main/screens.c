@@ -36,6 +36,7 @@ static lv_obj_t *root, *sheet, *badge;
 static sheet_t open_;
 static const screen_t *screen;                      // which one, while open_ == S_SCREEN
 static bool eaten;                                  // the finger down now has done its job: no tap, swipe or slide from it
+static bool taps;                                   // dealt with by the screen's touch(), but a tap of it counts
 static int64_t tap_at;                              // one tap so far: it goes to the body when no second one follows
 static int64_t opened, touched;
 static int64_t arrived;                             // when `screen` took over: drawing itself anew doesn't count
@@ -453,6 +454,7 @@ lv_obj_t *sheet_new(const screen_t *s, face_t eyes)
     }
     return sheet;
 }
+void touch_taps(void) { taps = true; }
 bool sheet_free(void)
 {
     body_t b = link_body();
@@ -507,9 +509,9 @@ static void on_touch(lv_event_t *e)
     if (code == LV_EVENT_PRESSED || code == LV_EVENT_PRESSING || code == LV_EVENT_RELEASED) touched = now;
     switch (code) {
     case LV_EVENT_PRESSED:
-        t0 = now; p0 = p; eaten = false; drag = -1;
+        t0 = now; p0 = p; eaten = taps = false; drag = -1;
         // a new screen hears of the finger first. Not dealt with: everything below holds for it too
-        if (open_ == S_SCREEN && screen->touch && screen->touch()) { eaten = true; tap_at = 0; break; }
+        if (open_ == S_SCREEN && screen->touch && screen->touch()) { eaten = !taps; tap_at = 0; if (taps) press(hit(p)); break; }
         if (link_moving(link_body())) {             // any touch while moving: she stops and looks at you, again = carry on
             eaten = true;
             tap_at = 0;
