@@ -14,6 +14,9 @@ typedef struct {
     int speed;              // mm/s
     uint8_t front, left, right;     // cm (255 = nothing); mm the corners read above the desk
     uint16_t mv;            // battery, real mV
+    bool starting;          // a GO / TAP / PATH is on its way: she isn't moving yet, but she's about to
+    bool waiting;           // she has asked "fi?" and waits: a touch now means carry on
+    int64_t asked;          // ms: seen waiting since
     bool answers;           // the Pico's link hardware answers (also when her program has ended)
     unsigned ok, bad, resent;
 } body_t;
@@ -21,10 +24,16 @@ typedef struct {
 void link_start(void);
 body_t link_body(void);
 void link_send(uint8_t cmd, uint8_t arg);   // repeated until the Pico confirms it (or 2 s)
-static inline bool link_moving(body_t b) { return b.online && (b.state == ST_GESTURE || b.state == ST_ROUTE || b.state == ST_DRIVE); }
-// driving: sticks -100..100 (+ = forward / right), mode 1 crawl, 2 normal, 255 stop. Passed on once: when the phone goes quiet, she stops
+static inline bool link_moving(body_t b) { return b.online && (b.starting || b.state == ST_GESTURE || b.state == ST_ROUTE || b.state == ST_DRIVE); }
+// driving: sticks -100..100 (+ = forward / right), mode 1 crawl, 2 normal (+4 = safety off: her sensors don't stop her; +8 * n = n * 20 mm/s instead), 255 stop. Passed on once: when the phone goes quiet, she stops
 void link_drive(int8_t throttle, int8_t steer, uint8_t mode);
 int link_steer(void);                       // the steering just passed on, 0 when it's old
+// what a PAUSE means, decided by when the finger landed (ms, 0 = no matter what: stop): 1 = carry on (she had been seen waiting then, and nothing is about to start
+// her), 0 = stop
+static inline uint8_t link_pause_arg(body_t b, int64_t landed) { return b.waiting && !b.starting && landed > b.asked; }
+void link_pause(int64_t landed);
+void link_touch(void);                      // CMD_TOUCH again, for a finger that stays: only into an empty queue
+void link_volume(uint8_t percent, bool say);    // 0-100, say = she says "fifi" at it. Never behind the commands
 #define ROUTE_MAX 52
 bool link_path(const int16_t (*xy)[2], int n, uint8_t mode);        // a drawn route: mm forward, mm left
 

@@ -9,40 +9,6 @@ LV_FONT_DECLARE(grotesk_60)
 LV_FONT_DECLARE(grotesk_40)
 LV_FONT_DECLARE(grotesk_28)
 
-// ---- colours ----
-static const struct { const char *name; theme_t t; } THEMES[] = {
-    {"appy",       {0x181816, 0xE8E6E6, 0x8E8E93, 0x2EC4B6, 0xFFB547, 0x242626, 0xE8E6E6, 0x181816, 0x2EC4B6}},
-    {"appy-mono",  {0x181816, 0xE8E6E6, 0x8E8E93, 0xE8E6E6, 0xF0808A, 0x242626, 0xE8E6E6, 0x181816, 0xE8E6E6}},
-    {"fifi",       {0x0E1116, 0xEAF6F4, 0x8E979C, 0x2EC4B6, 0xFFB547, 0x1E252D, 0x2EC4B6, 0x0E1116, 0x2EC4B6}},
-    {"fifi-black", {0x000000, 0xEAF6F4, 0x8E979C, 0x2EC4B6, 0xFFB547, 0x1E252D, 0x2EC4B6, 0x000000, 0x2EC4B6}},
-    {"system",     {0x000000, 0xF5F5F7, 0x8E8E93, 0x64A8FF, 0xFFD60A, 0x1C1C1E, 0xF5F5F7, 0x000000, 0x64A8FF}},
-};
-theme_t TH;
-static int theme_i;
-const char *theme_name(void) { return THEMES[theme_i].name; }
-static uint32_t panel(uint32_t c)           // nearest colour the 16-bit panel can show (cutting off bits tints the greys)
-{
-    int r = ((c >> 16) * 31 + 127) / 255, g = ((c >> 8 & 255) * 63 + 127) / 255, b = ((c & 255) * 31 + 127) / 255;
-    return (uint32_t)(r << 3 | r >> 2) << 16 | (g << 2 | g >> 4) << 8 | (b << 3 | b >> 2);
-}
-const char *theme_at(int i, theme_t *t)
-{
-    *t = THEMES[i].t;
-    uint32_t *c = (uint32_t *)t;
-    for (size_t k = 0; k < sizeof *t / sizeof *c; k++) c[k] = panel(c[k]);
-    return THEMES[i].name;
-}
-bool theme_set(const char *n)
-{
-    for (int i = 0; i < THEME_N; i++) {
-        if (strcmp(n, THEMES[i].name)) continue;
-        theme_i = i;
-        theme_at(i, &TH);
-        return true;
-    }
-    return false;
-}
-
 // ---- eye shapes: CSS boxes from the design ----
 enum { OVAL, ARC_UP, ARC_DOWN };
 #define NOLID -60
@@ -245,39 +211,40 @@ static void on_draw(lv_event_t *ev)
     blit(l, &eye_m[0], c);
     blit(l, &eye_m[1], c);
     if (acc < 0.02f) return;
+    const uint32_t accent = theme_word(TH.accent, TH.bg), caution = theme_word(TH.caution, TH.bg);      // the signs are words too. Only her eyes keep a colour that can't be seen
     switch (shown) {
     case FACE_ARRIVED:
-        for (int i = 0; i < 3; i++) blit(l, &star_m[i], mix(TH.accent, acc));
+        for (int i = 0; i < 3; i++) blit(l, &star_m[i], mix(accent, acc));
         break;
     case FACE_EDGE:
-        for (int i = 0; i < 15; i++) box(l, 80 + 22 * i, 424, 12, 6, 0, mix(TH.caution, acc), 0);
+        for (int i = 0; i < 15; i++) box(l, 80 + 22 * i, 424, 12, 6, 0, mix(caution, acc), 0);
         break;
     case FACE_LIFT: {
         float p = 0.5f - 0.5f * cosf(phase(now, 1100) * 2 * (float)M_PI), y = 318 + 6 - 12 * p, o = acc * (0.35f + 0.65f * p);
         for (int i = 1; i >= 0; i--) {
-            lv_color_t k = mix(TH.accent, o * (i ? 0.45f : 1));
+            lv_color_t k = mix(accent, o * (i ? 0.45f : 1));
             line(l, 212, y + 52 + 28 * i, 240, y + 24 + 28 * i, 10, k);
             line(l, 240, y + 24 + 28 * i, 268, y + 52 + 28 * i, 10, k);
         }
         break; }
     case FACE_STARTLED:
-        text(l, 364, 34, "?!", &grotesk_60, mix(TH.caution, acc));
-        box(l, 60, 200, 8, 64, 4, mix(TH.caution, 0.7f * acc), 0);
-        box(l, 412, 200, 8, 64, 4, mix(TH.caution, 0.7f * acc), 0);
+        text(l, 364, 34, "?!", &grotesk_60, mix(caution, acc));
+        box(l, 60, 200, 8, 64, 4, mix(caution, 0.7f * acc), 0);
+        box(l, 412, 200, 8, 64, 4, mix(caution, 0.7f * acc), 0);
         break;
     case FACE_LOW:
-        box(l, 380, 44, 56, 28, 6, mix(TH.caution, acc), 3);
-        box(l, 386, 50, 10, 16, 2, mix(TH.caution, acc), 0);
-        box(l, 437, 52, 5, 12, 2, mix(TH.caution, acc), 0);
+        box(l, 380, 44, 56, 28, 6, mix(caution, acc), 3);
+        box(l, 386, 50, 10, 16, 2, mix(caution, acc), 0);
+        box(l, 437, 52, 5, 12, 2, mix(caution, acc), 0);
         break;
     case FACE_ASLEEP:
         for (int i = 0; i < 2; i++) {
             float t = phase(now + 1500 * i, 3000), o = t < 0.3f ? t / 0.3f : 1 - (t - 0.3f) / 0.7f;
-            text(l, (i ? 384 : 352) + 14 * t, (i ? 56 : 96) + 10 - 36 * t, "z", i ? &grotesk_28 : &grotesk_40, mix(TH.accent, acc * o * (i ? 0.6f : 1)));
+            text(l, (i ? 384 : 352) + 14 * t, (i ? 56 : 96) + 10 - 36 * t, "z", i ? &grotesk_28 : &grotesk_40, mix(accent, acc * o * (i ? 0.6f : 1)));
         }
         if (batt >= 0) {
-            box(l, 120, 392, 240, 10, 5, mix(TH.surface, acc), 0);
-            box(l, 120, 392, LV_MAX(10, 240 * batt / 100), 10, 5, mix(TH.accent, acc), 0);
+            box(l, 120, 392, 240, 10, 5, TH.own ? mix(accent, 0.3f * acc) : mix(TH.surface, acc), 0);
+            box(l, 120, 392, LV_MAX(10, 240 * batt / 100), 10, 5, mix(accent, acc), 0);
         }
         break;
     default: break;
@@ -397,7 +364,6 @@ static void tick(lv_timer_t *t)
 
 void face_create(lv_obj_t *scr)
 {
-    theme_set(theme_name());                 // appy, or the saved one
     lv_obj_set_style_bg_color(scr, lv_color_hex(TH.bg), 0);
     lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
     for (int i = 0; i < 2; i++) mask_new(&eye_m[i], MW, MH);

@@ -312,7 +312,12 @@ def _route(f, rem):
     t0 = time.ticks_ms()                  # hands off
     while time.ticks_diff(time.ticks_ms(), t0) < 1500:
         rem.beat(f)
-        rem.link.command()
+        c = rem.link.command()
+        if c and c[0] in (hl.CMD_PAUSE, hl.CMD_STOP):     # touched / Stop: she hasn't left, so no trip at all
+            led.value(0)
+            rem.of = None              # run() zeroes the gyro's heading next: not a turn of hers
+            _ended(rem, remote.W_TOUCH if c[0] == hl.CMD_PAUSE else remote.W_PHONE)
+            return False
         time.sleep_ms(20)
     led.value(0)
     try:
@@ -405,6 +410,10 @@ def keep_history(keep=5):
 
 def _emote(f, rem, last, bench):
     """One tap: a random emote that fits in front of her. Returns (its name or last, still where she started)."""
+    if rem.in_dock():                     # its walls hold her: she only says something
+        rem.set(hl.GESTURE, remote.HAPPY, remote.W_NONE)
+        _say(SOUND["arrived"])
+        return last, True
     room = front_room(f)
     fits = [g for g in GESTURES if g[3] + fifi.FRONT_STOP + ROOM_MARGIN < room]
     choices = [g for g in fits if g[0] != last] or fits
@@ -420,7 +429,9 @@ def _emote(f, rem, last, bench):
     _say(clip)
     if bench:
         return name, True
+    rem.odo(f)
     _ready_to_move(f)
+    rem.of = None                         # the gyro's heading starts at 0 again: not a turn of hers (found 29 Dec)
     L0, R0 = f.encL.pos, f.encR.pos
     rem.begin()
     fifi.hook = rem
@@ -434,10 +445,14 @@ def _emote(f, rem, last, bench):
         _ended(rem, end)
         if end == remote.W_LIFTED:
             rem.lost()
-        if end in (remote.W_PHONE, remote.W_TOUCH, remote.W_LIFTED):
-            return name, False                # your hands are on it: she stays where she is
+        if end in (remote.W_PHONE, remote.W_TOUCH, remote.W_LIFTED) or not rem.go:
+            return name, False                # your hands are on it (or she waits after a touch): she stays where she is
+        st, face = rem.state, rem.m[4]
+        rem.set(hl.GESTURE, face)             # moving again: a touch must reach her as PAUSE, not as a TOUCH on a standing robot
         rem.begin()
-        return name, go_back(f, L0, R0)
+        home = go_back(f, L0, R0)
+        rem.set(st, face)
+        return name, home
     finally:
         fifi.hook = None
         f.stop()
@@ -460,6 +475,7 @@ def run(motors=True):
             print(e)
             if "battery" in str(e):
                 rem.set(hl.LOWBATT, remote.LOW, remote.W_BATTERY)
+                rem.wait_volume()
                 _say(SOUND["low"])
                 f.off()
                 while True:               # stays awake so her screen and the phone show it
@@ -476,6 +492,7 @@ def run(motors=True):
         f.log("%s corner reads %d mm, normal is %d-%d: at an edge, or has the sensor moved?" % ((odd, f.tof.base[odd]) + fifi.CORNER_NORMAL[odd]))
         f.flush_log()
     rem.set(hl.IDLE, remote.AUTO, remote.W_SENSOR if not tof_ok else remote.W_LODD if odd == "left" else remote.W_RODD if odd else remote.W_NONE)
+    rem.wait_volume()
     _say(SOUND["boot" if tof_ok and not odd else "ask"])
     last = None
     home = True                           # False: she couldn't get back to where an emote started
@@ -485,6 +502,9 @@ def run(motors=True):
         if what == "low":
             rem.set(hl.LOWBATT, remote.LOW, remote.W_BATTERY)
             _say(SOUND["low"])
+            continue
+        if what == "hear":                # volume picked on her screen: that's how loud
+            _say(SOUND["boot"])
             continue
         if what == "taps" and n == 0:
             home = True                   # picked up: wherever she is now is a new start
@@ -497,7 +517,8 @@ def run(motors=True):
         flat = _flat(f.imu)               # also puts the accelerometer back to its drive setting
         if not tof_ok:
             tof_ok = _tof_restart(f)
-        if (what == "taps" and n > 1) or not flat or not tof_ok:
+        free = what == "rc" and rem.first[2] & remote.FREE          # the phone's safety switch is off: she drives anyway
+        if (what == "taps" and n > 1) or not (flat and tof_ok or free):
             if what == "rc":
                 _drop_frames(rem)         # the sticks repeat it 20 times a second: say it once
             rem.set(hl.IDLE, remote.AUTO, remote.W_NONE if flat and tof_ok else remote.W_LIFTED if not flat else remote.W_SENSOR)
@@ -537,14 +558,40 @@ def run(motors=True):
         time.sleep_ms(400)                # let her settle before listening again (her own stop is a bump)
 
 
+def _park(f, rem):
+    """She stands in front of the dock: in. Loaded only for that, memory is tight."""
+    # loading takes ~1 s without a tick(): a display that hears nothing calls the trip off
+    alive = Timer(period=300, mode=Timer.PERIODIC, callback=lambda t: rem.beat())
+    try:
+        gc.collect()
+        import dock
+    finally:
+        alive.deinit()
+    was = rem.go
+    rem.begin()
+    rem.go = was
+    rem.face(remote.DRIVING)
+    try:
+        dock.park(f, rem, rem.dock)
+        rem.beat(f, 0, True)              # exactly in the dock: the head's map hears that before "I'm there"
+    finally:
+        del dock
+        sys.modules.pop("dock", None)
+        gc.collect()
+
+
 def _start_path(f, rem, pts, mode):
     rem.set(hl.ROUTE, remote.DRIVING, remote.W_NONE)
     if not mode & remote.GOES_ON:
         _say(SOUND["leave"])
     f.imu.t = time.ticks_ms()
     try:
-        f.pause(300)
+        f.pause(300)                        # standing, but ROUTE: the head's map sees it, then why she stopped
+        if rem.called_off and mode & remote.GOES_ON:
+            raise fifi.SafetyStop("TOUCH: stopped by hand")
         rem.path(f, pts, mode)
+        if rem.dock:
+            _park(f, rem)
         _ended(rem, None)
     except Exception as e:
         f._halt()

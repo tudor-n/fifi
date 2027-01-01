@@ -38,6 +38,15 @@ SOUNDS = {
 }
 
 
+_level = 256                       # the volume her display sets, for say(): 256 = 100 %
+
+
+def set_level(p):
+    """p = 0..100 %. (p / 100)^2: the steps sound even to the ear. Above 0 % never silent."""
+    global _level
+    _level = 0 if p <= 0 else max(1, (min(p, 100) ** 2 * 256 + 5000) // 10000)
+
+
 def render(notes, vol=1.0):
     n_total = sum(int(RATE * ms / 1000) for _, _, ms, _ in notes)
     buf = array("h", bytes(2 * n_total))
@@ -92,9 +101,13 @@ def play(name_or_notes, vol=1.0):
 
 def say(name, vol=1.0):
     """Play a voice clip from flash: voice/<name>.pcm (raw 16 kHz 16-bit mono, made by voice/make_voice.py).
-    vol < 1 scales it (slower: done in chunks)."""
-    v = int(max(0.0, vol) * 256)    # (17 Dec bug: array("h", memoryview_of_bytes) copies byte-by-byte -> every byte a
-    with open("voice/%s.pcm" % name, "rb") as fh:   # sample: half speed, an octave low, "muffled". Read straight into it.)
+    vol and set_level() below full scale it (slower: done in chunks)."""
+    v = int(max(0.0, vol) * 256) * _level >> 8
+    if not v:
+        return                      # silent: the amp stays off
+    # (17 Dec bug: array("h", memoryview_of_bytes) copies byte-by-byte -> every byte a
+    # sample: half speed, an octave low, "muffled". Read straight into it.)
+    with open("voice/%s.pcm" % name, "rb") as fh:
         audio = _open()
         try:
             while True:

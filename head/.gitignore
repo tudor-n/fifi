@@ -4,3 +4,4 @@ sdkconfig
 sdkconfig.old
 secrets.h
 web/page.html.gz
+version.txt

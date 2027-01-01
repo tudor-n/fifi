@@ -1,0 +1,213 @@
+0.000 netif init; event loop; netif sta; hostname fifi; timer join; timer calm; wifi init; storage ram; on WIFI_EVENT -1; on IP_EVENT 0; mode sta; start
+0.080 config one secret-one scan1 sort0 pmf10; connect
+2.580 W WiFi lost / not joined, reason 201, try 1; stop join; join in 1000 ms
+3.580 config one secret-one scan1 sort0 pmf10; connect
+6.080 W WiFi lost / not joined, reason 201, try 2; stop join; join in 1000 ms
+7.080 config one secret-one scan1 sort0 pmf10; connect
+9.580 W WiFi lost / not joined, reason 201, try 3; stop join; join in 1000 ms
+10.580 config two secret-two scan1 sort0 pmf10; connect
+11.280 I WiFi up, 192.168.1.5 = http://fifi.local; ip 192.168.1.5
+30.000 power saving 0; stop calm; calm in 60000 ms
+65.000 W WiFi lost / not joined, reason 200, try 1; stop join; join in 1000 ms; ip -
+66.000 config two secret-two scan1 sort0 pmf10; connect
+68.500 W WiFi lost / not joined, reason 201, try 2; stop join; join in 1000 ms
+69.500 config two secret-two scan1 sort0 pmf10; connect
+72.000 W WiFi lost / not joined, reason 201, try 3; stop join; join in 1000 ms
+73.000 config three secret-three scan1 sort0 pmf10; connect
+75.500 W WiFi lost / not joined, reason 201, try 4; stop join; join in 1000 ms
+76.500 config three secret-three scan1 sort0 pmf10; connect
+79.000 W WiFi lost / not joined, reason 201, try 5; stop join; join in 10000 ms
+89.000 config three secret-three scan1 sort0 pmf10; connect
+90.000 power saving 1
+91.500 W WiFi lost / not joined, reason 201, try 6; stop join; join in 10000 ms
+101.500 config one secret-one scan1 sort0 pmf10; connect
+104.000 W WiFi lost / not joined, reason 201, try 7; stop join; join in 10000 ms
+114.000 config one secret-one scan1 sort0 pmf10; connect
+116.500 W WiFi lost / not joined, reason 201, try 8; stop join; join in 10000 ms
+126.500 config one secret-one scan1 sort0 pmf10; connect
+129.000 W WiFi lost / not joined, reason 201, try 9; stop join; join in 10000 ms
+139.000 config two secret-two scan1 sort0 pmf10; connect
+141.500 W WiFi lost / not joined, reason 201, try 10; stop join; join in 10000 ms
+151.500 config two secret-two scan1 sort0 pmf10; connect
+154.000 W WiFi lost / not joined, reason 201, try 11; stop join; join in 10000 ms
+164.000 config two secret-two scan1 sort0 pmf10; connect
+166.500 W WiFi lost / not joined, reason 201, try 12; stop join; join in 10000 ms
+176.500 config three secret-three scan1 sort0 pmf10; connect
+179.000 W WiFi lost / not joined, reason 201, try 13; stop join; join in 10000 ms
+189.000 config three secret-three scan1 sort0 pmf10; connect
+191.500 W WiFi lost / not joined, reason 201, try 14; stop join; join in 10000 ms
+201.500 config three secret-three scan1 sort0 pmf10; connect
+204.000 W WiFi lost / not joined, reason 201, try 15; stop join; join in 10000 ms
+214.000 config one secret-one scan1 sort0 pmf10; connect
+216.500 W WiFi lost / not joined, reason 201, try 16; stop join; join in 10000 ms
+226.500 config one secret-one scan1 sort0 pmf10; connect
+229.000 W WiFi lost / not joined, reason 201, try 17; stop join; join in 10000 ms
+239.000 config one secret-one scan1 sort0 pmf10; connect
+241.500 W WiFi lost / not joined, reason 201, try 18; stop join; join in 10000 ms
+251.500 config two secret-two scan1 sort0 pmf10; connect
+254.000 W WiFi lost / not joined, reason 201, try 19; stop join; join in 10000 ms
+264.000 config two secret-two scan1 sort0 pmf10; connect
+266.500 W WiFi lost / not joined, reason 201, try 20; stop join; join in 10000 ms
+276.500 config two secret-two scan1 sort0 pmf10; connect
+279.000 W WiFi lost / not joined, reason 201, try 21; stop join; join in 10000 ms
+289.000 config three secret-three scan1 sort0 pmf10; connect
+291.500 W WiFi lost / not joined, reason 201, try 22; stop join; join in 10000 ms
+301.500 config three secret-three scan1 sort0 pmf10; connect
+304.000 W WiFi lost / not joined, reason 201, try 23; stop join; join in 10000 ms
+314.000 config three secret-three scan1 sort0 pmf10; connect
+316.500 W WiFi lost / not joined, reason 201, try 24; stop join; join in 10000 ms
+326.500 config one secret-one scan1 sort0 pmf10; connect
+329.000 W WiFi lost / not joined, reason 201, try 25; stop join; join in 10000 ms
+339.000 config one secret-one scan1 sort0 pmf10; connect
+341.500 W WiFi lost / not joined, reason 201, try 26; stop join; join in 10000 ms
+351.500 config one secret-one scan1 sort0 pmf10; connect
+354.000 W WiFi lost / not joined, reason 201, try 27; stop join; join in 10000 ms
+364.000 config two secret-two scan1 sort0 pmf10; connect
+366.500 W WiFi lost / not joined, reason 201, try 28; stop join; join in 10000 ms
+376.500 config two secret-two scan1 sort0 pmf10; connect
+379.000 W WiFi lost / not joined, reason 201, try 29; stop join; join in 10000 ms
+389.000 config two secret-two scan1 sort0 pmf10; connect
+391.500 W WiFi lost / not joined, reason 201, try 30; stop join; join in 10000 ms
+401.500 config three secret-three scan1 sort0 pmf10; connect
+404.000 W WiFi lost / not joined, reason 201, try 31; stop join; join in 10000 ms
+414.000 config three secret-three scan1 sort0 pmf10; connect
+416.500 W WiFi lost / not joined, reason 201, try 32; stop join; join in 10000 ms
+426.500 config three secret-three scan1 sort0 pmf10; connect
+429.000 W WiFi lost / not joined, reason 201, try 33; stop join; join in 10000 ms
+439.000 config one secret-one scan1 sort0 pmf10; connect
+441.500 W WiFi lost / not joined, reason 201, try 34; stop join; join in 10000 ms
+451.500 config one secret-one scan1 sort0 pmf10; connect
+454.000 W WiFi lost / not joined, reason 201, try 35; stop join; join in 10000 ms
+464.000 config one secret-one scan1 sort0 pmf10; connect
+466.500 W WiFi lost / not joined, reason 201, try 36; stop join; join in 10000 ms
+476.500 config two secret-two scan1 sort0 pmf10; connect
+479.000 W WiFi lost / not joined, reason 201, try 37; stop join; join in 10000 ms
+489.000 config two secret-two scan1 sort0 pmf10; connect
+491.500 W WiFi lost / not joined, reason 201, try 38; stop join; join in 10000 ms
+501.500 config two secret-two scan1 sort0 pmf10; connect
+504.000 W WiFi lost / not joined, reason 201, try 39; stop join; join in 10000 ms
+514.000 config three secret-three scan1 sort0 pmf10; connect
+516.500 W WiFi lost / not joined, reason 201, try 40; stop join; join in 10000 ms
+526.500 config three secret-three scan1 sort0 pmf10; connect
+529.000 W WiFi lost / not joined, reason 201, try 41; stop join; join in 10000 ms
+539.000 config three secret-three scan1 sort0 pmf10; connect
+541.500 W WiFi lost / not joined, reason 201, try 42; stop join; join in 10000 ms
+551.500 config one secret-one scan1 sort0 pmf10; connect
+554.000 W WiFi lost / not joined, reason 201, try 43; stop join; join in 10000 ms
+564.000 config one secret-one scan1 sort0 pmf10; connect
+566.500 W WiFi lost / not joined, reason 201, try 44; stop join; join in 10000 ms
+576.500 config one secret-one scan1 sort0 pmf10; connect
+579.000 W WiFi lost / not joined, reason 201, try 45; stop join; join in 10000 ms
+589.000 config two secret-two scan1 sort0 pmf10; connect
+591.500 W WiFi lost / not joined, reason 201, try 46; stop join; join in 10000 ms
+601.500 config two secret-two scan1 sort0 pmf10; connect
+604.000 W WiFi lost / not joined, reason 201, try 47; stop join; join in 10000 ms
+614.000 config two secret-two scan1 sort0 pmf10; connect
+616.500 W WiFi lost / not joined, reason 201, try 48; stop join; join in 10000 ms
+626.500 config three secret-three scan1 sort0 pmf10; connect
+629.000 W WiFi lost / not joined, reason 201, try 49; stop join; join in 10000 ms
+639.000 config three secret-three scan1 sort0 pmf10; connect
+641.500 W WiFi lost / not joined, reason 201, try 50; stop join; join in 10000 ms
+651.500 config three secret-three scan1 sort0 pmf10; connect
+654.000 W WiFi lost / not joined, reason 201, try 51; stop join; join in 10000 ms
+664.000 config one secret-one scan1 sort0 pmf10; connect
+666.500 W WiFi lost / not joined, reason 201, try 52; stop join; join in 10000 ms
+676.500 config one secret-one scan1 sort0 pmf10; connect
+679.000 W WiFi lost / not joined, reason 201, try 53; stop join; join in 10000 ms
+689.000 config one secret-one scan1 sort0 pmf10; connect
+691.500 W WiFi lost / not joined, reason 201, try 54; stop join; join in 10000 ms
+701.500 config two secret-two scan1 sort0 pmf10; connect
+704.000 W WiFi lost / not joined, reason 201, try 55; stop join; join in 10000 ms
+714.000 config two secret-two scan1 sort0 pmf10; connect
+716.500 W WiFi lost / not joined, reason 201, try 56; stop join; join in 10000 ms
+726.500 config two secret-two scan1 sort0 pmf10; connect
+729.000 W WiFi lost / not joined, reason 201, try 57; stop join; join in 10000 ms
+739.000 config three secret-three scan1 sort0 pmf10; connect
+741.500 W WiFi lost / not joined, reason 201, try 58; stop join; join in 10000 ms
+751.500 config three secret-three scan1 sort0 pmf10; connect
+754.000 W WiFi lost / not joined, reason 201, try 59; stop join; join in 10000 ms
+764.000 config three secret-three scan1 sort0 pmf10; connect
+766.500 W WiFi lost / not joined, reason 201, try 60; stop join; join in 10000 ms
+776.500 config one secret-one scan1 sort0 pmf10; connect
+779.000 W WiFi lost / not joined, reason 201, try 61; stop join; join in 10000 ms
+789.000 config one secret-one scan1 sort0 pmf10; connect
+791.500 W WiFi lost / not joined, reason 201, try 62; stop join; join in 10000 ms
+801.500 config one secret-one scan1 sort0 pmf10; connect
+804.000 W WiFi lost / not joined, reason 201, try 63; stop join; join in 10000 ms
+814.000 config two secret-two scan1 sort0 pmf10; connect
+816.500 W WiFi lost / not joined, reason 201, try 64; stop join; join in 10000 ms
+826.500 config two secret-two scan1 sort0 pmf10; connect
+829.000 W WiFi lost / not joined, reason 201, try 65; stop join; join in 10000 ms
+839.000 config two secret-two scan1 sort0 pmf10; connect
+841.500 W WiFi lost / not joined, reason 201, try 66; stop join; join in 10000 ms
+851.500 config three secret-three scan1 sort0 pmf10; connect
+854.000 W WiFi lost / not joined, reason 201, try 67; stop join; join in 10000 ms
+864.000 config three secret-three scan1 sort0 pmf10; connect
+866.500 W WiFi lost / not joined, reason 201, try 68; stop join; join in 10000 ms
+876.500 config three secret-three scan1 sort0 pmf10; connect
+879.000 W WiFi lost / not joined, reason 201, try 69; stop join; join in 10000 ms
+889.000 config one secret-one scan1 sort0 pmf10; connect
+891.500 W WiFi lost / not joined, reason 201, try 70; stop join; join in 10000 ms
+901.500 config one secret-one scan1 sort0 pmf10; connect
+904.000 W WiFi lost / not joined, reason 201, try 71; stop join; join in 10000 ms
+914.000 config one secret-one scan1 sort0 pmf10; connect
+916.500 W WiFi lost / not joined, reason 201, try 72; stop join; join in 10000 ms
+926.500 config two secret-two scan1 sort0 pmf10; connect
+929.000 W WiFi lost / not joined, reason 201, try 73; stop join; join in 10000 ms
+939.000 config two secret-two scan1 sort0 pmf10; connect
+941.500 W WiFi lost / not joined, reason 201, try 74; stop join; join in 10000 ms
+951.500 config two secret-two scan1 sort0 pmf10; connect
+954.000 W WiFi lost / not joined, reason 201, try 75; stop join; join in 10000 ms
+964.000 config three secret-three scan1 sort0 pmf10; connect
+966.500 W WiFi lost / not joined, reason 201, try 76; stop join; join in 10000 ms
+976.500 config three secret-three scan1 sort0 pmf10; connect
+979.000 W WiFi lost / not joined, reason 201, try 77; stop join; join in 10000 ms
+989.000 config three secret-three scan1 sort0 pmf10; connect
+991.500 W WiFi lost / not joined, reason 201, try 78; stop join; join in 10000 ms
+1001.500 config one secret-one scan1 sort0 pmf10; connect
+1004.000 W WiFi lost / not joined, reason 201, try 79; stop join; join in 10000 ms
+1014.000 config one secret-one scan1 sort0 pmf10; connect
+1016.500 W WiFi lost / not joined, reason 201, try 80; stop join; join in 10000 ms
+1026.500 config one secret-one scan1 sort0 pmf10; connect
+1029.000 W WiFi lost / not joined, reason 201, try 81; stop join; join in 10000 ms
+1039.000 config two secret-two scan1 sort0 pmf10; connect
+1041.500 W WiFi lost / not joined, reason 201, try 82; stop join; join in 10000 ms
+1051.500 config two secret-two scan1 sort0 pmf10; connect
+1054.000 W WiFi lost / not joined, reason 201, try 83; stop join; join in 10000 ms
+1064.000 config two secret-two scan1 sort0 pmf10; connect
+1066.500 W WiFi lost / not joined, reason 201, try 84; stop join; join in 10000 ms
+1076.500 config three secret-three scan1 sort0 pmf10; connect
+1079.000 W WiFi lost / not joined, reason 201, try 85; stop join; join in 10000 ms
+1089.000 config three secret-three scan1 sort0 pmf10; connect
+1091.500 W WiFi lost / not joined, reason 201, try 86; stop join; join in 10000 ms
+1101.500 config three secret-three scan1 sort0 pmf10; connect
+1104.000 W WiFi lost / not joined, reason 201, try 87; stop join; join in 10000 ms
+1114.000 config one secret-one scan1 sort0 pmf10; connect
+1116.500 W WiFi lost / not joined, reason 201, try 88; stop join; join in 10000 ms
+1126.500 config one secret-one scan1 sort0 pmf10; connect
+1129.000 W WiFi lost / not joined, reason 201, try 89; stop join; join in 10000 ms
+1139.000 config one secret-one scan1 sort0 pmf10; connect
+1141.500 W WiFi lost / not joined, reason 201, try 90; stop join; join in 10000 ms
+1151.500 config two secret-two scan1 sort0 pmf10; connect
+1154.000 W WiFi lost / not joined, reason 201, try 91; stop join; join in 10000 ms
+1164.000 config two secret-two scan1 sort0 pmf10; connect
+1166.500 W WiFi lost / not joined, reason 201, try 92; stop join; join in 10000 ms
+1176.500 config two secret-two scan1 sort0 pmf10; connect
+1179.000 W WiFi lost / not joined, reason 201, try 93; stop join; join in 10000 ms
+1189.000 config three secret-three scan1 sort0 pmf10; connect
+1191.500 W WiFi lost / not joined, reason 201, try 94; stop join; join in 10000 ms
+1201.500 config three secret-three scan1 sort0 pmf10; connect
+1204.000 W WiFi lost / not joined, reason 201, try 95; stop join; join in 10000 ms
+1214.000 config three secret-three scan1 sort0 pmf10; connect
+1216.500 W WiFi lost / not joined, reason 201, try 96; stop join; join in 10000 ms
+1226.500 config one secret-one scan1 sort0 pmf10; connect
+1229.000 W WiFi lost / not joined, reason 201, try 97; stop join; join in 10000 ms
+1239.000 config one secret-one scan1 sort0 pmf10; connect
+1241.500 W WiFi lost / not joined, reason 201, try 98; stop join; join in 10000 ms
+1251.500 config one secret-one scan1 sort0 pmf10; connect
+1254.000 W WiFi lost / not joined, reason 201, try 99; stop join; join in 10000 ms
+1264.000 config two secret-two scan1 sort0 pmf10; connect
+1264.700 I WiFi up, 192.168.1.5 = http://fifi.local; ip 192.168.1.5
+1265.000 W WiFi lost / not joined, reason 200, try 1; stop join; join in 1000 ms; ip -
+1266.000 config two secret-two scan1 sort0 pmf10; connect
+1268.800 I WiFi up, 192.168.1.5 = http://fifi.local; ip 192.168.1.5

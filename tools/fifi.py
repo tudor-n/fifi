@@ -4,17 +4,18 @@
   head [--no-build]      build + send the display firmware, check it runs, keep it (otherwise she goes back by herself)
   head-rollback          previous display firmware
   body [file ...]        send changed files (firmware/deploy.txt) to the Pico; she then WAITS with her motors off
+  body --main FILE       the same with another main program (firmware/FILE) for a test; plain body puts the normal one back
   start                  leave the updater and run main.py (she may move, depending on main.py!)
   body-rollback          previous Pico files (then: start)
   ls | get FILE | log    files on the Pico / copy one here / the display's log
   face NAME              idle happy driving turn-left turn-right edge lift arrived love startled low boop-left
-                         boop-right asleep | tour | trip | bubble | menu status delivery debug | close | themes | theme NAME
+                         boop-right asleep | tour | trip | bubble | menu status settings delivery debug | close | themes | theme NAME
 Options: --host IP, --force (ignore a low battery), --dry (body: only show what would change)"""
 import argparse, ast, hashlib, hmac, http.client, json, os, re, socket, struct, subprocess, sys, time
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 FW, HEAD = os.path.join(ROOT, "firmware"), os.path.join(ROOT, "head")
 CACHE = os.path.join(HEAD, "build", "fifi_ip")
-STATES = "boot idle gesture route docked stopped low-battery updater".split()
+STATES = "boot idle gesture route docked stopped low-battery updater driving".split()
 MIN_MV = 7000
 
 
@@ -78,7 +79,8 @@ class Fifi:
         for i in range(n):
             try:
                 s = json.loads(self.raw("GET", "/status", timeout=5)[1])
-                if not s["ip"].startswith("-") and os.path.isdir(os.path.dirname(CACHE)): open(CACHE, "w").write(s["ip"])
+                # not on her own network: that address would only be in the way at home
+                if not s["ip"].startswith("-") and s.get("net") != "hotspot" and os.path.isdir(os.path.dirname(CACHE)): open(CACHE, "w").write(s["ip"])
                 return s
             except (ConnectionError, ValueError) as e:
                 if i == n - 1: raise Fail("she doesn't answer (%s)" % e)
@@ -162,7 +164,7 @@ def body(f, a):
         l = l.split("#")[0].strip()
         if l:
             dst, src = (x.strip() for x in l.split("="))
-            files[dst] = open(os.path.join(FW, src), "rb").read()
+            files[dst] = open(os.path.join(FW, a.main if dst == "main.py" and a.main else src), "rb").read()
     if a.args:
         bad = [x for x in a.args if x not in files]
         if bad: raise Fail("not in firmware/deploy.txt: " + ", ".join(bad))
@@ -242,6 +244,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("cmd"); p.add_argument("args", nargs="*")
     p.add_argument("--host"); p.add_argument("--no-build", action="store_true")
+    p.add_argument("--main")
     p.add_argument("--force", action="store_true"); p.add_argument("--dry", action="store_true")
     a = p.parse_args(); f = Fifi(a.host)
     if a.cmd == "status": show(f.status(3))
