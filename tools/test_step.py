@@ -139,8 +139,18 @@ for side, w in (("left", "vl"), ("right", "vr")):
     for d, n in ((FWD, 300), (BACK, 200)):
         for first in (0, 179, -179):      # from her switch-on heading, and across 180 / -180, where her own number jumps
             h, t = one_wheel(w, d, n, first); e = h.ended[-1]
-            check("only the %s wheel blocked, %s%s: %s" % (side, ("forward", "back")[d], ", from %d deg" % first if first else "", "over at ~30 deg" if d == BACK else "over by time"), len(h.ended) == 1 + bool(first) and e[1:3] == ("blocked", 4) and (30 <= turned(h, t) < 45 and e[0] - S - t < 2.5 if d == BACK else turned(h, t) < 30) and stands() and still_from(e[0] + .5) and clean(h), h.info(), "%.1f s, %.0f deg off, a corner of her got %.0f mm away" % (e[0] - S - t, turned(h, t), swept(t)))
+            check("only the %s wheel blocked, %s%s: %s" % (side, ("forward", "back")[d], ", from %d deg" % first if first else "", "over at ~15 deg" if d == BACK else "over by time"), len(h.ended) == 1 + bool(first) and e[1:3] == ("blocked", 4) and (15 <= turned(h, t) < 30 and e[0] - S - t < 2 if d == BACK else turned(h, t) < 30) and stands() and still_from(e[0] + .5) and clean(h), h.info(), "%.1f s, %.0f deg off, a corner of her got %.0f mm away" % (e[0] - S - t, turned(h, t), swept(t)))
     h = one(LEFT, 90, 16, each=lambda h: W.us > (S - 1) * 1e6 and setattr(W, w, 0.0)); check("only the %s wheel blocked, turning: ends by itself" % side, h.info()[0] in ("blocked", "done") and stands() and clean(h) and h.ended[0][0] - S < 7, h.info(), "%.1f s, x %.0f y %.0f h %.0f" % (h.ended[0][0] - S if h.ended else -1, W.x, W.y, W.h))
+# good steps back stay far from those 15 deg: wheels that slip on the mat (she gets 90 % of what they count), one that sticks at first
+for n in (100, 200):
+    h = one(BACK, n, slip=.9); check("back %d cm, wheels slip: no early end" % (n / 10), h.info()[0] == "done" and near(W.x, -.9 * n, MM) and turned(h) < 5, h.info(), "x %.0f, at most %.1f deg off" % (W.x, turned(h)))
+    for side, w in (("left", "vl"), ("right", "vr")):
+        for late in (.1, .2):
+            t = []      # when the other wheel set off
+            def each(h):
+                if not t and max(abs(W.vl), abs(W.vr)) > 5 and W.us > S * 1e6: t.append(W.us)
+                if W.us > S * 1e6 and (not t or W.us < t[0] + late * 1e6): setattr(W, w, 0.0)
+            h = one(BACK, n, each=each); check("back %d cm, %s wheel starts %.1f s late: no early end" % (n / 10, side, late), t and h.info()[0] == "done" and near(W.x, -n, MM) and turned(h) < 12, h.info(), "x %.0f, at most %.1f deg off" % (W.x, turned(h)))
 # good straight steps along that jump
 for first in (179, -179):
     for d, n in ((FWD, 300), (BACK, 200)):

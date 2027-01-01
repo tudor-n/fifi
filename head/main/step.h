@@ -11,7 +11,8 @@ typedef struct { uint8_t what, why; int done; } step_t;         // why: the Pico
                                                                 // 8 (W_TOUCH) = the touch chip doesn't. done: mm or degrees so far
 // LOST by silence: 300 ms without a good read, or without a heartbeat once she's in DRIVE. Before that her heartbeat may pause longer
 // (after a step she isn't listening for ~0.6 s), she stands anyway: there it's over after 1 s. 1.5 s in DRIVE in the same place = BLOCKED, 4.
-// So is a straight step more than 30 degrees off the heading it began with: one wheel is blocked, she'd turn on the spot
+// So is a straight step off the heading it began with, forward by more than 30 degrees, back by more than 15 (nothing looks for an edge
+// there): one wheel is blocked, she'd turn on the spot
 // LOST, 0 with nothing wrong with her: a step within ~1 s after BLOCKED 4-7 (she waits for the sticks to be let go). The next one goes
 bool step_go(int dir, int amount);      // mm or degrees. false = she can't now: offline, moving, a trip on, the battery low, touch chip silent, amount out of range
 void step_stop(void);                   // touched, or the screen closed. Nothing on: does nothing

@@ -21,6 +21,7 @@ enum { W_NONE, W_LEFT, W_RIGHT, W_FRONT, W_STUCK, W_LIFTED, W_BATTERY, W_SENSOR,
 #define SILENT (300 * MS)       // no heartbeat = over. From half of that on the sticks are let go: she stands by then
 #define WAIT (1000 * MS)        // to get going
 #define ASTRAY 300              // 0.1 deg off the heading a straight step began with: a wheel is blocked. Her stuck check's wiggle: up to 16 deg
+#define ASTRAY_BACK 150         // no wiggle going back, and nothing looks for an edge there
 #define NOWHERE (1500 * MS)     // in DRIVE and her place stays the same: nothing at her back would stop her
 #define ROLL (300 * MS)         // after a step until her heartbeat says she stands
 #define OURS (3000 * MS)        // after a step the Pico stays in DRIVE for 1.5 s, and for as long as it talks
@@ -101,7 +102,8 @@ static void feed(const body_t *b, bool news, bool touch, int64_t now)
         return;
     }
     if (abs(b->x - s.wx) + abs(b->y - s.wy) >= 3 || abs(turn(s.wh, b->h)) >= 20) here(b, now);      // any change: in her own stuck check she wiggles
-    if (now - s.t0 > s.limit || (s.drove && now - s.went > NOWHERE) || (!turning() && abs(turn(s.last, b->h)) > ASTRAY)) { over(STEP_BLOCKED, W_STUCK); return; }
+    bool astray = !turning() && abs(turn(s.last, b->h)) > (s.dir == STEP_BACK ? ASTRAY_BACK : ASTRAY);
+    if (astray || now - s.t0 > s.limit || (s.drove && now - s.went > NOWHERE)) { over(STEP_BLOCKED, W_STUCK); return; }
     float left = s.amount - s.done;
     if (!s.letting && left <= (turning() ? LEAD_DEG : LEAD_MM)) { over(STEP_DONE, W_NONE); return; }
 
