@@ -38,6 +38,7 @@ static const screen_t *screen;                      // which one, while open_ ==
 static bool eaten;                                  // the finger down now has done its job: no tap, swipe or slide from it
 static int64_t tap_at;                              // one tap so far: it goes to the body when no second one follows
 static int64_t opened, touched;
+static int64_t arrived;                             // when `screen` took over: drawing itself anew doesn't count
 static int64_t now_ms(void) { return esp_timer_get_time() / 1000; }
 static lv_color_t C(uint32_t c) { return lv_color_hex(c); }
 
@@ -101,6 +102,7 @@ void sheet_close(void)
     memset(btn, 0, sizeof btn);
     open_ = S_NONE;
     face_place(FACE_IDLE);
+    if (was) eaten = true;                          // a finger still down was the screen's: nothing of it for her face
     if (was && was->closed) was->closed();
 }
 static void new_sheet(sheet_t s, face_t eyes)
@@ -437,12 +439,24 @@ static void start_tour(void)
 lv_obj_t *sheet_new(const screen_t *s, face_t eyes)
 {
     if (trip_n) trip_end();
-    if (open_ == S_SCREEN && screen == s) open_ = S_NONE;      // the same one drawing itself anew: it isn't gone
+    bool anew = open_ == S_SCREEN && screen == s;   // the same one drawing itself again: it isn't gone, its finger stays
+    bool was = eaten;
+    if (anew) open_ = S_NONE;
     new_sheet(S_SCREEN, eyes);
     screen = s;
-    eaten = true;                                   // opened from a timer under a finger: it was aimed at something else
-    tap_at = 0;                                     // nor does an emote go off under it
+    touched = now_ms();                             // one that comes by itself wakes a dimmed screen
+    if (anew) eaten = was;
+    else {
+        arrived = touched;
+        eaten = true;                               // opened from a timer under a finger: it was aimed at something else
+        tap_at = 0;                                 // nor does an emote go off under it
+    }
     return sheet;
+}
+bool sheet_free(void)
+{
+    body_t b = link_body();
+    return open_ == S_NONE && !trip_n && !(b.online && b.state == ST_LOWBATT);
 }
 
 // ---- touch ----
@@ -459,7 +473,10 @@ static void delivery_choice(int i) { sheet_close(); if (i == 0) face_play(FACE_L
 static void on_tap(lv_point_t p, bool twice)
 {
     int h = hit(p);
-    if (open_ == S_SCREEN) { if (screen->tap) screen->tap(h, p); return; }
+    if (open_ == S_SCREEN) {    // the second of a double tap that opened it (a menu row) isn't for it: on Drive that's a step
+        if (screen->tap && !(twice && now_ms() - arrived < 400)) screen->tap(h, p);
+        return;
+    }
     if (open_ == S_MENU) {
         if (h >= SCREENS) { sheet_close(); map_stop(); map_blind(true); link_send(CMD_GO, PLACE[h - SCREENS].route); }
         else if (h >= 0) NEW[h].s->open();
