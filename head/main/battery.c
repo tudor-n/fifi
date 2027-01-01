@@ -19,8 +19,8 @@ static int curve(int mv)        // 2 Li-ion cells. 7010 = where the Pico stops h
     return 100;
 }
 
-// mV the screen's backlight takes off the reading (wires and ground, not charge). Against 10 %, measured on her standing still 31 Dec
-static int screen_pull(int p) { return p <= 10 ? 0 : p < 30 ? (p - 10) * 25 / 20 : 25 + (p - 30) * 220 / 70; }
+// mV the screen's backlight takes off the reading (wires and ground, not charge). Against 10 %, measured on her standing still 1 Jan
+static int screen_pull(int p) { return p <= 10 ? 0 : p < 30 ? (p - 10) * 25 / 20 : 25 + (p - 30) * 105 / 70; }
 
 void battery_light(int percent) { light = percent; }
 

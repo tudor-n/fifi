@@ -5,7 +5,7 @@ import http from "node:http"; import crypto from "node:crypto"; import fs from "
 import "./mapdef.js";
 const M = globalThis.MapDef, SH = [80, 59, 59], LETTERS = "ABCDEF";
 const dir = path.dirname(fileURLToPath(import.meta.url)), port = +process.argv[2] || 8123;
-export const her = { on: 1, st: 1, f: 0, mv: 7620, pc: 55, x: 0, y: 0, h: 0, v: 0, fr: 255, l: 0, r: 0, why: 0, tof: 1, busy: 0, no: 0, th: "appy", lost: 0, nav: 0, tr: 0, bx: 0, by: 0, ver: 1, vol: 100, li: 100, map: 0, rev: 0, lv: 0, learn: 1, kp: 0, sv: 0, dk: 0, td: 0 };
+export const her = { on: 1, st: 1, f: 0, mv: 7620, pc: 55, x: 0, y: 0, h: 0, v: 0, fr: 255, l: 0, r: 0, why: 0, tof: 1, busy: 0, no: 0, th: "appy", lost: 0, nav: 0, tr: 0, bx: 0, by: 0, ver: 1, vol: 100, li: 100, nap: 1, nm: 3, map: 0, rev: 0, lv: 0, learn: 1, kp: 0, sv: 0, dk: 0, td: 0 };
 export const got = [], asked = [];             // what the phone sent: orders (text or a Buffer), and what it only asked for
 let d = [0, 0, 1], at = 0, route = null, silent = false, late = 0, edge = 500;
 // ---- her maps: m.cells = what she has learned there, m.trip = the cells that are only for this trip ----
@@ -192,6 +192,8 @@ server.on("upgrade", (q, s) => {
       else if (t[0] === "g") { her.td = 0; const q = t.split(",").map(Number); her.nav = 1; her.tr = 0; [her.bx, her.by] = q.slice(2); her.why = 0; way = [[her.x, her.y], [(her.x + q[2]) / 2, (her.y + q[3]) / 2 + 160], [q[2], q[3]]]; her.ver++; setTimeout(() => { if (her.nav === 1) { route = way.slice(1); her.st = 3; } }, 500); }
       else if (t[0] === "v") { const q = t.match(/^v,(\d+),[01]$/); if (q && q[1] <= 100) her.vol = +q[1]; }
       else if (t[0] === "b") { const q = t.match(/^b,(\d+)$/); if (q && q[1] >= 10 && q[1] <= 100) her.li = +q[1]; }
+      else if (/^z,[01]$/.test(t)) her.nap = +t[2];
+      else if (/^zm,\d+$/.test(t)) { const m = +t.slice(3); if (m >= 1 && m <= 20) her.nm = m; }
       else a = answer(t);
       if (silent) continue;
       const o = t === "m" ? pack() : a ?? { ...her, x: Math.round(her.x), y: Math.round(her.y), h: Math.round(her.h) };
