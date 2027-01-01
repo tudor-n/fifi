@@ -5,6 +5,7 @@
 #include "esp_timer.h"
 #include "link.h"
 #include "map.h"
+#include "net.h"
 #include "step.h"
 #include "touch.h"
 
@@ -23,7 +24,7 @@ static const struct { int16_t x, y; int8_t px, py; uint8_t dir, by; int16_t most
     {16, 232, -1, 0, STEP_RIGHT, 45, 180, "180\xC2\xB0 is the most"},         // left and right as you see them, standing in front of her
     {344, 232, 1, 0, STEP_LEFT, 45, 180, "180\xC2\xB0 is the most"},
 };
-static const char *const START = "Tap, then hands off", *const NO_BODY = "Her body doesn't answer", *const NO_TOUCH = "My screen doesn't feel touches",
+static const char *const UPDATE = NOT_NOW, *const START = "Tap, then hands off", *const NO_BODY = "Her body doesn't answer", *const NO_TOUCH = "My screen doesn't feel touches",
     *const NOT_ON = "She didn't go on. Try again";
 
 static lv_obj_t *v_btn[5], *v_num, *v_unit, *v_line;
@@ -70,6 +71,7 @@ static bool others(body_t b, int64_t now)
 static void show(void)
 {
     bool moves = going || others(link_body(), now_ms());
+    step_soon(sum && !going);
     set_text(v_line, moves ? "Touch her to stop" : !sum ? note : note == START ? "Hands off" : note);
     char s[8] = "";
     if (sum) snprintf(s, sizeof s, "%d", sum);
@@ -110,7 +112,7 @@ static void set_off(void)
     if (step_go(A[arrow].dir, sum * (A[arrow].px ? 1 : 10), stops)) { going = true; return; }
     if (stopped()) return;      // just now
     sum = 0;
-    note = !link_body().online ? NO_BODY : low() ? why_text(6) : !touch_alive() ? NO_TOUCH : "She's busy. Try again";
+    note = !link_body().online ? NO_BODY : low() ? why_text(6) : net_updating() ? UPDATE : !touch_alive() ? NO_TOUCH : "She's busy. Try again";
 }
 
 static void drive_tap(int i, lv_point_t p)
@@ -126,6 +128,9 @@ static void drive_tap(int i, lv_point_t p)
     } else if (i >= 0 && low()) {
         sum = 0;
         note = why_text(6);
+    } else if (i >= 0 && net_updating()) {
+        sum = 0;
+        note = UPDATE;
     } else if (i >= 0) {
         if (i != arrow) sum = 0;
         stopped();
@@ -169,6 +174,8 @@ static void drive_tick(void)
     follow(now);
     if (!going && others(link_body(), now)) sum = 0;
     stopped();
+    if (sum && !going && net_updating()) { sum = 0; note = UPDATE; }
+    if (note == UPDATE && !net_updating()) note = START;
     if (note == NOT_ON && !link_body().online) note = NO_BODY;      // it was her body: known only now
     int n = touch_fingers();
     many |= n > 1;
@@ -185,6 +192,7 @@ static void drive_closed(void)
     if (going) ended = now_ms();
     going = false;
     sum = 0;
+    step_soon(false);
 }
 static void page(void)                      // also when TH has changed: what's tapped, on and said stays as it is
 {

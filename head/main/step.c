@@ -1,5 +1,6 @@
 #include "step.h"
 #include "map.h"
+#include "net.h"
 #include "touch.h"
 #include <math.h>
 #include <stdlib.h>
@@ -29,6 +30,7 @@ enum { W_NONE, W_LEFT, W_RIGHT, W_FRONT, W_STUCK, W_LIFTED, W_BATTERY, W_SENSOR,
 static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
 static step_t info;
 static volatile bool hold;
+static volatile bool soon;
 static int64_t ended = -OURS;
 static int64_t halted = -1;         // the last step_stop()
 static unsigned halts;          // step_stop() so far
@@ -117,7 +119,7 @@ static void feed(const body_t *b, bool news, bool touch, int64_t now)
 bool step_go(int dir, int amount, unsigned seen)
 {
     if (dir < STEP_FWD || dir > STEP_RIGHT || amount < 1 || amount > (dir == STEP_FWD ? 500 : dir == STEP_BACK ? 200 : 180)) return false;
-    if (!touch_alive() || map_info().nav == NAV_GOING) return false;
+    if (!touch_alive() || map_info().nav == NAV_GOING || net_updating()) return false;
     portENTER_CRITICAL(&mux);
     body_t b = link_body();
     int64_t now = esp_timer_get_time();
@@ -140,6 +142,7 @@ void step_stop(void)
 {
     portENTER_CRITICAL(&mux);
     halts++;
+    soon = false;
     halted = esp_timer_get_time();
     if (info.what == STEP_ON) over(STEP_TOUCHED, W_NONE);
     portEXIT_CRITICAL(&mux);
@@ -181,3 +184,5 @@ void step_hold(bool on)
     portEXIT_CRITICAL(&mux);
 }
 bool step_held(void) { return hold; }
+void step_soon(bool on) { soon = on; }
+bool step_busy(void) { return soon || step_info().what == STEP_ON; }

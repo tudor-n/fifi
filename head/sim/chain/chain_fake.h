@@ -13,6 +13,7 @@ typedef struct { int dev_addr_length, device_address, scl_speed_hz, scl_wait_us;
 #define ESP_ERROR_CHECK(x) (void)(x)
 #define ESP_LOGI(...) (void)TAG
 #define ESP_LOGW(...) (void)TAG
+#define ESP_LOGE(...) (void)TAG
 #define esp_log_level_set(t, l) (void)0
 #define I2C_ADDR_BIT_LEN_7 0
 #define portMUX_INITIALIZER_UNLOCKED 0

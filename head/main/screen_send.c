@@ -11,6 +11,7 @@
 #include "map.h"
 #include "maps.h"
 #include "mapview.h"
+#include "net.h"
 #include "touch.h"
 
 LV_FONT_DECLARE(inter_sb_26)
@@ -483,6 +484,7 @@ static void go(void)
         if (r == M_BAD && pick != DOCK) say("That didn't work", "She doesn't fit there any more"); else if (r != M_OK) refused(r);
         return;
     }
+    if (net_updating()) { say(NOT_NOW, NULL); return; }
     uint8_t was = link_body().why;
     map_blind(false);
     bool ok = line_n ? link_path(mem->line, line_n, 1) : goal == DOCK ? map_dock(1) : map_go(gx, gy, 1);

@@ -83,6 +83,7 @@ def refused(what, before=lambda h: None, script=(), t=0, **k):
     h = run(list(script) + [(t, lambda h: (before(h), h.go(FWD, 100)))], t + 3, **k); x = at(S + t)
     check("%s: refused" % what, h.ok == [False] and h.v("drv_n").value == 0 and h.info()[0] == "none", h.ok, h.info())
 refused("a trip on the map", lambda h: setattr(h.v("nav"), "value", 1))
+refused("an update comes in", lambda h: setattr(h.v("updating"), "value", 1))
 refused("touch chip silent", lambda h: setattr(h.v("touch_ok"), "value", 0))
 refused("a start on its way", lambda h: (setattr(h, "starting", 1), h.round()))
 refused("offline", script=[(0, lambda h: setattr(h, "cut", True))], t=2)

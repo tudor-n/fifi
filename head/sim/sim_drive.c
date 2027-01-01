@@ -15,6 +15,8 @@
 #define step_info real_info
 #define step_hold real_hold
 #define step_held real_held
+#define step_soon real_soon
+#define step_busy real_busy
 #include "../main/step.c"
 #undef step_go
 #undef step_stop
@@ -23,6 +25,8 @@
 #undef step_info
 #undef step_hold
 #undef step_held
+#undef step_soon
+#undef step_busy
 static bool real;
 static struct { int t, s, m; bool fresh; } wire;        // link_drive() -> her
 void link_drive(int8_t t, int8_t s, uint8_t m) { wire.t = t; wire.s = s; wire.m = m; wire.fresh = true; }
@@ -47,6 +51,9 @@ void step_stop(void) { if (real) { real_stop(); return; } stops++; count++; last
 step_t step_info(void) { return real ? real_info() : st; }
 void step_hold(bool on) { held = on; real_hold(on); }
 bool step_held(void) { return held; }
+static bool waits;
+void step_soon(bool on) { waits = on; real_soon(on); }
+bool step_busy(void) { return real ? real_busy() : waits || st.what == STEP_ON; }
 bool touch_alive(void) { return !deaf; }
 
 #define UP 240, 180
@@ -132,6 +139,15 @@ static void the_second(void)
     check("finger down just after: stopped within 40 ms", after > 5 && soon);
     fresh(); tap(UP); run(300); body.state = ST_ROUTE; run(300); check("something else sets her off in the second: the sum is gone", empty() && line("Touch her to stop"));
     body.state = ST_IDLE; run(3000); check("  and stays gone", !go.n && line(IDLE_TEXT));
+}
+static void no_update(void)                  // one is coming in: no step starts
+{
+    fresh(); updating = true; tap(UP); check("an update comes in: an arrow adds nothing, says why", empty() && line("Not during an update") && !step_busy());
+    run(3000); check("  she never goes", !go.n && line("Not during an update")); updating = false; run(200); check("  over: as ever", line(IDLE_TEXT));
+    tap(UP); check("    a step is waiting: an update isn't let in", step_busy()); run(1200); check("    it's on: neither", went(STEP_FWD, 100) && step_busy());
+    ends(STEP_DONE, 0); run(100); check("    over: one may come", !step_busy()); left_alone();
+    fresh(); tap(UP); run(500); updating = true; run(3000); check("one begins in the second before a step: the step is gone", !go.n && empty() && line("Not during an update") && !step_busy()); updating = false;
+    fresh(); tap(UP); tap(CROSS); check("the cross: nothing waits any more", !step_busy()); tap(UP); sheet_close(); check("  closed: neither", !step_busy());
 }
 static void stopping(void)
 {
@@ -362,7 +378,7 @@ static void with_the_real_step(void)
 }
 void sim_drive(void)
 {
-    adding_up(); the_second(); stopping(); taking_over(); no_taps(); phone_stop(); sleeping(); words(); closing(); with_the_real_step();
+    adding_up(); the_second(); no_update(); stopping(); taking_over(); no_taps(); phone_stop(); sleeping(); words(); closing(); with_the_real_step();
     for (int i = 0; i < THEME_N; i++) {
         theme_t t; char f[40];
         snprintf(f, sizeof f, "theme %s", theme_at(i, &t)); screens_command(f);
@@ -382,7 +398,7 @@ void sim_drive_themes(void)
     body.state = ST_DRIVE; body.speed = 100; cmds = 0; picks(3000); check("  on her way: not stopped, not again", go.n == 1 && !stops && !cmds && sum("30", "cm") && line("Touch her to stop"));
     tap(UP); check("  a touch still stops her", st.what == STEP_TOUCHED && sent(CMD_PAUSE) == 1 && empty() && line("Stopped")); body.speed = 0; picks(1600); body.state = ST_IDLE; picks(3000); check("  and she stays so", go.n == 1 && line("Stopped"));
     fresh(); pt.x = 240; pt.y = 180; fingers = 1; picks(240); fingers = 0; run(60); check("under a finger: one tap", sum("10", "cm") && !go.n);
-    fingers = 1; picks(2000); fingers = 0; picks(900); check("  held: she waits", !go.n && sum("10", "cm")); picks(240); check("  lifted for a second: goes", went(STEP_FWD, 100));
+    fingers = 1; picks(2000); fingers = 0; picks(900); check("  held: she waits", !go.n && sum("10", "cm")); picks(300); check("  lifted for a second: goes", went(STEP_FWD, 100));
     fresh(); for (int i = 0; i < 6; i++) tap(UP);
     pick_colours(); run(60); check("the words that go with it stay", sum("50", "cm") && line("50 cm is the most"));
     moving(); ends(STEP_BLOCKED, 2); left_alone(); picks(600); check("  why she stopped too", line(why_text(2)) && empty());

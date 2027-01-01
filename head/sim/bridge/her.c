@@ -104,6 +104,8 @@ void settings_sleep(bool on) {}
 void settings_wait(int m) {}
 bool step_held(void) { return false; }          // her own screen isn't in it
 void step_stop(void) {}
+bool step_busy(void) { return false; }
+static bool no_orders(void) { return false; }   // no update comes in
 static int face_now(void) { return 0; }
 static int battery_percent(void) { return 55; }
 void wifi_awake(void) {}

@@ -29,6 +29,8 @@ static body_t body;
 static map_info_t mi;
 body_t link_body(void) { return body; }
 map_info_t map_info(void) { return mi; }
+static bool stepping;                   // a step of her arrows is waiting or on
+bool step_busy(void) { return stepping; }
 
 // ---- rules every call has to keep, whatever the test is about
 static bool in_tick, in_start, in_draw, no_writes, nvs_broken, no_memory;
@@ -320,6 +322,21 @@ static void failing(void)
     check("no memory: appy, everything else busy", shows_id("appy") && in_use("appy") && h.themes_use("fifi") == M_BUSY && h.themes_try(&s) == M_BUSY && h.themes_save(255, &s, "X", &i) == M_BUSY &&
           h.themes_delete(0) == M_BUSY && h.themes_count() == 5 && (h.themes_end(), run(300), shows_id("appy")) && !writes && !strcmp(list(), "{\"themes\":[],\"cur\":\"appy\",\"tv\":0}"));
 }
+static void calmly(void)                // a phone's finger on a colour field, 16 new ones a second: a stop of hers must not wait for a redraw each time
+{
+    static const char *const WHAT[] = {"standing: every colour is drawn", "she moves: at most 3 a second", "she plans a way: the same", "a step: the same"};
+    for (int k = 0; k < 4; k++) {
+        fresh(); run(1000); body.online = true; body.state = k == 1 ? ST_ROUTE : ST_IDLE; mi.nav = k == 2 ? NAV_GOING : NAV_NONE; stepping = k == 3;
+        six_t s = six(1);
+        int n = redraws;
+        for (int i = 0; i < 64; i++) { s.c[0][0] += 8; h.themes_try(&s); run(60); }
+        n = redraws - n; bool ok = k ? n >= 9 && n <= 13 : n >= 60;
+        run(400);
+        check(WHAT[k], ok && shows(&s)); if (!ok) printf("     %d in 3.8 s\n", n);
+        n = redraws; run(2000); ok = redraws == n; h.themes_end(); run(400); check("  the last one lands, and only once; over: her own", ok && redraws == n + 1 && shows_id("appy"));
+    }
+    body = (body_t){0}; mi.nav = NAV_NONE; stepping = false;
+}
 static void starting(void)
 {
     fresh(); strcpy(nvs, "own3"); boot(); check("own3 in use, but nothing there: appy", in_use("appy") && shows_id("appy"));
@@ -393,6 +410,7 @@ int main(int argc, char **argv)
     deleting();
     trying();
     telling();
+    calmly();
     moving();
     failing();
     starting();

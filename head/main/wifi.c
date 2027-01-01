@@ -9,6 +9,7 @@
 #include "esp_timer.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "net.h"
 #include "secrets.h"
 #include "store.h"
@@ -75,6 +76,7 @@ void wifi_awake(void)
 
 // ---- home <-> her own network. All of it in the event task: wifi_hotspot() only sets want and wakes it ----
 static esp_timer_handle_t step_t;                       // made with the first "on", like the password and the interface: at home nothing is different
+static const char *flipped;                              // the switch that's under way, or that failed
 static int64_t until;                                   // what she's starting, her network or the home WiFi, has to be there by then
 static void wake(void *a)
 {
@@ -99,6 +101,7 @@ static void home(void)
 }
 static void failed(const char *why)
 {
+    flipped = "on, failed";
     ESP_LOGE(TAG, "her own network didn't start: %s", why);
     portENTER_CRITICAL(&mux);
     st = (wifi_state_t){want ? W_SPOT_FAILED : W_HOME_SEARCH, 0, "-"};
@@ -128,6 +131,7 @@ static APART esp_err_t spot_config(void)
 }
 static void open_spot(void)
 {
+    flipped = "on";
     ESP_LOGI(TAG, "leaving the WiFi, opening her own network");
     put(W_SPOT_START, "-");
     until = esp_timer_get_time() + PATIENCE;
@@ -148,6 +152,7 @@ static APART void change(void)
         else failed("no answer");
     } else if (want && st.what != W_SPOT) open_spot();
     else if (!want && st.what == W_SPOT) {
+        flipped = "off";
         ESP_LOGI(TAG, "closing her own network");
         put(W_HOME_SEARCH, "-");
         home();
@@ -157,11 +162,16 @@ static APART void change(void)
     }
 }
 
+static void room(void)                                  // it's over: how near this task came to the end of its 2.3 KB so far
+{
+    if (flipped) ESP_LOGI(TAG, "hotspot %s: %u bytes of the event task's stack never used", flipped, (unsigned)uxTaskGetStackHighWaterMark(NULL));
+    flipped = NULL;
+}
 static void on_event(void *a, esp_event_base_t base, int32_t id, void *data)
 {
     static uint32_t here;                               // a bit for each phone
     bool at_home = !spot(st.what);
-    if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START && at_home) { sta_up = true; join(NULL); }
+    if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START && at_home) { sta_up = true; join(NULL); room(); }
     else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED && at_home && sta_up) {
         put(st.what == W_SPOT_FAILED ? W_SPOT_FAILED : W_HOME_SEARCH, "-");
         missed(((wifi_event_sta_disconnected_t *)data)->reason);
@@ -176,6 +186,7 @@ static void on_event(void *a, esp_event_base_t base, int32_t id, void *data)
         here = 0;
         put(W_SPOT, SPOT_IP);
         ESP_LOGI(TAG, "her own network is up, http://" SPOT_IP);
+        room();
         if (!want) wake_in(0);                          // flipped meanwhile. Not from in here: mDNS's handler for this event comes after this one
     } else if (base == WIFI_EVENT && (id == WIFI_EVENT_AP_STACONNECTED || id == WIFI_EVENT_AP_STADISCONNECTED) && st.what == W_SPOT) {
         if (id == WIFI_EVENT_AP_STACONNECTED) here |= 1u << (((wifi_event_ap_staconnected_t *)data)->aid & 31);

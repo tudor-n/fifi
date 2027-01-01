@@ -10,10 +10,12 @@
 #include "map.h"
 #include "rec.h"
 #include "screens.h"
+#include "step.h"
 #include "store.h"
 
 #define OWN THEMES_OWN
 #define TRY_US 5000000              // a try without another one is over: the phone has gone
+#define CALM 333333                 // us between two redraws while she moves: each takes up to 0.3 s, and a touch or a Stop of her screen waits for it
 #define AGAIN 10000000              // us until a write that failed is tried again
 static const char *TAG = "themes";
 static const char ID[OWN][5] = {"own0", "own1", "own2", "own3", "own4", "own5", "own6", "own7"};
@@ -151,11 +153,15 @@ void themes_tick(void)
 // ---- her screen ----
 void themes_draw_tick(void)
 {
+    static int64_t drawn;
     if (!ready) return;
     LOCK();
     theme_t t = wanted();
     UNLOCK();
     if (!memcmp(&t, &TH, sizeof t)) return;
+    int64_t now = esp_timer_get_time();
+    if (now - drawn < CALM && (link_moving(link_body()) || map_info().nav == NAV_GOING || step_busy())) return;     // the last one lands too: a later tick's
+    drawn = now;
     TH = t;
     screens_redraw();
 }

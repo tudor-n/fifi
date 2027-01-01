@@ -161,6 +161,7 @@ void link_send(uint8_t cmd, uint8_t arg)
 {
     uint8_t c[2] = {cmd, arg};
     bool start = is_start(cmd);
+    if (!q) return;                 // no memory for her map: the link never started, but an update has to get through
     // said before it's in the queue: from now on a press must pause her
     if (start) { portENTER_CRITICAL(&mux); starts++; body.starting = true; portEXIT_CRITICAL(&mux); }
     if (xQueueSend(q, c, 0) != pdTRUE && start) {          // full: nothing is on its way

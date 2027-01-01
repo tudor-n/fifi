@@ -86,3 +86,6 @@ esp_err_t esp_wifi_start(void);
 esp_err_t esp_wifi_stop(void);
 esp_err_t esp_wifi_connect(void);
 esp_err_t esp_wifi_set_ps(wifi_ps_type_t t);
+
+// ---- the task this runs in: its stack's room so far
+unsigned uxTaskGetStackHighWaterMark(void *task);

@@ -200,9 +200,19 @@ static void drives_off(void)
 }
 static void bright(void)
 {
+    bool slept = settings_get().sleep; int waits = settings_get().wait;
+    settings_sleep(false);
     idle(); settings_light(100); wifi_is(W_SPOT, 0); menu(); tap(120, ROW_Y); run(61000);
     check("a code showing: not dimmed after a minute", light == 100 && code(lv_screen_active()));
     wifi_is(W_SPOT, 1); run(61000); check("  nor the second one", light == 100);
+    run(170000); check("  still bright just before 5 minutes", light == 100 && code(lv_screen_active()));
+    run(80000); check("forgotten: dims after 5 minutes, the code still there", light == 30 && code(lv_screen_active()));
+    tap(240, 150); run(200); check("  a touch: bright again, nothing else", light == 100 && code(lv_screen_active()));
+    run(200000); check("    for 5 minutes more", light == 100); run(170000); check("    then dim", light == 30);
+    settings_sleep(true); settings_wait(1); tap(240, 150); run(290000); bool on = light == 100; run(80000);
+    check("  left alone she sleeps as ever", on && light == 10 && face_now() == FACE_ASLEEP && !code(lv_screen_active()));
+    cmds = 0; tap(240, 240); run(900); check("    a touch then only wakes her", light == 100 && face_now() == FACE_IDLE && !sent(CMD_TAP));
+    settings_sleep(slept); settings_wait(waits); menu(); tap(120, ROW_Y); run(700);
     tap(440, 40); run(61000); check("closed: dims as ever", light == 30);
     wifi_is(W_SPOT_START, 0); menu(); tap(120, ROW_Y); run(61000); check("no code yet (starting): dims", page() && light == 30);
     wifi_is(W_SPOT, 0); run(300); check("  the code arrives: bright", light == 100);

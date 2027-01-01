@@ -290,6 +290,7 @@ static void phone(int aid, bool here)
 #define CHARS "23456789abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ"
 static bool easy(const char *p) { return strlen(p) == 10 && strspn(p, CHARS) == 10; }
 
+unsigned uxTaskGetStackHighWaterMark(void *task) { if (who != EVENT || task) wrongly("the stack of another task"); return 484; }
 static void t_today(void)
 {
     day();
@@ -509,6 +510,23 @@ static void t_trial(void)
     trial = false; check("  confirmed: ok", wifi_hotspot_ok());
     wifi_hotspot(true); run(1 * S); check("  and it opens", spot_open());
 }
+static int room(const char *how)                 // log lines about the event task's stack, all of them, and those for this one
+{
+    char s[80];
+    snprintf(s, sizeof s, "I hotspot %s: 484 bytes", how);
+    return count("bytes of the event task's stack") == 1 && count(s) == 1;
+}
+static void t_room(void)
+{
+    home_first(); wifi_hotspot(true); run(20 * S); phone(1, true); check("on: once it's through, how much of the event task's stack was never used, one line", spot_open() && room("on"));
+    forget(); wifi_hotspot(false); run(60 * S); check("  off: the same", at_home() && room("off"));
+    forget(); home_gone(); run(60 * S); check("  the home WiFi goes: nothing of it", !count("stack"));
+}
+static void t_room2(void)
+{
+    home_first(); silent = true; wifi_hotspot(true); run(60 * S); check("on, and it fails: one line too", is(W_SPOT_FAILED) + at_home() && room("on, failed"));
+    check("  no password in it", !strstr(trace, wifi_password()));
+}
 static void t_password(void)
 {
     home_first();
@@ -562,7 +580,7 @@ static void alone(void (*f)(void))
 int main(void)
 {
     nvs = mmap(NULL, sizeof *nvs, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
-    void (*const all[])(void) = {t_today, t_on, t_back_alone, t_power, t_quick, t_search, t_fails, t_fails2, t_fails3, t_no_timer, t_silent, t_way_home, t_silent_home, t_no_connect, t_update, t_full, t_early, t_trial, t_now, t_late, t_late2, t_late3, t_password, t_restart, t_damaged};
+    void (*const all[])(void) = {t_today, t_on, t_back_alone, t_power, t_quick, t_search, t_fails, t_fails2, t_fails3, t_no_timer, t_silent, t_way_home, t_silent_home, t_no_connect, t_update, t_full, t_early, t_trial, t_now, t_late, t_late2, t_late3, t_room, t_room2, t_password, t_restart, t_damaged};
     for (size_t i = 0; i < sizeof all / sizeof all[0]; i++) alone(all[i]);
     bool ok = true;
     char seen[256] = "", last[16] = "";

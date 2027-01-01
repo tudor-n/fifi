@@ -287,10 +287,26 @@ static void endings(void)
     reset(); to_a(); moves(); mapi.nav = NAV_NONE; body.state = ST_IDLE; run(1000); check("put down by a phone: nothing", face());
     reset(); to_a(); moves(); SCREEN_DRIVE.open(); run(300); face_t f = face_now(); ends(ST_STOPPED, 5, NAV_STOPPED); run(1000);
     check("another screen is open then: it stays, and nothing comes later", face_now() == f && !reads("She stopped")); screens_command("auto"); run(2000); check("  really", face());
+    // the same with a sheet of the old kind, before she ends and the words would come: it stays too (sheet_free)
+    static const char *const OPEN[] = {"menu", "status", "settings"}, *const HAS[] = {"Send her", "Bottle", "Volume"};
+    char f2[80];
+    for (int i = 0; i < 3; i++) {
+        reset(); to_a(); moves(); body.state = ST_STOPPED; body.why = 5; mapi.nav = NAV_STOPPED; run(70); screens_command(OPEN[i]); run(1000);
+        snprintf(f2, sizeof f2, "  %s is open as she stops: it stays", OPEN[i]); check(f2, reads(HAS[i]) && !reads("She stopped")); screens_command("auto"); run(2000); check("    nothing comes later", face());
+    }
     reset(); to_a(); moves(); body.state = ST_LOWBATT; run(300); ends(ST_LOWBATT, 6, NAV_STOPPED); run(1000); check("battery low on the way: nothing", face_now() == FACE_LOW);
     reset(); to_a(); moves(); body.state = ST_STOPPED; body.why = 5; mapi.nav = NAV_STOPPED; run(105); bool yet = face(); pt.x = 120; pt.y = 424; fingers = 1; run(400); fingers = 0; run(600);
     check("it comes back under a finger: that one taps nothing", yet && reads("She stopped") && reads("Go") && !reads("No saved lines. Draw one on the phone"));
     sheet_close(); run(300);
+}
+static void no_update(void)                  // one is coming in: nobody's sent anywhere
+{
+    reset(); dock(0); memset(&saved[0], 0, sizeof saved[0]); strcpy(saved[0].name, "Short"); saved[0].n = 1; saved[0].xy[0][0] = 300; open_it(); updating = true; starts = 0;
+    tap_mm(-100, 0, 0, 0); tap(GO); run(500); check("an update comes in: Go says why not", reads("Not during an update") && !went.n && reads("To A") && lit("Go") && inside(scr())); shot("send-update");
+    tap_mm(-120, -500, 0, 0); tap(GO); run(300); check("  the dock: the same", reads("Not during an update") && !went.n);
+    tap(LEFT); run(300); tap(240, 120); run(300); tap(GO); run(300); check("  a saved line too", reads("Not during an update") && !line.n && !starts && mapi.nav == NAV_NONE);
+    updating = false; tap(GO); run(300); check("  over: Go goes", line.n == 1 && starts == 1);
+    idle(); screens_command("auto"); run(6000); mapi.nav = NAV_NONE; updating = false;
 }
 // ---- where is she? ----
 static void lost(void)
@@ -462,7 +478,7 @@ static void poor(void)
 }
 void sim_send(void)
 {
-    spots(); pictures(); endings(); lost(); docks(); sleeping(); lists(); routes(); poor();
+    spots(); pictures(); endings(); no_update(); lost(); docks(); sleeping(); lists(); routes(); poor();
     static const char *N[THEME_N] = {"appy", "appy-mono", "fifi", "fifi-black", "system"};
     for (int i = THEME_N - 1; i >= 0; i--) {
         char f[40];

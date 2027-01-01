@@ -22,7 +22,7 @@ static bool pending, driving, sig = true, no_begin, no_write, no_end, no_boot, c
 static int64_t rpc_us;
 bool net_updating(void);
 static int64_t esp_timer_get_time(void) { return now; }
-static bool moving(void) { return driving; }
+static bool busy(void) { return driving; }              // (test_chain.py has the real one, and the restart)
 static bool signed_ok(httpd_req_t *r, char sha[65]) { strcpy(sha, damaged ? "other" : "sum"); return sig; }
 static void hex(const uint8_t *b, int n, char *o) { strcpy(o, "sum"); }
 static esp_err_t fail(httpd_req_t *r, const char *status, const char *msg) { said = msg; return ESP_FAIL; }
@@ -41,7 +41,8 @@ static int esp_ota_set_boot_partition(const esp_partition_t *p) { return no_boot
 #define mbedtls_sha256_update(c, b, n) (void)(c)
 #define mbedtls_sha256_finish(c, d) memset(d, 0, 32)
 #define mbedtls_sha256_free(c) (void)(c)
-static void restart_soon(void) { restarting = true; }
+static void esp_restart(void) { }
+static void leave_soon(void (*how)(void)) { restarting = how == esp_restart; }
 static void look(void) { seen = true; seen_all = seen_all && net_updating(); }
 static int recv_some(httpd_req_t *r, char *b, int n) { now += 20000000; look(); memset(b, 0, n); return cut ? -1 : n; }       // the slowest sender there is
 static uint8_t *body_in(httpd_req_t *r) { if (!sig) return NULL; uint8_t *b = calloc(1, r->content_len + 1); for (size_t i = 0; i + 1 < r->content_len; i += 2) b[i] = 1; return b; }
@@ -69,6 +70,7 @@ int main(void)
         check(s, ok);
     }
     check("display update: all the way, however slow, until she restarts", ota() && restarting && seen && seen_all && net_updating());
+    { bool no = !ota() && !restarting && net_updating(); check("  another one in the moment before that: refused, and she still restarts", no && !strcmp(said, "she's about to restart")); }
     ota_in = false;
     sig = false; body(); check("Pico update, a wrong signature: nothing", !net_updating()); sig = true;
     rpc_us = 9000000; check("Pico update: also through a request of 36 s", body() && seen_all && net_updating());
@@ -81,6 +83,8 @@ int main(void)
     no_link = true; enter(); check("the Pico doesn't go into its updater: no update", !net_updating()); no_link = false;
     check("  it does: the update begins", enter() && net_updating());
     check("  and counts as one while the Pico is still on its way there", seen && seen_all);
+    driving = true; enter(); check("  asked again, and she moves: no, and the one that's on goes on", !seen && net_updating() && !strcmp(said, "she's moving"));
     now += 20000000; check("  nothing follows: over", !net_updating());
+    enter(); check("she moves: the Pico isn't sent into its updater, no update", !seen && !net_updating()); driving = false;
     return bad;
 }

@@ -6,7 +6,7 @@
 set -e
 cd "$(dirname "$0")"; B=${1:-$(mktemp -d)}; rm -rf "$B/wifi"; mkdir -p "$B/wifi"; B=$B/wifi
 for h in esp_err esp_event esp_log esp_netif esp_random esp_timer esp_wifi secrets; do echo '#include "wifi_fake.h"' > "$B/$h.h"; done
-mkdir "$B/freertos"; echo '#include "wifi_fake.h"' > "$B/freertos/FreeRTOS.h"
+mkdir "$B/freertos"; for h in FreeRTOS task; do echo '#include "wifi_fake.h"' > "$B/freertos/$h.h"; done
 cp wifi_fake.h wifi_test.c wifi_today.txt "$B" 2>/dev/null || [ -n "$TODAY" ]
 CC="gcc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -Wextra -Wno-unused-parameter -I$B"
 if [ -n "$TODAY" ]; then
@@ -22,7 +22,7 @@ else
     cp ../main/wifi.c ../main/wifi.h ../main/net.h ../main/store.h ../main/settings.h "$B"
     $CC "$B/wifi_test.c" "$B/wifi.c" -o "$B/wifi_test"
 fi
-[ -n "$TODAY" ] || { sed -n '/^static bool ota_in/,/^bool net_updating/p; /^static esp_err_t h_ota/,/^static esp_err_t h_confirm/p; /^static esp_err_t h_enter/,/^static esp_err_t h_face/p; /^static esp_err_t h_body/,/^}/p' ../main/net.c |
+[ -n "$TODAY" ] || { sed -n '/^static bool ota_in/,/^bool net_updating/p; /^static esp_err_t ota_take/,/^static esp_err_t h_confirm/p; /^static esp_err_t h_enter/,/^static esp_err_t h_face/p; /^static esp_err_t h_body/,/^}/p' ../main/net.c |
     sed '/^static esp_err_t h_confirm/d; /^static esp_err_t h_face/d' > "$B/net_update.inc"
     $CC update_test.c -o "$B/update_test"; }
 cd "$B" && ./wifi_test && { [ -n "$TODAY" ] || ./update_test; }

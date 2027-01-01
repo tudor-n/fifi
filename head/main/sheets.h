@@ -5,6 +5,8 @@
 #include "lvgl.h"
 #include "face.h"
 
+#define NOT_NOW "Not during an update"        // net_updating(): nothing may set her off, and she says so
+
 // building blocks: on the sheet, in TH's colours (theme.h: on_bg / muted for words on the sheet itself, on_surface / muted_s on
 // TH.surface, theme_word() for a coloured word or sign)
 lv_obj_t *label(lv_obj_t *p, int x, int y, const char *s, const lv_font_t *f, uint32_t c, int space);

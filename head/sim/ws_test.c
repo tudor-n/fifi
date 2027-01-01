@@ -67,6 +67,8 @@ static maps_r say;
 static bool same = true;
 body_t link_body(void) { return body; }
 static bool moving(void) { return link_moving(link_body()); }
+static bool shut;             // an update comes in (test_chain.py has the real one)
+static bool no_orders(void) { return shut; }
 void link_send(uint8_t c, uint8_t a) { note("send%d ", c); }
 void link_drive(int8_t t, int8_t s, uint8_t m) { note("drive%d,%d,%d ", t, s, m); }
 bool link_path(const int16_t (*xy)[2], int n, uint8_t m) { note("path%d ", n); return true; }
@@ -287,6 +289,12 @@ int main(void)
     sock[0] = sock[1]; text("p"); no = no && strstr(out, "\"let\":0"); sock[0] = first; check("  and she says it to the phone that has to let go, not to others", no);
     text("d,0,0,1"); check("    let go: not any more", strstr(out, "\"let\":0"));
     now_us += 5000000; held = true; text("d,50,0,1"); held = false; no = state("d,50,0,1", ""); h_ws(&hello); check("  a new phone on the same socket: nothing to let go of", no && state("d,50,0,1", "drive50,0,1 "));
+    text("d,0,0,1"); now_us += 5000000;
+    // an update comes in: the same, but her own screen hasn't got the sticks
+    shut = true; all = true;
+    for (int i = 0; i < 10; i++) { bool one = state(MOVE[i], "") && strstr(out, "\"scr\":0}") && !!strstr(out, "\"no\":1") == (MOVE[i][0] != 'd'); if (!one) printf("     %s: did \"%s\"\n", MOVE[i], did); all = all && one; }
+    check("an update comes in: d, r, g, h do nothing; s stops her", all && state("s", stop));
+    shut = false; now_us += 5000000; check("  over: a stick that was pushed all the time has to be let go first, the rest goes", state("d,50,0,1", "") && state("g,1,100,-50", "go100,-50 ") && state("d,0,0,1", "drive0,0,1 ") && state("d,50,0,1", "drive50,0,1 "));
     text("d,0,0,1"); now_us += 5000000;
     // her arrows open just after h_ws looked: whatever first let through is taken back
     static const struct { const char *s, *did; } LATE[] = {{"d,50,0,1", "drive50,0,1 stop drive0,0,255 "}, {"r,1,0,0,10,10", "stop path2 stop drive0,0,255 send%d "}, {"g,1,100,-50", "go100,-50 stop drive0,0,255 send%d "}, {"h,1", "dock1 stop drive0,0,255 send%d "}};

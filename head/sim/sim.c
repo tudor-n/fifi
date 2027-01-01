@@ -41,6 +41,8 @@ int touch_fingers(void) { return latch_fingers(&chip); }
 int touch_three(void) { return latch_three(&chip); }
 int64_t touch_at(void) { return chip.told.at; }
 bool touch_behind(void) { return chip.told.behind; }
+bool updating;
+bool net_updating(void) { return updating; }
 unsigned touch_errors(void) { return 0; }
 int light; static int vol_p, vol_n, saves; static bool vol_say;
 void touch_backlight(int p) { light = p; }
@@ -522,6 +524,42 @@ static void late(void)
     screens_command("auto"); body = (body_t){0}; run(2500);
     sim_drive_late(); sim_send_late();
 }
+// an update is coming in: nothing of hers may set her off, a stop works as ever
+static void update_checks(void)
+{
+    idle_body(); screens_command("auto"); run(3000); updating = true;
+    cmds = starts = 0; tap(100, 240); bool boop = booped(); run(1500); check("an update comes in: a tap on her face, no emote", boop && !starts && !sent(CMD_TAP));
+    screens_command("menu"); run(500); cmds = starts = 0; tap(240, 346); run(500);
+    check("  Keyboard route: says why not, and stays", !starts && !sent(CMD_GO) && says("Not during\nan update") && says("Keyboard route") && mapi.nav == NAV_NONE); shot("menu-update");
+    lv_obj_update_layout(lv_screen_active());
+    lv_area_t a = {0}, b = {0}; lv_obj_t *l = find(lv_screen_active(), "Keyboard route"), *m = find(lv_screen_active(), "Not during\nan update");
+    if (l && m) { lv_obj_get_coords(l, &a); lv_obj_get_coords(m, &b); } check("    beside its name", b.x1 > a.x2 + 8 && b.x2 <= 440);
+    updating = false; run(700); check("  over: as it was", says("from her corner") && !says("Not during\nan update")); cmds = 0; tap(240, 346); run(300); check("    and it goes", sent(CMD_GO) == 1);
+    idle_body(); screens_command("auto"); run(3000); updating = true; body.state = ST_ROUTE; run(300); cmds = starts = 0; tap(240, 240); check("  she moves after all: a touch stops her", sent(CMD_PAUSE) == 1 && !starts);
+    body.waiting = true; body.asked = us / 1000; run(500); cmds = starts = 0; tap(240, 240); check("    and a second one doesn't make her carry on", sent(CMD_PAUSE) == 1 && !starts);
+    updating = false; run(500); cmds = starts = 0; tap(240, 240); check("    after the update it does", starts == 1);
+    mapi = (map_info_t){0}; body = (body_t){0}; screens_command("auto"); run(2500);
+}
+// one tap, then a hand on her that stays: the tap's emote must not go off as the hand lifts
+static void hand_after_a_tap(void)
+{
+    static const int AT[] = {150, 300, 450}, T[] = {20, 110, 300};
+    char f[120];
+    for (int i = 0; i < 3; i++) for (int k = 0; k < 3; k++) {
+        int all = 0, n = 0;
+        for (int ph = 0; ph < T[k]; ph += 10, n++) {
+            finger_at F[] = {{0, 1, 100, 240}, {60, 0}, {AT[i], 1, 240, 200}, {AT[i] + 3000, 0}};
+            screens_command("auto"); idle_body(); run(3000 + ph); cmds = starts = 0;
+            play(T[k], ph, F, 4, 6000, NULL); all += !sent(CMD_TAP) && !starts;
+        }
+        snprintf(f, sizeof f, "a tap, a hand on her %d ms after it for 3 s, a redraw takes %d ms: no emote", AT[i], T[k]); check(f, all == n);
+    }
+    idle_body(); run(3000); cmds = 0; tap(100, 240); run(200); swipe(100, 240, 90, 0); run(1000); check("a tap, then a finger that moves: no emote", !sent(CMD_TAP));
+    run(3000); cmds = 0; tap(100, 240); pt.x = 240; fingers = 1; run(700); fingers = 0; run(1000); check("  one let go late: no emote", !sent(CMD_TAP));
+    run(3000); cmds = 0; tap(100, 240); redraws(1100); run(1000); check("a tap, then she's busy drawing for over a second: too late for an emote", !sent(CMD_TAP));
+    run(3000); cmds = 0; tap(100, 240); run(1000); check("  and the next tap is one again", sent(CMD_TAP) == 1);
+    body = (body_t){0}; run(500);
+}
 static void pages(void)
 {
     static const char *const MINE[8] = {"Mine 1", "C\xC4\x83p\xC8\x99un\xC4\x83", "WWWWWWWWWWWWWWWW", "Mine 4", "Mine 5", "Mine 6", "Mine 7", "Mine 8"};
@@ -815,6 +853,8 @@ int main(int c, char **v)
     sim_hotspot();
     gaps();
     late();
+    hand_after_a_tap();
+    update_checks();
     pages();
     wears();
     sim_drive_themes();

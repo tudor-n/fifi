@@ -10,10 +10,11 @@ S = 8.0; FWD, BACK, LEFT, RIGHT = range(4); WHAT = ["none", "on", "done", "touch
 so_n = itertools.count(); MEM = (ctypes.c_uint8 * 256).from_buffer(M)
 class Her:
     """Her display. Every ms of the simulation runs its tasks up to now."""
+    trial = 0      # 1 = it's a new firmware that nobody has confirmed yet
     def __init__(s):
         so = "%s/chain%d.so" % (B, next(so_n)); subprocess.run(["cp", B + "/chain.so", so]); s.c = c = ctypes.CDLL(so)      # own copy = fresh variables
-        c.step_go.restype = c.step_held.restype = c.t_init.restype = c.t_ws.restype = c.map_go.restype = c.link_path.restype = c.t_put.restype = ctypes.c_bool; c.t_run.argtypes = [ctypes.c_int64]
-        assert c.t_init(MEM); s.out = ctypes.create_string_buffer(900); s.ended = []; s.was = None; s.next = {}; s.push = {}; s.ok = []
+        c.step_go.restype = c.step_held.restype = c.t_init.restype = c.t_ws.restype = c.map_go.restype = c.link_path.restype = c.t_put.restype = c.net_updating.restype = ctypes.c_bool; c.t_run.argtypes = [ctypes.c_int64]
+        s.v("on_trial").value = Her.trial; assert c.t_init(MEM); s.out = ctypes.create_string_buffer(900); s.ended = []; s.was = None; s.next = {}; s.push = {}; s.ok = []
     def v(s, n): return ctypes.c_int.in_dll(s.c, n)
     def info(s): a = (ctypes.c_int * 5)(); s.c.t_info(a); return WHAT[a[0]], a[1], a[2]
     def nav(s): a = (ctypes.c_int * 5)(); s.c.t_info(a); return NAV[a[3]]
@@ -93,6 +94,57 @@ h = run([(-.5, Her.open), (0, lambda h: h.go(FWD, 500))], 9, desk=(-500, -500, 2
 h = run([(-.5, Her.open), (0, lambda h: h.go(FWD, 500)), (1.5, lambda h: setattr(h.v("touch_ok"), "value", 0))], 6); check("the touch chip goes silent: over", h.info()[:2] == ("lost", 8) and still_from(2), h.info())
 h = run([(-.5, Her.open), (0, lambda h: h.go(FWD, 500)), (1.5, lambda h: setattr(h.v("cut"), "value", 1))], 6); check("the wire is off: over in 0.4 s, also without one heartbeat", h.info()[0] == "lost" and h.ended[0][0] < 1.95 and still_from(2.1), h.ended)
 h = run([(-.5, Her.open), (0, lambda h: h.go(FWD, 500)), (1.5, lambda h: setattr(h.v("cut"), "value", 1)), (3, lambda h: setattr(h.v("cut"), "value", 0))], 7); check("  back after 1.5 s: she stays", h.info()[0] == "lost" and way(2.3) == 0, way(2.3))
+
+# ---- an update of the display: nothing starts her meanwhile, and she stands before the display restarts (then nothing could stop her for 4 s) ----
+OTA, BACK_TO_OLD, ENTER, KEEP = range(4)      # t_req(), 2 s for the whole firmware
+step = lambda h: h.go(FWD, 300)
+past = {      # a start that had its look at the update before it came: nothing refuses it any more
+    "a line": lambda h: h.c.link_path((ctypes.c_int16 * 4)(0, 0, 900, 0), 2, 1), "go there": lambda h: h.c.map_go(600, 0, 1), "her own step": lambda h: h.c.t_step_past(500), "a phone's stick": lambda h: h.c.link_drive(ctypes.c_int8(100), ctypes.c_int8(0), ctypes.c_uint8(2)), "an emote": lambda h: h.c.link_send(1, 0)}
+def watch(h):      # when the display went, and how she stood then
+    if h.v("dead").value and not hasattr(h, "gone"): h.gone = t_()
+said = lambda h: h.c and ctypes.string_at(ctypes.addressof(ctypes.c_char.in_dll(h.c, "said"))).decode()
+req = lambda n: lambda h: (h.c.t_req(n), setattr(h, "r", said(h)))
+late = lambda m: lambda h: h.c.t_ws(5, m.encode(), h.out)      # a phone's message that has to wait its turn
+off = lambda h: setattr(h.v("cut_off"), "value", 1)
+
+h = run([(0, req(OTA)), (1, step)], 9, each=watch); check("an update comes in: her own step is refused, she stands", h.ok == [False] and way(0) < .1 and 2 < h.gone < 3, h.ok, "%.0f mm" % way(0), getattr(h, "gone", None))
+for m in ORDERS:
+    push = m[0] == "d"
+    h = run([(0, req(OTA)), (1.9, late(m)), (2.2, lambda h: setattr(h, "a", h.say(m)))], 7, each=watch); check("  %s (%s), during it and right before the restart: 0 mm" % (name[m[0]], m), way(0) < .1 and h.a["no"] == (not push) and hasattr(h, "gone"), "%.0f mm" % way(0))
+for what, f in past.items():
+    worst = 0; gone = []
+    for at in (1.2, 1.9, 2.02, 2.1, 2.2, 2.3, 2.4, 2.5):
+        h = run([(0, req(OTA)), (at, f)], 10, each=watch); gone.append(h.gone); worst = max(worst, way(h.gone))
+    check("%s right before the restart: she stands by then, and stays" % what, worst < .1 and max(gone) < 4.6, "%.0f mm after it" % worst, gone)
+h = run([(0, req(OTA)), (1, off), (1.3, step)], 5); check("an upload that's cut off: her own step goes at once", said(h).startswith("400") and h.ok == [True] and way(1.3) > 200, said(h), h.ok)
+for m in ORDERS:
+    push = m[0] == "d"
+    h = run([(0, req(OTA)), (.5, late(m)), (1, off)], 5); check("  %s (%s) that waited meanwhile: too old, 0 mm" % (name[m[0]], m), way(0) < .1 and h.nav() == "none", "%.0f mm" % way(0))
+    do = lambda h: h.push.__setitem__(5, m) if push else setattr(h, "a", h.say(m))
+    h = run([(0, req(OTA)), (1, off), (3.3, do)], 8); check("    a new one 2 s later: she goes", way(3.3) > 50, "%.0f" % way(3.3), h.last)
+h = run([(0, req(OTA)), (.2, lambda h: [late("d,100,0,2")(h) for _ in range(30)]), (1, off), (3.5, lambda h: h.push.__setitem__(5, "d,100,0,2")), (5, lambda h: h.push.__setitem__(5, "d,0,0,2")), (5.3, lambda h: h.push.__setitem__(5, "d,100,0,2"))], 8)
+check("  a stick held all the time: not before it was let go", way(0, 5.3) < .1 and way(5.3) > 50, "%.0f, then %.0f" % (way(0, 5.3), way(5.3)))
+
+moves_ = {"she drives a line": lambda h: h.say("r,1,0,0,900,0"), "a phone drives her": lambda h: h.push.__setitem__(5, "d,100,0,1"), "her own step is on": lambda h: (h.open(), h.go(FWD, 500)), "her own step begins": None, "an arrow is tapped, she waits": None, "a way is being planned": None}
+for what, f in moves_.items():
+    for n, r in ((OTA, "a new firmware"), (BACK_TO_OLD, "back to the old one"), (ENTER, "the Pico into its updater")):
+        script = [(0, f), (1.2, req(n))] if f else [(1.2, lambda h: (h.open() or h.go(FWD, 300) if "begins" in what else h.c.step_soon(True) if "waits" in what else h.c.map_go(600, 0, 1), req(n)(h)))]
+        h = run(script, 2.5, each=watch); check("%s: %s is refused" % (what, r) , h.r == "409 Conflict: she's moving" and not hasattr(h, "gone") and (way(1.3) > 40 or "waits" in what or h.nav() == "going") and not h.c.net_updating(), h.r, "%.0f" % way(1.3))
+h = run([(0, req(BACK_TO_OLD)), (.2, step), (.3, lambda h: setattr(h, "a", h.say("r,1,0,0,300,0")))], 6, each=watch); check("back to the old one: nothing starts before the restart", h.r == "ok" and h.ok == [False] and h.a["no"] == 1 and way(0) < .1 and .6 < h.gone < .8, h.r, h.ok)
+h = run([(0, req(BACK_TO_OLD)), (.1, past["a line"])], 8, each=watch); check("  a line that got through just then: she stands at the restart", way(h.gone) < .1, "%.0f mm after it" % way(h.gone), h.gone)
+h = run([(-.1, lambda h: setattr(h.v("no_rollback"), "value", 1)), (0, req(BACK_TO_OLD)), (1, step)], 5, each=watch); check("  it doesn't work: her steps go again", not hasattr(h, "gone") and h.ok == [True] and way(1) > 200, h.ok)
+h = run([(0, req(ENTER)), (12.5, step)], 16); check("the Pico doesn't go into its updater: her steps go again", "didn't go" in said(h) and h.ok == [True] and way(12.5) > 200, said(h), h.ok)
+
+# nobody confirmed the new firmware (after 180 s, here 12 s: she was switched on at -8)
+def trial(script, secs, **k):
+    Her.trial = 1
+    try: return run(script, secs, each=watch, **k)
+    finally: Her.trial = 0
+for what, f in past.items():
+    h = trial([({"a line": 0, "go there": 0, "an emote": 2.5}.get(what, 3), f)] + [(3 + i * .05, f) for i in range(20) if "stick" in what], 9); check("not confirmed in time, in the middle of %s: she stands, then the display restarts" % what, 3.9 < getattr(h, "gone", 99) < 6.6 and way(h.gone) < .1 and way(0, h.gone) > 5, getattr(h, "gone", None), "%.0f mm before, %.0f after" % (way(0, getattr(h, "gone", 0)), way(getattr(h, "gone", 0))))
+h = trial([(3, req(KEEP)), (3.5, step)], 9); check("confirmed: no restart, her steps go", h.r == "ok" and not hasattr(h, "gone") and h.ok == [True])
+h = trial([(4.3, req(KEEP))], 9); check("  too late: said so", h.r == "409 Conflict: she's about to restart" and hasattr(h, "gone"), h.r)
+c = ctypes.CDLL(subprocess.run(["sh", "-c", 'cp %s/chain.so %s/bare.so; echo %s/bare.so' % (B, B, B)], capture_output=True, text=True).stdout.strip()); c.link_send(3, 0); check("no memory for her map, so no link: a stop before the restart is harmless", True)
 
 # ---- an old stop never ends what comes after it ----
 got = []

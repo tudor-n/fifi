@@ -10,6 +10,7 @@
 #include "link.h"
 #include "map.h"
 #include "mapview.h"               // name_plain()
+#include "net.h"
 #include "settings.h"
 #include "sheets.h"
 #include "themes.h"
@@ -39,7 +40,7 @@ static sheet_t open_;
 static const screen_t *screen;                      // which one, while open_ == S_SCREEN
 static bool eaten;                                  // the finger down now has done its job: no tap, swipe or slide from it
 static bool taps;                                   // dealt with by the screen's touch(), but a tap of it counts
-static int64_t tap_at;                              // one tap so far: it goes to the body when no second one follows
+static int64_t tap_at;                              // one tap so far: it goes to the body when no second one follows. Not when a hand does, or much later
 static int64_t opened, touched;
 static int64_t arrived;                             // when `screen` took over, or its page: drawing itself anew doesn't count
 static bool same;                                   // what gets made is the page that's there, in other colours
@@ -170,7 +171,7 @@ static void paint_switch(switch_t s, bool on, bool grey, bool held)
 // the menu's last row: her hotspot's switch, as on the phone page, and what goes with it
 #define B_SWITCH (SCREENS + PLACES)                 // before the row: its part of it wins in hit()
 #define B_SPOT (B_SWITCH + 1)
-static lv_obj_t *v_spot, *v_note;
+static lv_obj_t *v_spot, *v_note, *v_place;              // v_place: what the keyboard route's row says beside its name
 static switch_t v_switch;
 static int64_t lost_since;                          // looking for the home WiFi since, 0 = not
 static bool sw_held;                                // a finger on the switch
@@ -216,8 +217,11 @@ static void open_menu(void)
     for (int i = 0; i < SCREENS + PLACES; i++) {    // the new screens first, then the fixed routes
         lv_obj_t *b = box(sheet, 16, 140 + 84 * i, 448, 76, 16, TH.surface);
         lv_obj_align(label(b, 0, 0, i < SCREENS ? NEW[i].name : PLACE[i - SCREENS].name, &inter_sb_30, TH.on_surface, -1), LV_ALIGN_LEFT_MID, 28, 0);
-        if (i >= SCREENS) lv_obj_align(label(b, 0, 0, PLACE[i - SCREENS].note, &inter_20, TH.muted_s, 0), LV_ALIGN_RIGHT_MID, -28, 0);
         set_btn(i, b, TH.surface);
+        if (i < SCREENS) continue;
+        v_place = label(b, 0, 0, PLACE[i - SCREENS].note, &inter_20, TH.muted_s, 0);
+        lv_obj_set_style_text_align(v_place, LV_TEXT_ALIGN_RIGHT, 0);
+        lv_obj_align(v_place, LV_ALIGN_RIGHT_MID, -28, 0);
     }
     spot_row(140 + 84 * (SCREENS + PLACES));
 }
@@ -589,7 +593,7 @@ lv_obj_t *sheet_new(const screen_t *s, face_t eyes)
     return sheet;
 }
 void touch_taps(void) { taps = true; }
-void touch_pause(void) { link_pause(touch_behind() ? 0 : touch_at()); }
+void touch_pause(void) { link_pause(touch_behind() || net_updating() ? 0 : touch_at()); }      // while an update comes in: stop, never carry on
 void sheet_changed(bool page) { unseen = true; if (page) arrived = now_ms(); }
 bool sheet_free(void)
 {
@@ -625,6 +629,7 @@ static void on_tap(lv_point_t p, bool twice, int64_t landed)
     if (open_ == S_MENU) {
         if (h == B_SWITCH) flip_spot();
         else if (h == B_SPOT) SCREEN_HOTSPOT.open();
+        else if (h >= SCREENS && net_updating()) set_text(v_place, "Not during\nan update");      // (NOT_NOW: in one line it would reach the name)
         else if (h >= SCREENS) { sheet_close(); map_stop(); map_blind(true); link_send(CMD_GO, PLACE[h - SCREENS].route); }
         else if (h >= 0) NEW[h].s->open();
         else if (p.y < 140) sheet_close();
@@ -678,6 +683,7 @@ static void on_touch(lv_event_t *e)
         if (!early(t0)) { press(hit(p)); drag = bar_at(p); } }
         /* fall through */
     case LV_EVENT_PRESSING:
+        if (now - t0 > 450) tap_at = 0;             // a hand that stays, no second tap
         if (eaten) break;
         // a bar's press is no tap or swipe; its sheet may be gone by now (she drove off)
         if (drag >= 0) {
@@ -690,6 +696,7 @@ static void on_touch(lv_event_t *e)
         if (open_ == S_NONE && now - t0 > 120) face_look((p.x - 240) / 240.0f, (p.y - 240) / 240.0f);
         break;
     case LV_EVENT_RELEASED: {
+        tap_at = 0;                                 // the second one of two (on_tap() sees to it), or no tap at all
         face_look_auto();
         press(-1);
         if (drag >= 0) {                            // let go: now she says it (not while driving)
@@ -774,8 +781,9 @@ static void tick(lv_timer_t *t)
     if (steer) { looks = true; face_look(-steer / 100.0f, 0); }
     else if (looks) { looks = false; face_look_auto(); }
     if (tap_at && now - tap_at > 400 && !touch_fingers()) {     // (a second one may still wait to be read)
+        bool fresh = now - tap_at < 1000;           // she may have been busy drawing
         tap_at = 0;
-        if (b.online) link_send(CMD_TAP, 0);
+        if (b.online && fresh && !net_updating()) link_send(CMD_TAP, 0);
     }
     face_battery(b.online && b.mv > 3000 ? battery_percent() : -1);
     trip_tick(now);
@@ -802,7 +810,7 @@ static void tick(lv_timer_t *t)
         else if (open_ == S_SETTINGS && drag < 0) fill_settings();     // a phone may have changed them
         else if (open_ == S_DEBUG) fill_debug();
         else if (open_ == S_THEME) { themes_state_t s = themes_state(); if (s.tv != t_tv || s.id != t_cur) theme_page(); }     // on a phone
-        else if (open_ == S_MENU) fill_spot();
+        else if (open_ == S_MENU) { fill_spot(); if (!net_updating()) set_text(v_place, PLACE[0].note); }
     }
 
     bool busy = trip_n || open_ == S_DELIVERY || open_ == S_DEBUG || link_moving(b) || map_info().nav == NAV_GOING ||     // thinking about a way, standing, counts too

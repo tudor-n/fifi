@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "esp_heap_caps.h"
+#include "esp_timer.h"
 #include "link.h"
 #include "sheets.h"
 #include "wifi.h"
@@ -10,11 +11,13 @@
 LV_FONT_DECLARE(inter_sb_30)
 LV_FONT_DECLARE(inter_20)
 #define PAGE "http://192.168.4.1"
+#define BRIGHT (5 * 60 * 1000000LL)     // us without a touch: the code is forgotten, her light and her sleep are as on any page
 
 typedef enum { V_START, V_JOIN, V_PAGE, V_FAILED } view_t;
 static view_t view;                                 // what's drawn
 static lv_obj_t *code;                              // the card with the code on it, NULL = none. A phone has to scan that, so no dimming
 static char coded[64];                              // what it says
+static int64_t used;                                // the page was opened, or touched last
 
 static bool wanted(view_t *v)                       // false = nothing to show: off, and no failed start
 {
@@ -82,7 +85,8 @@ static void draw(void)
         words(s, 382, PAGE, &inter_20, TH.muted);
     } else words(s, view == V_START ? 220 : 190, view == V_START ? "Opening her network" : "Didn't work. She's looking for the home WiFi again", &inter_sb_30, TH.on_bg);
 }
-static void open(void) { if (wanted(&view)) draw(); }
+static void open(void) { used = esp_timer_get_time(); if (wanted(&view)) draw(); }
+static bool touch(void) { used = esp_timer_get_time(); return false; }
 static void tap(int btn, lv_point_t p) { if (btn == 0) sheet_close(); }
 static void tick(void)
 {
@@ -92,5 +96,5 @@ static void tick(void)
     else if (v != view) { view = v; draw(); }
 }
 static void closed(void) { code = NULL; }           // it went with the page
-static bool lit(void) { return code; }
-const screen_t SCREEN_HOTSPOT = {.open = open, .tap = tap, .tick = tick, .closed = closed, .draw = draw, .lit = lit};      // draw: the words of a failed start stay, open() wouldn't show them
+static bool lit(void) { return code && esp_timer_get_time() - used < BRIGHT; }
+const screen_t SCREEN_HOTSPOT = {.open = open, .tap = tap, .tick = tick, .closed = closed, .touch = touch, .draw = draw, .lit = lit};      // draw: the words of a failed start stay, open() wouldn't show them

@@ -68,6 +68,48 @@ static int log_tee(const char *fmt, va_list ap)
     return old_vprintf(fmt, ap);
 }
 
+// ---- an update coming in: nothing of the display's may start her (the screens and h_ws ask net_updating()), and her WiFi stays as it is
+// until it's through (wifi_hotspot) ----
+static bool ota_in;                     // for the display: from before its first byte to the restart, or until it fails. Before any other restart too
+static uint32_t body_until;             // for the Pico, many short requests: 10 s after the last one, in seconds since she was switched on
+static int64_t piled;                   // one has failed: until then
+static void body_came_for(int s) { body_until = esp_timer_get_time() / 1000000 + s + 1; }      // + 1: whole seconds, rounded down
+static void body_came(void) { body_came_for(10); }
+static void update_failed(void) { ota_in = false; body_until = 0; piled = esp_timer_get_time() + 2000000; }
+bool net_updating(void) { return ota_in || esp_timer_get_time() / 1000000 < body_until; }
+// A phone's. What it asked for meanwhile has waited in the server's line and is old by now: after a failed one it isn't carried out either
+static bool no_orders(void) { return net_updating() || esp_timer_get_time() < piled; }
+
+// ---- every restart of the display's: she has to stand first. For the ~4 s until it's back no touch and no phone could stop her ----
+#define STOP_US 700000                  // for the stop to be written and acted on, and for the answer to get out
+#define STAND_US 2500000                // she still moves: stopped again, but no longer than this: after 3 s the PC looks whether the new one runs
+static esp_timer_handle_t leave_t;
+static int64_t leave_by;
+static void (*leave_how)(void);         // comes back only when it didn't work
+static bool moving(void) { return link_moving(link_body()); }
+static bool busy(void) { return moving() || map_info().nav == NAV_GOING || step_busy(); }       // a way being planned and a tapped arrow set her off too
+static void stop_her(void) { map_stop(); step_stop(); link_drive(0, 0, 255); link_send(CMD_STOP, 0); }       // needs no display lock: that one may be stuck
+static void leave(void *a)              // a timer's: never waits in here
+{
+    if (busy() && esp_timer_get_time() < leave_by) {
+        stop_her();                     // something set off just before the first one
+        esp_timer_start_once(leave_t, 200000);
+        return;
+    }
+    leave_how();
+    ESP_LOGE(TAG, "the restart didn't work");
+    update_failed();
+}
+static void leave_soon(void (*how)(void))
+{
+    ota_in = true;                      // first this: nothing starts after the stop
+    stop_her();
+    leave_how = how;
+    leave_by = esp_timer_get_time() + STAND_US;
+    esp_timer_start_once(leave_t, STOP_US);
+}
+static void back(void) { esp_ota_mark_app_invalid_rollback_and_reboot(); }
+
 // ---- trial period of a new firmware ----
 static bool pending;
 static esp_timer_handle_t confirm_t;
@@ -75,12 +117,14 @@ bool net_on_trial(void) { return pending; }
 static void not_confirmed(void *a)
 {
     ESP_LOGE(TAG, "new firmware not confirmed: back to the old one");
-    esp_ota_mark_app_invalid_rollback_and_reboot();
+    leave_soon(back);
 }
 void net_early(void)
 {
     ring = heap_caps_calloc(1, LOG_N, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     if (ring) old_vprintf = esp_log_set_vprintf(log_tee);
+    const esp_timer_create_args_t l = {.callback = leave, .name = "leave"};
+    ESP_ERROR_CHECK(esp_timer_create(&l, &leave_t));          // now: later there may be no memory for it
     esp_ota_img_states_t st;
     pending = esp_ota_get_state_partition(esp_ota_get_running_partition(), &st) == ESP_OK && st == ESP_OTA_IMG_PENDING_VERIFY;
     if (pending) {
@@ -90,13 +134,6 @@ void net_early(void)
         ESP_LOGW(TAG, "new firmware on trial, %d s to confirm", CONFIRM_S);
     }
 }
-
-// ---- an update coming in: her WiFi stays as it is until it's through (wifi_hotspot) ----
-static bool ota_in;                     // for the display: from its first byte to the restart, or until it fails
-static uint32_t body_until;             // for the Pico, many short requests: 10 s after the last one, in seconds since she was switched on
-static void body_came_for(int s) { body_until = esp_timer_get_time() / 1000000 + s + 1; }      // + 1: whole seconds, rounded down
-static void body_came(void) { body_came_for(10); }
-bool net_updating(void) { return ota_in || esp_timer_get_time() / 1000000 < body_until; }
 
 // ---- signed requests ----
 static char nonce[33];
@@ -154,15 +191,6 @@ static uint8_t *body_in(httpd_req_t *r)
     if (strcmp(sha, is)) { free(b); fail(r, "400 Bad Request", "body damaged"); return NULL; }
     return b;
 }
-static void restart(void *a) { esp_restart(); }
-static void restart_soon(void)
-{
-    static esp_timer_handle_t t;
-    const esp_timer_create_args_t a = {.callback = restart, .name = "restart"};
-    if (!t) esp_timer_create(&a, &t);
-    esp_timer_start_once(t, 700000);
-}
-static bool moving(void) { return link_moving(link_body()); }
 
 // ---- handlers ----
 static esp_err_t h_status(httpd_req_t *r)
@@ -204,12 +232,9 @@ static esp_err_t h_log(httpd_req_t *r)
     free(c);
     return e;
 }
-static esp_err_t h_ota(httpd_req_t *r)
+static esp_err_t ota_take(httpd_req_t *r, const char *sha)
 {
-    char sha[65] = "", is[65];
-    if (!signed_ok(r, sha)) return fail(r, "403 Forbidden", "bad signature");
-    if (pending) return fail(r, "409 Conflict", "the running firmware isn't confirmed yet");
-    if (moving()) return fail(r, "409 Conflict", "she's moving");
+    char is[65];
     const esp_partition_t *p = esp_ota_get_next_update_partition(NULL);
     if (!p || r->content_len < 1024 || r->content_len > p->size) return fail(r, "400 Bad Request", "wrong size");
     esp_ota_handle_t h;
@@ -217,7 +242,6 @@ static esp_err_t h_ota(httpd_req_t *r)
     if (!b) return fail(r, "500 Internal Server Error", "no memory");
     if (esp_ota_begin(p, OTA_WITH_SEQUENTIAL_WRITES, &h) != ESP_OK) { free(b); return fail(r, "500 Internal Server Error", "can't start"); }
     ESP_LOGI(TAG, "receiving %u bytes into %s", (unsigned)r->content_len, p->label);
-    ota_in = true;
     mbedtls_sha256_context c;
     mbedtls_sha256_init(&c);
     mbedtls_sha256_starts(&c, 0);
@@ -235,18 +259,31 @@ static esp_err_t h_ota(httpd_req_t *r)
     free(b);
     hex(d, 32, is);
     if (!err && strcmp(is, sha)) err = "firmware damaged on the way";
-    if (err) { ota_in = false; esp_ota_abort(h); return fail(r, "400 Bad Request", err); }
-    if (esp_ota_end(h) != ESP_OK || esp_ota_set_boot_partition(p) != ESP_OK) { ota_in = false; return fail(r, "400 Bad Request", "not a valid firmware"); }
+    if (err) { esp_ota_abort(h); return fail(r, "400 Bad Request", err); }
+    if (esp_ota_end(h) != ESP_OK || esp_ota_set_boot_partition(p) != ESP_OK) return fail(r, "400 Bad Request", "not a valid firmware");
     ESP_LOGI(TAG, "new firmware in %s, restarting", p->label);
     httpd_resp_sendstr(r, "ok");
-    restart_soon();
+    leave_soon(esp_restart);
     return ESP_OK;
+}
+static esp_err_t h_ota(httpd_req_t *r)
+{
+    char sha[65] = "";
+    if (!signed_ok(r, sha)) return fail(r, "403 Forbidden", "bad signature");
+    if (ota_in) return fail(r, "409 Conflict", "she's about to restart");
+    if (pending) return fail(r, "409 Conflict", "the running firmware isn't confirmed yet");
+    ota_in = true;                              // before the look: her own screen looks at this one before it starts her
+    if (busy()) { ota_in = false; return fail(r, "409 Conflict", "she's moving"); }
+    esp_err_t e = ota_take(r, sha);
+    if (e != ESP_OK) update_failed();           // whatever it was: everything works again
+    return e;
 }
 static esp_err_t h_confirm(httpd_req_t *r)
 {
     uint8_t *b = body_in(r);
     if (!b) return ESP_FAIL;
     free(b);
+    if (ota_in) return fail(r, "409 Conflict", "she's about to restart");
     if (pending) {
         if (esp_ota_mark_app_valid_cancel_rollback() != ESP_OK) return fail(r, "500 Internal Server Error", "can't confirm");
         esp_timer_stop(confirm_t);
@@ -255,28 +292,30 @@ static esp_err_t h_confirm(httpd_req_t *r)
     }
     return httpd_resp_sendstr(r, "ok");
 }
-static void rollback(void *a) { esp_ota_mark_app_invalid_rollback_and_reboot(); }
 static esp_err_t h_rollback(httpd_req_t *r)
 {
     uint8_t *b = body_in(r);
     if (!b) return ESP_FAIL;
     free(b);
+    if (ota_in) return fail(r, "409 Conflict", "she's about to restart");
     if (!esp_ota_check_rollback_is_possible()) return fail(r, "409 Conflict", "no older firmware");
+    ota_in = true;
+    if (busy()) { ota_in = false; return fail(r, "409 Conflict", "she's moving"); }
     httpd_resp_sendstr(r, "ok");
-    static esp_timer_handle_t t;
-    const esp_timer_create_args_t a = {.callback = rollback, .name = "rollback"};
-    if (!t) esp_timer_create(&a, &t);
-    return esp_timer_start_once(t, 700000);
+    leave_soon(back);
+    return ESP_OK;
 }
 static esp_err_t h_enter(httpd_req_t *r)
 {
     uint8_t *b = body_in(r);
     if (!b) return ESP_FAIL;
     free(b);
-    if (moving()) return fail(r, "409 Conflict", "she's moving");
+    if (ota_in) return fail(r, "409 Conflict", "she's about to restart");
+    uint32_t was = body_until;
     body_came_for(13);                          // before too: getting there can take 12 s
+    if (busy()) { body_until = was; return fail(r, "409 Conflict", "she's moving"); }
     if (!link_enter_updater()) {
-        body_until = 0;
+        update_failed();
         return fail(r, "409 Conflict", "the Pico didn't go into its updater (motors on, or no boot.py / updater.py?)");
     }
     body_came();
@@ -427,7 +466,7 @@ static esp_err_t h_ws(httpd_req_t *r)
     static char s[WS_MAX + 1];                      // one server task: one at a time
     static int driver = -1;                         // the phone that has the sticks
     static int64_t driver_at, awake;
-    static uint64_t pushing;                        // phones (bits) that pushed a stick while her own screen had them: first they let go
+    static uint64_t pushing;                        // phones (bits) that pushed a stick while her own screen had them or an update came in: first they let go
     static int16_t xy[ROUTE_MAX][2];
     static uint8_t *big;                            // maps and lines, in and out
     if (r->method == HTTP_GET) { pushing &= ~(1ULL << (httpd_req_to_sockfd(r) & 63)); return ESP_OK; }       // just connected
@@ -466,10 +505,10 @@ static esp_err_t h_ws(httpd_req_t *r)
         return ws_send(r, HTTPD_WS_TYPE_BINARY, o, map_pack(o));
     }
     const uint64_t bit = 1ULL << (me & 63);
-    bool stick = sscanf(s, "d,%d,%d", &a, &b) == 2, held = step_held();
-    if (stick && !a && !b) pushing &= ~bit; else if (stick && held) pushing |= bit;
+    bool stick = sscanf(s, "d,%d,%d", &a, &b) == 2, held = step_held(), shut = held || no_orders();
+    if (stick && !a && !b) pushing &= ~bit; else if (stick && shut) pushing |= bit;
     if (s[0] == 's') { map_stop(); step_stop(); link_drive(0, 0, 255); link_send(CMD_STOP, 0); }       // anybody may stop her
-    else if (held && s[0] && strchr("drgh", s[0])) refused = !stick;       // the arrows are open on her own screen: no phone moves her
+    else if (shut && s[0] && strchr("drgh", s[0])) refused = !stick;       // the arrows are open on her own screen, or an update comes in: no phone moves her
     else if (stick && pushing & bit) {}
     else if (s[0] == 'd' && sscanf(s, "d,%d,%d,%d", &a, &b, &c) == 3 && abs(a) <= 100 && abs(b) <= 100 && c > 0 && c < 255 && ((c & 3) == 1 || (c & 3) == 2)) {
         if (mine) {

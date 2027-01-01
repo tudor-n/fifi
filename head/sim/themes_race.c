@@ -15,6 +15,7 @@
 int64_t esp_timer_get_time(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000000LL + t.tv_nsec / 1000; }
 body_t link_body(void) { return (body_t){.online = true, .state = ST_IDLE}; }
 map_info_t map_info(void) { return (map_info_t){0}; }
+bool step_busy(void) { return false; }
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 SemaphoreHandle_t t_mutex(void) { return &mu; }
 void t_lock(SemaphoreHandle_t m) { pthread_mutex_lock(m); }
