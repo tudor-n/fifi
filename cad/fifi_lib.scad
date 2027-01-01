@@ -619,7 +619,7 @@ module cheek_cut() {   // tidy rounded notch at each bottom front corner of the 
 }
 module tof_cuts() {   // corner alcoves + a tidy rounded window for the front sensor (chip + its cone + 1.5 mm tolerance)
     cheek_cut();
-    translate([shell_x1 - shell_t - 1, 0, toff_c[2] + 3.3]) rotate([0, 90, 0]) linear_extrude(shell_t + 2) offset(r = 2) square([14.6 - 4, 13.6 - 4], center = true);   // 28 Dec: 14.6 high x 13.6 wide, 1.7 higher (was 11 x 12), the wall is 4 mm further out
+    translate([shell_x1 - shell_t - 1, 0, toff_c[2] + 3.8]) rotate([0, 90, 0]) linear_extrude(shell_t + 2) offset(r = 2) square([15.6 - 4, 14.6 - 4], center = true);   // 29 Dec: 15.6 high x 14.6 wide, 0.5 higher (28 Dec: 14.6 x 13.6; first 11 x 12), the wall is further out
 }
 // v4.2 closed chin: shell front wall stops at seam_z between the alcoves; the cover screws up into 2 bosses
 module chin_zone() translate([foot / 2 + 0.3, -cheek[1], skirt_z - 5]) cube([40, 2 * cheek[1], seam_z - skirt_z + 5]);
@@ -773,6 +773,27 @@ module well_collar() difference() {   // hangs from the lid round the well openi
     translate([0, 0, deck_well_z - shell_t + 0.2]) cylinder(d = well_d + 2 * well_wall + 0.4, h = top_z - shell_t - deck_well_z + shell_t - 0.2 + 0.01, $fn = 160);
     translate([0, 0, deck_well_z - 10]) cylinder(d = well_d + 0.4, h = 30, $fn = 160);
 }
+springs = true;   // false = the shell without them (fit checks: only the springs may touch the display)
+module glass_springs() {   // 29 Dec: press the display onto its holder. All of it prints without support (upside down) and has a lead-in at the bottom
+    xin = shell_x1 - shell_t;
+    intersection() {
+        shell_box(-shell_t + 0.3, skirt_z, top_z - shell_t + 0.3, top_r - shell_t, top_ch);   // ends inside the walls and the lid
+        for (sy = [-1, 1]) mirror([0, sy < 0 ? 1 : 0, 0]) {
+            let(x = ab_glass_x - sp_side) hull() {   // side: a strip parallel to the wall, held only at the nose's corner; its free edge presses on the glass
+                translate([x, 39.3, ab_glass_z + 11]) cube([sp_t, 17, 95]);
+                translate([x + 0.44, 39.3, ab_glass_z + 7]) cube([sp_t - 0.44, 17, 1]);
+            }
+            let(x = ab_glass_x - sp_top) hull() {    // top: a tab hanging from the lid's slope (none in the middle: only bare glass there)
+                translate([x, 27, ab_glass_z + dsp_g - 1.8]) cube([sp_t, 7, 20]);
+                translate([x + 0.44, 27, ab_glass_z + dsp_g - 3.6]) cube([sp_t - 0.44, 7, 1]);
+            }
+            let(x = ab_glass_x - sp_bot, h = xin - x) hull() {   // bottom corner: a SOLID pad: the display's bottom isn't stuck down (owner, 29 Dec), this holds it in line with the top. 45 deg above (prints), gentle below (slides on)
+                translate([xin - 0.01, 35.9, ab_glass_z - 2]) cube([0.3, 7, 8]);
+                translate([x, 35.9, ab_glass_z + 1.2]) cube([h, 7, 4.8 - h]);
+            }
+        }
+    }
+}
 module outer_shell() {
     sp = [sw_x - sw_cut_x / 2 - 1.6 - 0.3, sw_x + sw_cut_x / 2 + 1.6 + 0.3];   // the chassis' old switch panel
     sp_top = sw_z + sw_cut_z / 2 + 2 + 0.3;
@@ -785,7 +806,9 @@ module outer_shell() {
                 plate_zone();   // over the plate the walls stop at the plate top
             }
             well_collar();
+            if (springs) glass_springs();
         }
+        translate([foot / 2 + 1, -100, skirt_z - 1]) cube([50, 200, ab_front - skirt_z + 1]);   // front wall ends a bit higher (15 deg ramp)
         // well opening
         translate([0, 0, top_z - 10]) cylinder(d = well_d + 0.4, h = 20, $fn = 160);
         // screen window: 45-degree chamfer on the sides and the top; the bottom edge is flat and full thickness, because it prints as a 75 mm

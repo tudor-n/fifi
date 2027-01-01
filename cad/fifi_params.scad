@@ -214,8 +214,8 @@ bottle_d = 65;  bottle_h = 210;
 //  The as-built Pico sits where the v3 display was, so the shell runs nose_ext past the
 //  plate's front edge and carries the display, its clamp frame and the 3 ToF sensors.
 // =====================================================================
-nose_ext  = 18;                    // 28 Dec: was 14. Shell front face 18 mm past the plate (x 59 -> 77): its inside is 1 mm in front of the glass (ab_glass_x)
-shell_x1  = foot / 2 + nose_ext;   // 77: shell front outer face
+nose_ext  = 20.8;                  // 29 Dec: was 18 (28 Dec), 14. Shell front face at x 79.8, its inside 1.3 mm in front of the glass (ab_glass_x); room for the springs that press on it
+shell_x1  = foot / 2 + nose_ext;   // 79.8: shell front outer face
 skirt_z   = plate_z;               // where no plate is under it, the shell wall comes down to the belly line
 
 // display, from Waveshare's outline drawing (glass 84.2 sq, PCB 74.5 x 76.5); numbers below are for the board UPRIGHT
@@ -299,7 +299,13 @@ mask      = [22, 12, 0.8, 1.2, [8, 8]];   // opening: chip 4.4 x 2.4 + its 25 de
 ab_tower_z = disp_z0 + disp_w;              // 107: tower tops (same in the printed STL)
 ab_dz      = ab_tower_z - 104;              // 3: the halves sit this much higher than drawn (their clamps end at z 104 in display_holder.scad)
 ab_glass_t = 0.7;  ab_tape = 0.3;           // glass [Waveshare], tape [estimate]
-ab_glass_x = dsp_x1 + 1.2 + ab_glass_t + ab_tape;   // 74.0: glass front = holder lip (73.0) + tape + glass
+ab_glass_x = well_d / 2 + 34.5;             // 76.5: glass front [owner's calipers 29 Dec: 34.5 from the bottle well's inside edge, at the top]. Was 74.0 = holder lip + tape + glass, too small
+ab_front   = 12;                            // the front wall ends here (z), 2 mm above the rest: a 15 deg ramp reaches z 10.2 under the longer nose before the front caster is on it
+// the shell presses LIGHTLY on the glass (owner, 29 Dec), only on its black border and only where the holder or the LCD is behind it:
+sp_t       = 0.84;                          // spring thickness (2 lines)
+sp_side    = 0.4;                           // how far the relaxed springs reach past the glass front: side strips (~8 N a side) ...
+sp_top     = 0.2;                           // ... top tabs
+sp_bot     = 0.2;                           // ... pads in the bottom corners
 ab_lift    = 1.4;                           // glass above centre in the holder: the touch ribbon needs > 0.7, the LCD's top edge < 2.2
 ab_glass_z = dsp_z0 + ab_dz + ab_lift;      // 35.4: glass bottom edge, +/-0.8
 ab_lcd     = [75.4, 2.6, 79.5];             // LCD body: width; bottom and top edge above the glass bottom

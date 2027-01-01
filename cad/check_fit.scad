@@ -1,6 +1,7 @@
 // Interference check: renders the overlap of part pair `pair`. Empty = no collision.
 include <display_holder.scad>   // (includes fifi_lib)
 pair = 0;
+springs = false;   // the shell's display springs touch the glass on purpose
 module A(i) {
   if (i==0) chassis();
   if (i==1) { wheel_placed(1); wheel_placed(-1); }
