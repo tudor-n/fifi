@@ -19,17 +19,17 @@ const Editor = (() => {
 #earea{flex:1;min-height:0;border-radius:16px;background:var(--surface);position:relative;overflow:hidden;touch-action:none}
 #earea canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
 #esize{position:absolute;left:0;top:0;height:44px;touch-action:none}
-#esize span{display:block;padding:0 12px;border-radius:16px;background:var(--ok);color:var(--bg);font-weight:600;line-height:32px;white-space:nowrap;font-variant-numeric:tabular-nums}
+#esize span{display:block;padding:0 12px;border-radius:16px;background:var(--okBg);color:var(--bg);font-weight:600;line-height:32px;white-space:nowrap;font-variant-numeric:tabular-nums}
 #etype{position:absolute;left:8px;right:8px;top:8px;max-width:380px;margin:auto;padding:12px;border-radius:16px;background:var(--bg);display:flex;gap:8px;align-items:flex-end}
 #etype label{flex:1;min-width:0;color:var(--muted);font-size:14px}
 #etype input{display:block;width:100%;height:44px;margin-top:4px;padding:0 12px;border:2px solid var(--obstacle);border-radius:12px;background:var(--surface);color:var(--onSurface);font:600 18px Inter,system-ui,sans-serif;outline:0;-webkit-user-select:text;user-select:text}
 #etype input:focus{border-color:var(--ok)}#etype .bad:focus{border-color:var(--caution)}
 #einfo{flex:none;height:44px;display:flex;align-items:center;gap:8px;font-size:15px;line-height:1.3;color:var(--muted)}
-#einfo.no{color:var(--caution);font-weight:600}
+#einfo.no{color:var(--cautionBg);font-weight:600}
 #esay{flex:1;min-width:0;padding:0 4px}
 #ekind,#etools,#elast{display:flex;gap:6px;flex:none}
 #etools .chip,#elast .chip{flex:1 1 auto;padding:0 6px;min-width:44px}
-#ekind{color:var(--ink);font-weight:400}#ekind .chip{padding:0 12px}
+#ekind{color:var(--onBg);font-weight:400}#ekind .chip{padding:0 12px}
 #elast .sw{padding:0 9px 0 14px;gap:8px}
 #elast .sw[aria-checked=false]{color:var(--onSurface)}#elast .sw[aria-checked=false] i:after{background:var(--muted)}
 #eask{position:absolute;inset:0;background:#000A;display:flex;align-items:flex-end;justify-content:center}
@@ -319,7 +319,7 @@ const Editor = (() => {
     cv.dataset.view = [view.x, view.y, s];               // for the tests: where on the screen is what
   }
   function drawStart(g, c, at, s) {
-    const on = sel && sel.k === c, C = unfit.includes(c) ? T.caution : on ? T.ok : T.onSurface, [x, y] = to(at), [front, back, side] = o.sh.map(v => v * s);
+    const on = sel && sel.k === c, C = unfit.includes(c) ? Theme.word(T.caution, T.surface, T) : on ? Theme.word(T.ok, T.surface, T) : T.onSurface, [x, y] = to(at), [front, back, side] = o.sh.map(v => v * s);
     const arrow = (x, y, a, r) => { g.save(); g.translate(x, y); g.rotate(a); g.beginPath(); g.moveTo(-r, r * .7); g.lineTo(0, -r * .9); g.lineTo(r, r * .7); g.fill(); g.restore(); };
     const disc = (x, y, r) => { g.fillStyle = C; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.fillStyle = T.surface; }, a = -at[2] * Math.PI / 1800;
     g.fillStyle = C + "33"; g.strokeStyle = C; g.lineWidth = on ? 3 : 2;

@@ -10,9 +10,9 @@
 <style>
 @font-face{font-family:Inter;src:url(/font) format("woff2");font-weight:100 900;font-display:swap}
 @font-face{font-family:Grotesk;src:url(/font2) format("woff");font-weight:700;font-display:swap}
-:root{--bg:#181816;--surface:#242626;--ink:#E8E6E6;--muted:#8E8E93;--chip:#C7C5C5;--accent:#E8E6E6;--primary:#E8E6E6;--onPrimary:#181816;--caution:#FFB547;--obstacle:#3A3A38;--stop:#FF6B5B;--onStop:#181816;--ok:#2EC4B6;--onSurface:#E8E6E6;--display:Inter;--dw:600}
+:root{--bg:#181816;--surface:#242626;--ink:#E8E6E6;--muted:#8E8E93;--chip:#C7C5C5;--accent:#E8E6E6;--primary:#E8E6E6;--onPrimary:#181816;--caution:#FFB547;--obstacle:#3A3A38;--stop:#FF6B5B;--onStop:#181816;--ok:#2EC4B6;--onSurface:#E8E6E6;--onBg:#E8E6E6;--mutedS:#8E8E93;--okS:#2EC4B6;--okBg:#2EC4B6;--cautionS:#FFB547;--cautionBg:#FFB547;--display:Inter;--dw:600}
 *{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-html,body{height:100%;overflow:hidden;overscroll-behavior:none;background:var(--bg);color:var(--ink);font:400 17px/1.35 Inter,system-ui,sans-serif;letter-spacing:-.01em}
+html,body{height:100%;overflow:hidden;overscroll-behavior:none;background:var(--bg);color:var(--onBg);font:400 17px/1.35 Inter,system-ui,sans-serif;letter-spacing:-.01em}
 button{font:inherit;letter-spacing:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer;touch-action:manipulation}
 button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 [hidden]{display:none!important}
@@ -23,13 +23,13 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .head{height:44px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 8px}
 .title{font:var(--dw) 22px var(--display)}
 .link{color:var(--muted);height:44px;padding:0 4px}
-.gear{width:44px;height:44px;border-radius:22px;background:var(--surface);color:var(--muted);display:grid;place-items:center}
+.gear{width:44px;height:44px;border-radius:22px;background:var(--surface);color:var(--mutedS);display:grid;place-items:center}
 .tools{display:flex;align-items:center;gap:16px}
 .batt{display:flex;align-items:center;gap:8px;color:var(--muted);font-weight:500}
 .batt i{width:26px;height:13px;border:1.5px solid var(--muted);border-radius:4px;padding:1.5px;position:relative}
 .batt i:after{content:"";position:absolute;right:-4.5px;top:3px;width:2.5px;height:4px;border-radius:1px;background:var(--muted)}
 .batt b{display:block;height:100%;border-radius:1.5px;background:var(--ink)}
-.batt.low,.batt.low i{color:var(--caution);border-color:var(--caution)}.batt.low b{background:var(--caution)}
+.batt.low,.batt.low i{color:var(--cautionBg);border-color:var(--cautionBg)}.batt.low b{background:var(--cautionBg)}
 .big{font:var(--dw) 40px/1.08 var(--display);letter-spacing:-.025em;text-wrap:balance}
 .sub{color:var(--muted);margin-top:8px;min-height:46px;text-wrap:pretty}
 .words{padding:0 8px;flex:none}
@@ -61,9 +61,9 @@ svg.i{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke
 #card{left:232px;top:84px;width:380px;height:224px;border-radius:16px;background:var(--surface);color:var(--onSurface);overflow:hidden}
 #card canvas{position:absolute;inset:0;width:100%;height:100%}
 #spd{position:absolute;left:20px;top:14px;font:var(--dw) 34px var(--display);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
-#spd small{font:400 14px Inter;color:var(--muted);margin-left:5px;letter-spacing:0}
+#spd small{font:400 14px Inter;color:var(--mutedS);margin-left:5px;letter-spacing:0}
 .chip{height:44px;padding:0 20px;border-radius:22px;background:var(--surface);color:var(--onSurface);font-weight:500;font-size:16px;white-space:nowrap;flex:none}
-.chip.on{background:var(--ink);color:var(--bg)}
+.chip.on{background:var(--onBg);color:var(--bg)}
 .chip.off{opacity:.4}
 .sl{position:relative;flex:1;height:44px;border-radius:22px;background:var(--surface);color:var(--onSurface);overflow:hidden;touch-action:none;cursor:pointer}
 .sl:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
@@ -73,8 +73,8 @@ svg.i{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .sw{display:flex;align-items:center;justify-content:space-between;padding:0 10px 0 18px;touch-action:none}
 .sw i{width:46px;height:28px;border-radius:14px;background:var(--ok);padding:3px;transition:background .16s}
 .sw i:after{content:"";display:block;width:22px;height:22px;border-radius:11px;background:var(--bg);transform:translateX(18px);transition:transform .16s,background .16s}
-.sw[aria-checked=false]{color:var(--caution)}.sw[aria-checked=false] i{background:var(--obstacle)}.sw[aria-checked=false] i:after{transform:none;background:var(--caution)}
-#warn{left:636px;top:76px;width:192px;height:64px;font-weight:600;font-size:15px;line-height:1.3;color:var(--caution);text-align:center;display:grid;align-content:center}
+.sw[aria-checked=false]{color:var(--cautionS)}.sw[aria-checked=false] i{background:var(--obstacle)}.sw[aria-checked=false] i:after{transform:none;background:var(--caution)}
+#warn{left:636px;top:76px;width:192px;height:64px;font-weight:600;font-size:15px;line-height:1.3;color:var(--cautionBg);text-align:center;display:grid;align-content:center}
 /* settings */
 .lbl{display:flex;justify-content:space-between;padding:0 8px;margin:24px 0 10px;font-weight:600;font-size:18px;flex:none}
 .lbl b{font-weight:500;color:var(--muted);font-variant-numeric:tabular-nums}
@@ -85,7 +85,7 @@ svg.i{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke
 /* draw */
 #map{flex:1;min-height:0;margin:8px 0 12px;border-radius:16px;background:var(--surface);position:relative;overflow:hidden;touch-action:none}
 #map canvas{position:absolute;inset:0;width:100%;height:100%}
-#map .note{position:absolute;left:0;right:0;top:32%;text-align:center;color:var(--muted);padding:0 40px;pointer-events:none}
+#map .note{position:absolute;left:0;right:0;top:32%;text-align:center;color:var(--mutedS);padding:0 40px;pointer-events:none}
 .chips{display:flex;gap:8px;overflow-x:auto;margin:0 -16px 16px;padding:0 16px;scrollbar-width:none;flex:none}
 #draw .big{font-size:34px}#draw .sub{min-height:46px}
 #mname{display:flex;align-items:center;gap:6px;height:44px;margin-top:-6px;padding:0 8px;flex:none;align-self:flex-start;max-width:100%;color:var(--muted);font-weight:500}
@@ -99,13 +99,13 @@ svg.i{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke
 #list .use{flex:1;min-width:0;min-height:68px;padding:10px 0 10px 16px;text-align:left;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:12px}
 #list .use span{font-weight:600;font-size:18px}
 #list .use small{grid-area:2/1}
-#list .use b{grid-area:1/2/3/3;font-weight:500;font-size:14px;color:var(--ok)}
-#list .use small{font-size:14px;color:var(--muted)}
-#list .more{width:56px;flex:none;padding-bottom:10px;font-weight:600;font-size:20px;color:var(--muted)}
+#list .use b{grid-area:1/2/3/3;font-weight:500;font-size:14px;color:var(--okS)}
+#list .use small{font-size:14px;color:var(--mutedS)}
+#list .more{width:56px;flex:none;padding-bottom:10px;font-weight:600;font-size:20px;color:var(--mutedS)}
 #list .acts{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:0 12px 12px}
 #list .acts.name{grid-template-columns:minmax(0,1fr) auto}
-#list .row .chip:not(.on){background:var(--bg);color:var(--ink)}
-#list .row input{font:inherit;letter-spacing:inherit;color:var(--ink);background:var(--bg);border:0;border-radius:22px;height:44px;width:100%;padding:0 18px;-webkit-user-select:text;user-select:text}
+#list .row .chip:not(.on){background:var(--bg);color:var(--onBg)}
+#list .row input{font:inherit;letter-spacing:inherit;color:var(--onBg);background:var(--bg);border:0;border-radius:22px;height:44px;width:100%;padding:0 18px;-webkit-user-select:text;user-select:text}
 #list .row input:focus{outline:2px solid var(--accent)}
 #mnote{min-height:30px;flex:none}
 #maps .bar{margin-top:8px}
@@ -178,7 +178,8 @@ const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const THEMES=Theme.builtin;
 let T=THEMES.appy,theme="appy";
 function setTheme(n){if(n===theme||!THEMES[n])return;theme=n;T=THEMES[n];
-  for(const k in T)document.documentElement.style.setProperty("--"+k,T[k]);
+  const v={...T};for(const k of["ok","caution"]){v[k+"S"]=Theme.word(T[k],T.surface,T);v[k+"Bg"]=Theme.word(T[k],T.bg,T)}     // coloured words: on menus, on the background
+  for(const k in v)document.documentElement.style.setProperty("--"+k,v[k]);
   const g=n.startsWith("fifi");document.documentElement.style.setProperty("--display",g?"Grotesk":"Inter");document.documentElement.style.setProperty("--dw",g?700:600);redraw=true}
 
 // ---- her face, the same boxes as head/main/face.c ----
@@ -436,7 +437,7 @@ function shapes(g,v,k){if(!has()||!def)return;
     g.strokeStyle=T.caution;g.lineWidth=6;g.beginPath();desks.forEach(r=>quad(r));g.stroke();g.restore()}
   g.fillStyle=T.chip;for(const r of def.rects)if(r.k===2){g.beginPath();quad(r);g.fill()}
   for(const l of def.lines)line(g,v,l.p,l.k===2?T.chip:T.caution,Math.max(3,(l.k===2?20:8)*k))}
-const markStarts=(g,v,deg)=>{for(const[c,p]of Object.entries(starts()))mark(g,v.to(p),c,T.muted,T.surface,(deg-p[2]/10)*Math.PI/180)};
+const markStarts=(g,v,deg)=>{for(const[c,p]of Object.entries(starts()))mark(g,v.to(p),c,T.mutedS,T.surface,(deg-p[2]/10)*Math.PI/180)};
 // her dock from above, open where she comes out (cad/dock.scad): the docked place is the middle
 const theDock=()=>has()&&def&&def.dock||null;
 function drawDock(g,v,k,deg,c){const d=theDock();if(!d)return;const[x,y]=v.to(d);
@@ -604,9 +605,9 @@ function drawMap(){
     g.fillStyle=c;g.beginPath();g.arc(...e,10,0,7);g.fill();g.fillStyle=T.surface;g.beginPath();g.arc(...e,4.5,0,7);g.fill()}
   if(tool==="spot"&&B){if(!ran){g.setLineDash([2,12]);line(g,v,[me,B],T.ok,5);g.setLineDash([])}else if(running())line(g,v,plan,T.muted,5)}
   if(ran)line(g,v,ran,T.ok,9);
-  if(tool==="spot"&&B&&goal!==DOCK)mark(g,v.to(B),goal||spotName(),T.ok,T.surface);
+  if(tool==="spot"&&B&&goal!==DOCK)mark(g,v.to(B),goal||spotName(),Theme.word(T.ok,T.surface,T),T.surface);
   if(!astray())robot(g,...v.to(me),me[2]-eye[2],Math.max(k,.17));
-  const p=lost()&&onto!==DOCK&&spotOf(onto);if(p)mark(g,v.to(p),onto,T.ok,T.surface,(eye[2]-p[2]/10)*Math.PI/180)}      // where to put her
+  const p=lost()&&onto!==DOCK&&spotOf(onto);if(p)mark(g,v.to(p),onto,Theme.word(T.ok,T.surface,T),T.surface,(eye[2]-p[2]/10)*Math.PI/180)}      // where to put her
 
 // ---- the list of her maps. Names are what somebody typed: text, never HTML ----
 let openRow=null,naming=null,sure=0,working=false,editing=false,listFor="";     // naming: what's typed for a new name

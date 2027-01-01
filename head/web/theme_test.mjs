@@ -15,7 +15,7 @@ const TODAY = {
   "system": { bg: "#000000", surface: "#1C1C1E", ink: "#F5F5F7", muted: "#8E8E93", chip: "#D1D1D6", accent: "#64A8FF", primary: "#F5F5F7", onPrimary: "#000000", caution: "#FFD60A", obstacle: "#3A3A3C", stop: "#C4251C", onStop: "#FFFFFF", ok: "#64A8FF" },
 };
 check("five built in", same(Object.keys(T.builtin).sort(), Object.keys(TODAY).sort()), Object.keys(T.builtin));
-for (const [id, c] of Object.entries(TODAY)) check(id + ": as it was, menus' words in the eyes' colour", same(T.builtin[id], { ...c, onSurface: c.ink }), T.builtin[id]);
+for (const [id, c] of Object.entries(TODAY)) check(id + ": as it was, words in the eyes' and the grey colour", same(T.builtin[id], { ...c, onSurface: c.ink, onBg: c.ink, mutedS: c.muted }), T.builtin[id]);
 
 // ---- against theme.c ----
 const here = path.dirname(fileURLToPath(import.meta.url)), tmp = fs.mkdtempSync(path.join(os.tmpdir(), "fifi-theme-"));
@@ -32,21 +32,24 @@ const seed = +process.env.SEED || Date.now() % 100000; console.log("seed", seed)
 let r = seed; const byte = () => (r = (Math.imul(r, 1664525) + 1013904223) >>> 0) >>> 24;
 const sets = [...SIX, "00".repeat(18), "FF".repeat(18), "80".repeat(18), ...Array.from({ length: 1000 }, () => Array.from({ length: 18 }, () => byte().toString(16).padStart(2, "0")).join("").toUpperCase())];
 const hers = c("make", sets.join("\n") + "\n");
-const mine = h => { const m = T.make(six(h)); return [m.bg, m.ink, m.muted, m.accent, m.caution, m.surface, m.primary, m.onPrimary, m.ok, m.onSurface].map(v => v.slice(1) + " ").join("") + +T.dimEyes(six(h)); };
+const mine = h => { const m = T.make(six(h)); return [m.bg, m.ink, m.muted, m.accent, m.caution, m.surface, m.primary, m.onPrimary, m.ok, m.onSurface, m.onBg, m.mutedS].map(v => v.slice(1) + " ").join("") + +T.dimEyes(six(h)); };
 const differ = sets.filter((h, i) => mine(h) !== hers[i]);
 check("the same bytes as her theme.c, 1000 random sets", hers.length === sets.length && differ.length === 0, differ.length, differ[0], differ[0] && mine(differ[0]), hers[sets.indexOf(differ[0])]);
 check("  small letters in, capitals out", same(T.make(six("abcdef".repeat(6))), T.make(six("ABCDEF".repeat(6)))));
 
 // ---- the phone's own ones, and what can be read ----
 const Y = h => { const [R, G, B] = h.slice(1).match(/../g).map(v => parseInt(v, 16)); return (54 * R + 183 * G + 19 * B) >> 8; };
-const keys = ["bg", "surface", "ink", "muted", "chip", "accent", "primary", "onPrimary", "caution", "obstacle", "stop", "onStop", "ok", "onSurface"];
-const unread = sets.filter(h => { const m = T.make(six(h)); return ![["muted", "bg"], ["onSurface", "surface"], ["onPrimary", "primary"], ["onStop", "stop"]].every(([w, on]) => Math.abs(Y(m[w]) - Y(m[on])) >= 70); });
-check("every set: muted, menus', buttons' and Stop's words can be read", unread.length === 0, unread.length, unread[0]);
+const keys = ["bg", "surface", "ink", "muted", "chip", "accent", "primary", "onPrimary", "caution", "obstacle", "stop", "onStop", "ok", "onSurface", "onBg", "mutedS", "own"];
+const unread = sets.filter(h => { const m = T.make(six(h)); return ![["muted", "bg"], ["onBg", "bg"], ["mutedS", "surface"], ["onSurface", "surface"], ["onPrimary", "primary"], ["onStop", "stop"]].every(([w, on]) => Math.abs(Y(m[w]) - Y(m[on])) >= 70); });
+check("every set: words on the background, menus, buttons and Stop can be read", unread.length === 0, unread.length, unread[0]);
 const m = T.make(six("000000" + "FFFFFF" + "640000" + "00FF00" + "0000FF" + "FFFF00"));
-check("all 14 colours, Stop stays red", same(Object.keys(m).sort(), [...keys].sort()) && m.stop === "#C4251C" && m.onStop === "#FFFFFF", m);
+check("all 16 colours, marked as an own one, Stop stays red", m.own === true && same(Object.keys(m).sort(), [...keys].sort()) && m.stop === "#C4251C" && m.onStop === "#FFFFFF", m);
 check("  chip = background 20, eyes 80; obstacle = menus 86, eyes 14", m.chip === "#CCCCCC" && m.obstacle === "#7A2424", m.chip, m.obstacle);
 const g = (bg, eye) => { const h = v => "#" + v.toString(16).padStart(2, "0").repeat(3); return [h(bg), h(eye), h(0), h(0), h(0), h(0)]; };
 check("dimEyes: under 60 apart, darker or lighter", T.dimEyes(g(0, 59)) && !T.dimEyes(g(0, 60)) && T.dimEyes(g(200, 141)) && !T.dimEyes(g(200, 140)));
+const own = T.make(g(0, 255));
+check("coloured words, built in: as they are", T.word("#101010", "#101010", T.builtin.appy) === "#101010" && T.word("#101010", "#101010") === "#101010");
+check("  own: 70 apart stays, 69 is white on dark, black on light", T.word("#464646", "#000000", own) === "#464646" && T.word("#454545", "#000000", own) === "#FFFFFF" && T.word("#C8C8C8", "#C8C8C8", own) === "#000000");
 const file = fs.readFileSync(path.join(here, "theme.js"), "utf8");
 check("goes into the page", !/<\/script|<!--/i.test(file));
 

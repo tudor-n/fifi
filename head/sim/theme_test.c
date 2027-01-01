@@ -38,8 +38,8 @@ static void print_six(const six_t *s) { for (int i = 0; i < 18; i++) printf("%02
 static void print_made(const six_t *s)
 {
     theme_t t = theme_make(s);
-    const uint32_t v[] = {t.bg, t.eye, t.muted, t.accent, t.caution, t.surface, t.primary, t.on_primary, t.ok, t.on_surface};
-    for (int i = 0; i < 10; i++) printf("%06X ", (unsigned)v[i]);
+    const uint32_t v[] = {t.bg, t.eye, t.muted, t.accent, t.caution, t.surface, t.primary, t.on_primary, t.ok, t.on_surface, t.on_bg, t.muted_s};
+    for (int i = 0; i < 12; i++) printf("%06X ", (unsigned)v[i]);
     printf("%d\n", theme_dim_eyes(s));
 }
 
@@ -51,7 +51,8 @@ static int readable(const six_t *s)              // the six are kept, and what's
     return t.bg == rgb(s->c[0]) && t.eye == rgb(s->c[1]) && t.surface == rgb(s->c[2]) && t.primary == rgb(s->c[3])
         && t.accent == rgb(s->c[4]) && t.caution == rgb(s->c[5]) && t.ok == t.accent
         && abs(Y(t.muted) - Y(t.bg)) >= 70 && abs(Y(t.on_surface) - Y(t.surface)) >= 70 && abs(Y(t.on_primary) - Y(t.primary)) >= 70
-        && (abs(Y(t.eye) - Y(t.surface)) < 70 || t.on_surface == t.eye);
+        && abs(Y(t.on_bg) - Y(t.bg)) >= 70 && abs(Y(t.muted_s) - Y(t.surface)) >= 70 && t.own
+        && (abs(Y(t.eye) - Y(t.surface)) < 70 || t.on_surface == t.eye) && (abs(Y(t.eye) - Y(t.bg)) < 70 || t.on_bg == t.eye);
 }
 static six_t grey(int bg, int eye) { six_t s; memset(&s, bg, sizeof s); memset(s.c[1], eye, 3); return s; }
 
@@ -69,8 +70,9 @@ int main(int argc, char **argv)
     for (int i = 0; i < 5; i++) {
         char w[80];
         const char *id = theme_at(i, &t);
-        snprintf(w, sizeof w, "%s: as it was, menus' words in the eyes' colour", ID[i]);
-        check(w, !strcmp(id, ID[i]) && !memcmp(&t, TODAY[i], sizeof TODAY[i]) && t.on_surface == t.eye);
+        snprintf(w, sizeof w, "%s: as it was, words in the eyes' and the grey colour", ID[i]);
+        check(w, !strcmp(id, ID[i]) && !memcmp(&t, TODAY[i], sizeof TODAY[i]) && t.on_surface == t.eye && t.on_bg == t.eye
+              && t.muted_s == t.muted && !t.own);
         snprintf(w, sizeof w, "  set by its name, TH and theme_name follow");
         memset(&TH, 0, sizeof TH);
         check(w, theme_set(ID[i]) && !memcmp(&TH, &t, sizeof t) && !strcmp(theme_name(), ID[i]));
@@ -97,6 +99,22 @@ int main(int argc, char **argv)
     ok = 1;
     for (int g = 0; g < 256; g++) { s = grey(g, g); ok &= readable(&s); }
     check("all six the same grey, any grey", ok);
+
+    // coloured words: in a built-in theme as they are, in an own one black or white where they couldn't be read
+    theme_set("appy");
+    check("built in: a coloured word stays, whatever it's on", theme_word(0x101010, 0x101010) == 0x101010 && theme_word(TH.ok, TH.ok) == TH.ok);
+    s = grey(0, 255); TH = theme_make(&s);
+    check("own: 70 apart stays", theme_word(0x464646, 0x000000) == 0x464646 && theme_word(0x000000, 0x464646) == 0x000000);
+    check("own: 69 apart is white on dark, black on light", theme_word(0x454545, 0x000000) == 0xFFFFFF && theme_word(0xC8C8C8, 0xC8C8C8) == 0x000000);
+
+    // rounding an own one to what her panel shows
+    theme_t p = theme_make(&(six_t){{{0x18, 0x18, 0x16}, {0xE8, 0xE6, 0xE6}, {0x24, 0x26, 0x26}, {0xE8, 0xE6, 0xE6}, {0x2E, 0xC4, 0xB6}, {0xFF, 0xB5, 0x47}}});
+    theme_panel(&p);
+    check("rounded like the built-in ones, still an own one", p.bg == TODAY[0][0] && p.eye == TODAY[0][1] && p.accent == TODAY[0][3]
+          && p.caution == TODAY[0][4] && p.surface == TODAY[0][5] && p.on_bg == p.eye && p.own == 1);
+    theme_t q = p;
+    theme_panel(&q);
+    check("  twice is the same as once", !memcmp(&p, &q, sizeof p));
 
     s = grey(0, 59); ok = theme_dim_eyes(&s);
     s = grey(0, 60); ok &= !theme_dim_eyes(&s);
