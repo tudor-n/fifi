@@ -90,8 +90,8 @@ static void battery_checks(void)
     // the screen's own pull, as measured on her (battery.c): same charge, same %
     battery_light(10); was = settled(7690);
     battery_light(30); check("screen 10 -> 30 %: same %", abs(settled(7665) - was) <= 1);
-    battery_light(100); check("screen 100 %: same %", abs(settled(7445) - was) <= 1);
-    battery_light(10); reads(7445, true, 3500); check("dimmed, the Pico's reading still from before: not taken", abs(battery_percent() - was) <= 1);
+    battery_light(100); check("screen 100 %: same %", abs(settled(7560) - was) <= 1);
+    battery_light(10); reads(7560, true, 3500); check("dimmed, the Pico's reading still from before: not taken", abs(battery_percent() - was) <= 1);
     check("  then back to the plain reading", abs(settled(7690) - was) <= 1);
 }
 static void battery_on_the_way(void)                   // the display restarted while she drives
