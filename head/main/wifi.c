@@ -35,28 +35,45 @@ static void put(wifi_what w, const char *ip)
 }
 
 // ---- home: keeps trying forever, all known networks in turn ----
-esp_timer_handle_t calm_t;                              // also net.c's
-static esp_timer_handle_t retry_t;
+static esp_timer_handle_t retry_t, calm_t;
 static unsigned net_i, fails;
 static bool sta_up;                                     // seen its start: what comes before is left over from the last time
-static void join(void *a)
+#define APART __attribute__((noinline))                 // the event task has 2.3 KB of stack: no wifi_config_t on it while something is logged
+static APART esp_err_t ask(void)
 {
-    if (spot(st.what)) return;                          // the timer was just going off as she left
     wifi_config_t c = {0};
     strncpy((char *)c.sta.ssid, nets[net_i].ssid, sizeof c.sta.ssid);
     strncpy((char *)c.sta.password, nets[net_i].pass, sizeof c.sta.password);
     c.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
     c.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
     c.sta.pmf_cfg.capable = true;
-    esp_wifi_set_config(WIFI_IF_STA, &c);
-    esp_wifi_connect();
+    esp_err_t e = esp_wifi_set_config(WIFI_IF_STA, &c);
+    return e == ESP_OK ? esp_wifi_connect() : e;
+}
+static inline __attribute__((always_inline)) void missed(int reason)      // not joined: again a little later, after three times the next network
+{
+    if (++fails % 3 == 0) net_i = (net_i + 1) % N_NETS;
+    ESP_LOGW(TAG, "WiFi lost / not joined, reason %d, try %u", reason, fails);
+    esp_timer_stop(retry_t);
+    esp_timer_start_once(retry_t, (fails < 5 ? 1 : 10) * 1000000LL);
+}
+static void join(void *a)
+{
+    if (spot(st.what)) return;                          // the timer was just going off as she left
+    esp_err_t e = ask();
+    if (e != ESP_OK) missed(e);                         // no event comes for this one
 }
 static void calm(void *a) { esp_wifi_set_ps(WIFI_PS_MIN_MODEM); }
+void wifi_awake(void)
+{
+    esp_wifi_set_ps(WIFI_PS_NONE);
+    esp_timer_stop(calm_t);
+    esp_timer_start_once(calm_t, 60 * 1000000LL);
+}
 
 // ---- home <-> her own network. All of it in the event task: wifi_hotspot() only sets want and wakes it ----
 static esp_timer_handle_t step_t;                       // made with the first "on", like the password and the interface: at home nothing is different
-static int64_t until;                                   // her network has to be there by then
-static bool down;                                       // home WiFi didn't even start: again in 5 s
+static int64_t until;                                   // what she's starting, her network or the home WiFi, has to be there by then
 static void wake(void *a)
 {
     if (esp_event_post(WIFI_EVENT, EV_CHANGE, NULL, 0, 0) != ESP_OK) esp_timer_start_once(step_t, 50000);      // the queue is full
@@ -68,14 +85,15 @@ static void wake_in(int64_t us)
 }
 static void home(void)
 {
-    esp_wifi_stop();
     sta_up = false;
+    until = esp_timer_get_time() + PATIENCE;            // no start event by then, or no start at all: change() comes here again
+    wake_in(PATIENCE);
+    if (want) wake_in(0);                               // flipped just now: that wake-up may have been the one replaced
+    esp_timer_stop(retry_t);
+    esp_wifi_stop();
     net_i = fails = 0;
-    down = esp_wifi_set_mode(WIFI_MODE_STA) != ESP_OK || esp_wifi_start() != ESP_OK;     // its start event joins
-    if (down) {
-        ESP_LOGE(TAG, "the home WiFi didn't start, again in 5 s");
-        wake_in(PATIENCE);
-    } else calm(NULL);
+    if (esp_wifi_set_mode(WIFI_MODE_STA) != ESP_OK || esp_wifi_start() != ESP_OK) ESP_LOGE(TAG, "the home WiFi didn't start, again in 5 s");
+    calm(NULL);
 }
 static void failed(const char *why)
 {
@@ -99,10 +117,10 @@ static esp_err_t spot_interface(void)                   // not esp_netif_create_
     else esp_netif_destroy_default_wifi(n);
     return e;
 }
-#define APART __attribute__((noinline))                 // the event task has 2.3 KB of stack: on_event() itself stays as small as it was
 static APART esp_err_t spot_config(void)
 {
-    wifi_config_t c = {.ap = {.ssid = SPOT_NAME, .ssid_len = strlen(SPOT_NAME), .channel = 6, .authmode = WIFI_AUTH_WPA2_PSK, .max_connection = 2}};
+    wifi_config_t c = {.ap = {.ssid = SPOT_NAME, .ssid_len = strlen(SPOT_NAME), .channel = 6, .authmode = WIFI_AUTH_WPA2_PSK, .max_connection = 2,
+                              .pairwise_cipher = WIFI_CIPHER_TYPE_CCMP}};       // left at 0 it also takes the old TKIP
     strlcpy((char *)c.ap.password, wifi_password(), sizeof c.ap.password);
     return esp_wifi_set_config(WIFI_IF_AP, &c);
 }
@@ -113,7 +131,6 @@ static void open_spot(void)
     until = esp_timer_get_time() + PATIENCE;
     esp_timer_stop(retry_t);
     esp_wifi_stop();
-    down = false;
     esp_err_t e = spot_interface();
     if (e == ESP_OK) e = esp_wifi_set_mode(WIFI_MODE_AP);
     if (e == ESP_OK) e = spot_config();
@@ -123,8 +140,8 @@ static void open_spot(void)
 }
 static APART void change(void)
 {
+    int64_t left = until - esp_timer_get_time();
     if (st.what == W_SPOT_START) {                      // under way: a flip waits for its end
-        int64_t left = until - esp_timer_get_time();
         if (left > 0) wake_in(left);
         else failed("no answer");
     } else if (want && st.what != W_SPOT) open_spot();
@@ -132,7 +149,10 @@ static APART void change(void)
         ESP_LOGI(TAG, "closing her own network");
         put(W_HOME_SEARCH, "-");
         home();
-    } else if (down) home();
+    } else if (st.what != W_SPOT && !sta_up) {          // on the way home
+        if (left > 0) wake_in(left);
+        else home();
+    }
 }
 
 static void on_event(void *a, esp_event_base_t base, int32_t id, void *data)
@@ -142,10 +162,7 @@ static void on_event(void *a, esp_event_base_t base, int32_t id, void *data)
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START && at_home) { sta_up = true; join(NULL); }
     else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED && at_home && sta_up) {
         put(st.what == W_SPOT_FAILED ? W_SPOT_FAILED : W_HOME_SEARCH, "-");
-        if (++fails % 3 == 0) net_i = (net_i + 1) % N_NETS;
-        ESP_LOGW(TAG, "WiFi lost / not joined, reason %d, try %u", ((wifi_event_sta_disconnected_t *)data)->reason, fails);
-        esp_timer_stop(retry_t);
-        esp_timer_start_once(retry_t, (fails < 5 ? 1 : 10) * 1000000LL);
+        missed(((wifi_event_sta_disconnected_t *)data)->reason);
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP && at_home && sta_up) {
         char ip[16];
         fails = 0;
@@ -183,13 +200,18 @@ void wifi_tick(void)
 }
 
 // ---- the switch ----
-bool wifi_hotspot_ok(void) { return ready && !net_on_trial(); }        // on trial: nobody could confirm it from the PC, she'd fall back to the old one
+bool wifi_hotspot_ok(void) { return ready && !net_on_trial() && !net_updating(); }       // on trial: nobody could confirm it from the PC, she'd fall back to the old one
 void wifi_hotspot(bool on)
 {
     if (on && !wifi_hotspot_ok()) { ESP_LOGW(TAG, "her own network: not now"); return; }
     if (!step_t) {
         const esp_timer_create_args_t a = {.callback = wake, .name = "hotspot"};
-        if (!on) return;
+        if (!on) {                                      // never was on. If that had failed (below), that's over now
+            portENTER_CRITICAL(&mux);
+            if (st.what == W_SPOT_FAILED) st.what = st.ip[0] == '-' ? W_HOME_SEARCH : W_HOME;
+            portEXIT_CRITICAL(&mux);
+            return;
+        }
         if (esp_timer_create(&a, &step_t) != ESP_OK) {
             ESP_LOGE(TAG, "her own network: no memory");
             portENTER_CRITICAL(&mux);
@@ -233,5 +255,6 @@ void wifi_start(void)
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_start());
     if (!store_spot_load(pass) || !easy(pass)) pass[0] = 0;
+    until = esp_timer_get_time() + PATIENCE;
     ready = true;
 }

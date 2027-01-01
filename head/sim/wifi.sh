@@ -1,6 +1,7 @@
 #!/bin/sh
 # Home WiFi or her own network (wifi.c) on the PC with a pretend WiFi. ./wifi.sh [BUILD_DIR]
 # TODAY=<commit> ./wifi.sh: what net.c of that commit did before wifi.c, for wifi_today.txt (made from 5dd12b7)
+# Then update_test.c: when net.c says an update is coming in (the switch is off meanwhile).
 # wifi.c is copied next to a made-up secrets.h and ../main is on no path: the real one can't get in.
 set -e
 cd "$(dirname "$0")"; B=${1:-$(mktemp -d)}; rm -rf "$B/wifi"; mkdir -p "$B/wifi"; B=$B/wifi
@@ -21,4 +22,7 @@ else
     cp ../main/wifi.c ../main/wifi.h ../main/net.h ../main/store.h ../main/settings.h "$B"
     $CC "$B/wifi_test.c" "$B/wifi.c" -o "$B/wifi_test"
 fi
-cd "$B" && ./wifi_test
+[ -n "$TODAY" ] || { sed -n '/^static bool ota_in/,/^bool net_updating/p; /^static esp_err_t h_ota/,/^static esp_err_t h_confirm/p; /^static esp_err_t h_enter/,/^static esp_err_t h_face/p; /^static esp_err_t h_body/,/^}/p' ../main/net.c |
+    sed '/^static esp_err_t h_confirm/d; /^static esp_err_t h_face/d' > "$B/net_update.inc"
+    $CC update_test.c -o "$B/update_test"; }
+cd "$B" && ./wifi_test && { [ -n "$TODAY" ] || ./update_test; }

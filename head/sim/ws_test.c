@@ -10,6 +10,7 @@
 #include "map.h"
 #include "maps.h"
 #include "settings.h"
+#include "wifi.h"
 
 // ---- what they need from ESP-IDF
 typedef int esp_err_t;
@@ -18,10 +19,6 @@ typedef int esp_err_t;
 #define ESP_LOGW(tag, ...) (void)(tag)
 #define MALLOC_CAP_SPIRAM 0
 #define heap_caps_malloc(n, c) malloc(n)
-#define WIFI_PS_NONE 0
-#define esp_wifi_set_ps(x) (void)0
-#define esp_timer_stop(t) (void)0
-#define esp_timer_start_once(t, us) (void)0
 #define HTTP_GET 1
 typedef enum { HTTPD_WS_TYPE_CONTINUE, HTTPD_WS_TYPE_TEXT, HTTPD_WS_TYPE_BINARY } httpd_ws_type_t;
 typedef struct { bool final, fragmented; httpd_ws_type_t type; uint8_t *payload; size_t len; } httpd_ws_frame_t;
@@ -98,8 +95,10 @@ maps_state_t maps_state(void) { return (maps_state_t){.cur = 4, .rev = 65535, .l
 static int face_now(void) { return 1; }
 static int battery_percent(void) { return 50; }
 static const char *theme_name(void) { return "appy"; }
-static const char *TAG = "net", *ip = "192.168.1.5";
-static bool log_unused(void) { return TAG && ip; }
+void wifi_awake(void) { }
+wifi_state_t wifi_state(void) { return (wifi_state_t){W_HOME, 0, "192.168.1.5"}; }
+static const char *TAG = "net";
+static bool log_unused(void) { return TAG; }
 
 #include "net_ws.inc"
 

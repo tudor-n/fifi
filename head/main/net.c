@@ -89,9 +89,11 @@ void net_early(void)
     }
 }
 
-// ---- WiFi: wifi.c ----
-extern esp_timer_handle_t calm_t;       // going off: back to saving power
-#define ip wifi_state().ip
+// ---- an update coming in: her WiFi stays as it is until it's through (wifi_hotspot) ----
+static bool ota_in;                     // for the display: from its first byte to the restart, or until it fails
+static uint32_t body_until;             // for the Pico, many short requests: 10 s after the last one, in seconds since she was switched on
+static void body_came(void) { body_until = esp_timer_get_time() / 1000000 + 11; }
+bool net_updating(void) { return ota_in || esp_timer_get_time() / 1000000 < body_until; }
 
 // ---- signed requests ----
 static char nonce[33];
@@ -119,9 +121,7 @@ static bool signed_ok(httpd_req_t *r, char sha[65])
     uint8_t d = 0;
     for (int i = 0; i < 64; i++) d |= want[i] ^ got[i];
     if (d) return false;
-    esp_wifi_set_ps(WIFI_PS_NONE);      // quick answers while the PC is working with her
-    esp_timer_stop(calm_t);
-    esp_timer_start_once(calm_t, 60 * 1000000LL);
+    wifi_awake();                       // quick answers while the PC is working with her
     return true;
 }
 static int recv_some(httpd_req_t *r, char *b, int n)
@@ -174,7 +174,7 @@ static esp_err_t h_status(httpd_req_t *r)
              "{\"app\":\"%s\",\"slot\":\"%s\",\"trial\":%s,\"up_s\":%lld,\"reset\":%d,\"ip\":\"%s\",\"rssi\":%d,"
              "\"theme\":\"%s\",\"heap\":%u,\"body\":{\"answers\":%s,\"online\":%s,\"state\":%d,\"mv\":%d,\"reads_ok\":%u,\"reads_bad\":%u,\"resent\":%u}}",
              sha, esp_ota_get_running_partition()->label, pending ? "true" : "false",
-             esp_timer_get_time() / 1000000, (int)esp_reset_reason(), ip, ap.rssi, theme_name(), (unsigned)esp_get_free_internal_heap_size(),
+             esp_timer_get_time() / 1000000, (int)esp_reset_reason(), wifi_state().ip, ap.rssi, theme_name(), (unsigned)esp_get_free_internal_heap_size(),
              b.answers ? "true" : "false", b.online ? "true" : "false", b.state, b.mv, b.ok, b.bad, b.resent);
     httpd_resp_set_type(r, "application/json");
     return httpd_resp_sendstr(r, s);
@@ -212,6 +212,7 @@ static esp_err_t h_ota(httpd_req_t *r)
     if (!b) return fail(r, "500 Internal Server Error", "no memory");
     if (esp_ota_begin(p, OTA_WITH_SEQUENTIAL_WRITES, &h) != ESP_OK) { free(b); return fail(r, "500 Internal Server Error", "can't start"); }
     ESP_LOGI(TAG, "receiving %u bytes into %s", (unsigned)r->content_len, p->label);
+    ota_in = true;
     mbedtls_sha256_context c;
     mbedtls_sha256_init(&c);
     mbedtls_sha256_starts(&c, 0);
@@ -229,8 +230,8 @@ static esp_err_t h_ota(httpd_req_t *r)
     free(b);
     hex(d, 32, is);
     if (!err && strcmp(is, sha)) err = "firmware damaged on the way";
-    if (err) { esp_ota_abort(h); return fail(r, "400 Bad Request", err); }
-    if (esp_ota_end(h) != ESP_OK || esp_ota_set_boot_partition(p) != ESP_OK) return fail(r, "400 Bad Request", "not a valid firmware");
+    if (err) { ota_in = false; esp_ota_abort(h); return fail(r, "400 Bad Request", err); }
+    if (esp_ota_end(h) != ESP_OK || esp_ota_set_boot_partition(p) != ESP_OK) { ota_in = false; return fail(r, "400 Bad Request", "not a valid firmware"); }
     ESP_LOGI(TAG, "new firmware in %s, restarting", p->label);
     httpd_resp_sendstr(r, "ok");
     restart_soon();
@@ -269,6 +270,7 @@ static esp_err_t h_enter(httpd_req_t *r)
     free(b);
     if (moving()) return fail(r, "409 Conflict", "she's moving");
     if (!link_enter_updater()) return fail(r, "409 Conflict", "the Pico didn't go into its updater (motors on, or no boot.py / updater.py?)");
+    body_came();
     return httpd_resp_sendstr(r, "ok");
 }
 static esp_err_t h_face(httpd_req_t *r)           // a face or a screen, see screens_command
@@ -291,6 +293,7 @@ static esp_err_t h_body(httpd_req_t *r)
     bool ok = true;
     for (size_t p = 0; p < r->content_len && ok;) {
         uint8_t len = b[p];
+        body_came();
         ok = len > 0 && len <= LINK_REQ && p + 1 + len <= r->content_len && n + 1 + LINK_ANS <= BODY_MAX * 2;
         int k = ok ? link_rpc(b + p + 1, len, o + n + 1) : -1;
         if (k < 0) { ok = false; break; }
@@ -299,6 +302,7 @@ static esp_err_t h_body(httpd_req_t *r)
         p += 1 + len;
         if (o[n - k] != 0) break;               // the Pico said no: stop here, the PC reads why
     }
+    body_came();
     free(b);
     httpd_resp_set_type(r, "application/octet-stream");
     if (!ok) httpd_resp_set_hdr(r, "X-Link", "lost");
@@ -333,7 +337,7 @@ static esp_err_t ws_check(httpd_req_t *r)
     httpd_req_get_hdr_value_str(r, "Host", host, sizeof host);
     httpd_req_get_hdr_value_str(r, "Origin", origin, sizeof origin);
     snprintf(want, sizeof want, "http://%s", host);
-    if ((!strcmp(host, ip) || !strcmp(host, "fifi.local")) && !strcmp(origin, want)) {
+    if ((!strcmp(host, wifi_state().ip) || !strcmp(host, "fifi.local")) && !strcmp(origin, want)) {
         // a phone whose WiFi goes in the middle of a message: another one's Stop waits for this one read. The other pages keep their 5 s
         const struct timeval t = {.tv_sec = 1};
         if (setsockopt(httpd_req_to_sockfd(r), SOL_SOCKET, SO_RCVTIMEO, &t, sizeof t)) ESP_LOGW(TAG, "WebSocket: no timeout set");
@@ -403,9 +407,7 @@ static esp_err_t h_ws(httpd_req_t *r)
     int64_t now = esp_timer_get_time();
     if (now - awake > 10000000) {                   // quick answers while a phone is there
         awake = now;
-        esp_wifi_set_ps(WIFI_PS_NONE);
-        esp_timer_stop(calm_t);
-        esp_timer_start_once(calm_t, 60 * 1000000LL);
+        wifi_awake();
     }
     if (bin) {                                      // "D" = save this map, "R" = save this line
         int i = -1;

@@ -1,5 +1,7 @@
 // Home WiFi or her own network on the PC: the real wifi.c with a pretend WiFi driver, event loop and timers. wifi.sh builds and runs it.
 // Each test runs in a process of its own: every one starts with her just switched on.
+// What it can't show: two tasks at once (here everything takes turns), ESP-IDF's own handlers for the same events, which come after
+// on_event(), the event task's small stack, and what the real driver does. That has to be tried on her.
 #include <stdarg.h>
 #include <sys/mman.h>
 #include <sys/wait.h>
@@ -11,13 +13,12 @@
 void wifi_start(void);
 const char *ip_then(void);
 esp_timer_handle_t *calm_then(void);
-#define calm_t (*calm_then())
+static void wifi_awake(void) { esp_wifi_set_ps(WIFI_PS_NONE); esp_timer_stop(*calm_then()); esp_timer_start_once(*calm_then(), 60 * S); }      // as net.c did it
 #define HER_IP ip_then()
 #else
 #include "net.h"
 #include "store.h"
 #include "wifi.h"
-extern esp_timer_handle_t calm_t;
 #define HER_IP wifi_state().ip
 #endif
 
@@ -135,7 +136,7 @@ void esp_netif_destroy_default_wifi(void *n) { ap_ifs--; ((esp_netif_t *)n)->att
 // ---- WiFi driver
 static wifi_mode_t mode = WIFI_MODE_NULL;
 static bool up, joined, silent;
-static int no_mode, no_config, no_start, no_sta;        // that many calls fail
+static int no_mode, no_config, no_start, no_sta, no_sta_config, no_connect, silent_sta;        // that many calls fail, or never answer
 static int64_t result = -1;                             // when a connect is through
 static char near[32] = "two", want[32];                 // the home network that's there, the one she's asking for
 static wifi_config_t ap;
@@ -164,6 +165,7 @@ esp_err_t esp_wifi_set_config(wifi_interface_t i, wifi_config_t *c)
     }
     note("config %s %s scan%d sort%d pmf%d%d", c->sta.ssid, c->sta.password, c->sta.scan_method, c->sta.sort_method, c->sta.pmf_cfg.capable, c->sta.pmf_cfg.required);
     if (mode != WIFI_MODE_STA) { wrongly("home config while her own network is on"); return ESP_ERR_WIFI_MODE; }
+    if (no_sta_config) { no_sta_config--; return ESP_FAIL; }
     snprintf(want, sizeof want, "%s", c->sta.ssid);
     return ESP_OK;
 }
@@ -178,7 +180,8 @@ esp_err_t esp_wifi_start(void)
         if (!silent) driver((ev_t){.base = WIFI_EVENT, .id = WIFI_EVENT_AP_START}, late + 100 * MS);
     } else {
         if (no_sta) { no_sta--; return ESP_ERR_NO_MEM; }
-        driver((ev_t){.base = WIFI_EVENT, .id = WIFI_EVENT_STA_START}, late);
+        if (silent_sta) silent_sta--;
+        else driver((ev_t){.base = WIFI_EVENT, .id = WIFI_EVENT_STA_START}, late);
     }
     up = true;
     return ESP_OK;
@@ -205,6 +208,7 @@ esp_err_t esp_wifi_connect(void)
     note("connect");
     if (mode != WIFI_MODE_STA) { wrongly("searches while her own network is on"); return ESP_ERR_WIFI_MODE; }
     if (!up) return ESP_FAIL;
+    if (no_connect) { no_connect--; return ESP_ERR_NO_MEM; }
     if (joined || result >= 0) wrongly("connects twice");
     result = now + (strcmp(want, near) ? 2500 * MS : 400 * MS);
     return ESP_OK;
@@ -252,9 +256,7 @@ static void day(void)
 {
     boot();
     run(30 * S);
-    esp_wifi_set_ps(WIFI_PS_NONE);              // net.c, while a phone or the PC is working with her
-    esp_timer_stop(calm_t);
-    esp_timer_start_once(calm_t, 60 * S);
+    wifi_awake();                               // net.c, while a phone or the PC is working with her
     run(35 * S); home_gone();
     run(19 * 60 * S); strcpy(near, "two");
     run(60 * S); home_gone(); run(2 * S); strcpy(near, "two");
@@ -266,8 +268,9 @@ int main(void) { day(); puts(trace); return wrong; }
 
 // ---- the rest of her. What's saved stays when she's switched off
 static struct { char spot[16], pass[16]; int saves; } *nvs;
-static bool trial, flash_bad;
+static bool trial, update, flash_bad;
 bool net_on_trial(void) { return trial; }
+bool net_updating(void) { return update; }
 bool store_spot_load(char pass[11]) { if (!nvs->spot[0]) return false; strlcpy(pass, nvs->spot, 11); return true; }
 bool store_spot_save(const char *pass) { nvs->saves++; if (flash_bad) return false; snprintf(nvs->spot, sizeof nvs->spot, "%s", pass); return true; }
 static uint32_t dice = 1;
@@ -312,7 +315,7 @@ static void t_on(void)
     check("on: says so at once, and the caller waits for nothing", is(W_SPOT_START) && has_ip("-") && !count("stop;") && !count("mode") && !count("start"));
     run(1 * S);
     check("  a second later her own network is there", spot_open() && !wifi_state().phones);
-    check("  \"fifi\", WPA2, channel 6, 2 phones, her password", !strcmp((char *)ap.ap.ssid, "fifi") && ap.ap.ssid_len == 4 && ap.ap.authmode == WIFI_AUTH_WPA2_PSK &&
+    check("  \"fifi\", WPA2 with AES only, channel 6, 2 phones, her password", !strcmp((char *)ap.ap.ssid, "fifi") && ap.ap.ssid_len == 4 && ap.ap.authmode == WIFI_AUTH_WPA2_PSK && ap.ap.pairwise_cipher == WIFI_CIPHER_TYPE_CCMP &&
           ap.ap.channel == 6 && ap.ap.max_connection == 2 && !ap.ap.ssid_hidden && !strcmp((char *)ap.ap.password, wifi_password()));
     forget(); run(3600 * S);
     check("  an hour: no search, nothing at all", spot_open() && !count("connect") && !count("config") && !count("join") && !count("start"));
@@ -405,6 +408,9 @@ static void t_no_timer(void)
     home_first();
     no_timer = 1; wifi_hotspot(true); run(1 * S);
     check("no memory for the timer: she says so and stays home", is(W_SPOT_FAILED) && joined && !count("mode"));
+    wifi_hotspot(false); check("  off: at home, as she is", at_home());
+    home_gone(); run(3 * S); no_timer = 1; wifi_hotspot(true); wifi_hotspot(false); check("  the same while she's searching", is(W_HOME_SEARCH) && has_ip("-"));
+    strcpy(near, "two"); run(60 * S); check("  and home", at_home());
     wifi_hotspot(true); run(2 * S); check("  the next try works", spot_open());
 }
 static void t_silent(void)
@@ -427,6 +433,42 @@ static void t_way_home(void)
     wifi_hotspot(true); run(1 * S); no_sta = 2; wifi_hotspot(false); run(1 * S); wifi_hotspot(true); run(2 * S);
     check("  switched on meanwhile: her network", spot_open());
     run(20 * S); check("  and it stays", spot_open());
+}
+static void t_silent_home(void)
+{
+    home_first();
+    wifi_hotspot(true); run(1 * S);
+    silent_sta = 2; wifi_hotspot(false); run(4900 * MS); check("home WiFi starts but never says so: 5 s patience", is(W_HOME_SEARCH) && count("mode sta") == 1);
+    run(40 * S); check("  then again, until it does", at_home() && !silent_sta && count("mode sta") == 3);
+    wifi_hotspot(true); run(1 * S); forget(); wifi_hotspot(false); run(20 * MS); wifi_hotspot(true); wifi_hotspot(false); run(20 * S);
+    check("  flipped twice before it says so: not started again", at_home() && count("mode sta") == 1);
+    forget(); run(600 * S); check("  and then it leaves her alone", at_home() && !count("stop") && !count("mode") && !count("connect"));
+    wifi_hotspot(true); run(1 * S); silent_sta = 1; wifi_hotspot(false); run(1 * S); wifi_hotspot(true); run(1 * S);
+    check("  switched on meanwhile: her network, at once", spot_open());
+    forget(); run(60 * S); check("  and it stays", spot_open() && !count("mode"));
+    silent = true; wifi_hotspot(false); run(20 * S); silent_sta = 1; wifi_hotspot(true); run(5200 * MS);
+    check("her network and then home don't answer: she says so", is(W_SPOT_FAILED) && !silent_sta);
+    run(40 * S); check("  and home", at_home());
+}
+static void t_no_connect(void)
+{
+    no_connect = 1; boot(); run(900 * MS); check("a connect fails: no standstill", is(W_HOME_SEARCH) && count("connect") == 1);
+    run(400 * MS); check("  again after 1 s", count("connect") == 2);
+    run(20 * S); check("  and home", at_home() && !no_connect);
+    forget(); home_gone(); run(1 * MS); no_sta_config = 7; run(6 * S); strcpy(near, "two");
+    check("the settings are refused: no connect with the old ones, 1 s, then 10 s between tries, the next network after three", !count("connect") &&
+          count("join in 1000 ms") == 4 && count("join in 10000 ms") == 1 && count("config two") == 2 && count("config three") == 2);
+    run(200 * S); check("  and home", at_home() && !no_sta_config);
+    wifi_hotspot(true); run(1 * S); no_connect = 1; wifi_hotspot(false); run(30 * S); check("the same on the way home from her own network", at_home() && !no_connect);
+}
+static void t_update(void)
+{
+    home_first();
+    update = true; check("an update is coming in: not ok", !wifi_hotspot_ok());
+    wifi_hotspot(true); run(10 * S); check("  refused", at_home() && !count("mode") && !wifi_password()[0]);
+    update = false; check("  it's through: ok", wifi_hotspot_ok());
+    wifi_hotspot(true); run(1 * S); check("  and it opens", spot_open());
+    update = true; wifi_hotspot(false); run(20 * S); check("  off always works", at_home());
 }
 static void t_full(void)
 {
@@ -500,7 +542,7 @@ static void alone(void (*f)(void))
 int main(void)
 {
     nvs = mmap(NULL, sizeof *nvs, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
-    void (*const all[])(void) = {t_today, t_on, t_power, t_quick, t_search, t_fails, t_fails2, t_fails3, t_no_timer, t_silent, t_way_home, t_full, t_early, t_trial, t_now, t_late, t_late2, t_late3, t_password, t_restart, t_damaged};
+    void (*const all[])(void) = {t_today, t_on, t_power, t_quick, t_search, t_fails, t_fails2, t_fails3, t_no_timer, t_silent, t_way_home, t_silent_home, t_no_connect, t_update, t_full, t_early, t_trial, t_now, t_late, t_late2, t_late3, t_password, t_restart, t_damaged};
     for (size_t i = 0; i < sizeof all / sizeof all[0]; i++) alone(all[i]);
     bool ok = true;
     char seen[256] = "", last[16] = "";

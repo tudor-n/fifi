@@ -71,9 +71,10 @@ enum { WIFI_ALL_CHANNEL_SCAN = 1 };
 enum { WIFI_CONNECT_AP_BY_SIGNAL = 0 };
 enum { WIFI_STORAGE_FLASH, WIFI_STORAGE_RAM };
 enum { WIFI_AUTH_OPEN, WIFI_AUTH_WPA2_PSK = 3 };
+enum { WIFI_CIPHER_TYPE_NONE, WIFI_CIPHER_TYPE_TKIP = 3, WIFI_CIPHER_TYPE_CCMP };
 typedef union {
     struct { uint8_t ssid[32], password[64]; int scan_method, sort_method; struct { bool capable, required; } pmf_cfg; } sta;
-    struct { uint8_t ssid[32], password[64], ssid_len, channel; int authmode; uint8_t ssid_hidden, max_connection; } ap;
+    struct { uint8_t ssid[32], password[64], ssid_len, channel; int authmode; uint8_t ssid_hidden, max_connection; int pairwise_cipher; } ap;
 } wifi_config_t;
 typedef struct { int x; } wifi_init_config_t;
 #define WIFI_INIT_CONFIG_DEFAULT() {0}
