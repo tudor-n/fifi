@@ -113,8 +113,9 @@ void themes_start(void)
     }
     TH = wanted();
 }
-// Which one is in use goes first: a deleted one's place may have a new theme by now. Only when that one isn't in flash yet, it's the
-// other way round. A mark is taken away before the write and put back when it failed: what changes meanwhile is marked anew
+// The order matters for a switch-off in between: the theme in use, then that it's in use, then the rest. The place flash still names may
+// have been deleted and have a new theme by now. A mark is taken away before the write and put back when it failed: what changes
+// meanwhile is marked anew
 void themes_tick(void)
 {
     if (!ready || link_moving(link_body()) || map_info().nav == NAV_GOING) return;
@@ -123,10 +124,12 @@ void themes_tick(void)
     int i = 0, n = 0;
     bool ok;
     LOCK();
-    const char *id = cur_save && now >= cur_wait && !(cur >= THEME_N && own[cur - THEME_N].save) ? theme_name() : NULL;
+    int first = cur_save && cur >= THEME_N && own[cur - THEME_N].save ? cur - THEME_N : -1;
+    const char *id = cur_save && now >= cur_wait && first < 0 ? theme_name() : NULL;
     if (id) cur_save = false;
     else {
-        while (i < OWN && !(own[i].save && now >= own[i].wait)) i++;
+        if (first >= 0 && now >= own[first].wait) i = first;
+        else while (i < OWN && !(own[i].save && now >= own[i].wait)) i++;
         if (i < OWN) { own[i].save = false; n = own[i].there ? pack(&own[i], b) : 0; }
     }
     UNLOCK();

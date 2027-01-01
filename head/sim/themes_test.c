@@ -351,26 +351,32 @@ static void starting(void)
     }
     check("damaged ones: it starts", true);
 }
-static void cuts(void)                  // the power goes at every step of: a change of the one in use, a new one + use, a delete
-{
+static void cuts(void)                  // the power goes at every step of: a change of the one in use, a new one + use, a delete,
+{                                       // and all of it at once after a drive
     static uint8_t was[0x10000];
-    static const char *const WHAT[] = {"power cut in a change: the old or the new one, still in use", "  in a new one that's then used", "  in deleting the one in use"};
-    for (int what = 0; what < 3; what++) {
+    static const char *const WHAT[] = {"power cut in a change: the old or the new one, still in use", "  in a new one that's then used", "  in deleting the one in use",
+        "  while she drove: a new one used, the old one deleted, a third in its place. Never the third, nobody picked it"};
+    for (int what = 0; what < 4; what++) {
         fresh(); add("Old", 1); h.themes_use("own0"); run(1000);
         memcpy(was, fake_flash + 0xF0000, sizeof was);
         int wrong = 0, olds = 0, news = 0;
         for (int torn = 0; torn < 4; torn++)
-            for (int n = 0; n < 70; n++) {
+            for (int n = 0; n < 100; n++) {
                 memcpy(fake_flash + 0xF0000, was, sizeof was); strcpy(nvs, "own0"); boot();
                 fake_power(n, torn);
                 if (what == 0) save(0, "New", 2);
                 else if (what == 1) { add("New", 2); h.themes_use("own1"); }
-                else h.themes_delete(0);
+                else if (what == 2) h.themes_delete(0);
+                else {
+                    body.state = ST_DRIVE; add("New", 2); h.themes_use("own1"); h.themes_delete(0); add("Third", 3); run(300);
+                    body.state = ST_IDLE;
+                }
                 run(400);
                 boot();
-                bool old = is(0, "Old", 1), new = what == 0 ? is(0, "New", 2) : what == 1 ? is(1, "New", 2) : !old, ok;
+                bool old = is(0, "Old", 1), new = what == 0 ? is(0, "New", 2) : what == 2 ? !old : is(1, "New", 2), ok;
                 if (what == 0) ok = old != new && count() == 1 && in_use("own0");
                 else if (what == 1) ok = old && count() == 1 + new && (in_use("own0") || (new && in_use("own1")));
+                else if (what == 3) ok = old != is(0, "Third", 3) && ((old && in_use("own0")) || (new && in_use("own1")));
                 else ok = count() == old && (in_use("appy") || (old && in_use("own0")));
                 wrong += !ok; olds += !new; news += new;
             }
