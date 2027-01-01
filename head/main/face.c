@@ -9,40 +9,6 @@ LV_FONT_DECLARE(grotesk_60)
 LV_FONT_DECLARE(grotesk_40)
 LV_FONT_DECLARE(grotesk_28)
 
-// ---- colours ----
-static const struct { const char *name; theme_t t; } THEMES[] = {
-    {"appy",       {0x181816, 0xE8E6E6, 0x8E8E93, 0x2EC4B6, 0xFFB547, 0x242626, 0xE8E6E6, 0x181816, 0x2EC4B6}},
-    {"appy-mono",  {0x181816, 0xE8E6E6, 0x8E8E93, 0xE8E6E6, 0xF0808A, 0x242626, 0xE8E6E6, 0x181816, 0xE8E6E6}},
-    {"fifi",       {0x0E1116, 0xEAF6F4, 0x8E979C, 0x2EC4B6, 0xFFB547, 0x1E252D, 0x2EC4B6, 0x0E1116, 0x2EC4B6}},
-    {"fifi-black", {0x000000, 0xEAF6F4, 0x8E979C, 0x2EC4B6, 0xFFB547, 0x1E252D, 0x2EC4B6, 0x000000, 0x2EC4B6}},
-    {"system",     {0x000000, 0xF5F5F7, 0x8E8E93, 0x64A8FF, 0xFFD60A, 0x1C1C1E, 0xF5F5F7, 0x000000, 0x64A8FF}},
-};
-theme_t TH;
-static int theme_i;
-const char *theme_name(void) { return THEMES[theme_i].name; }
-static uint32_t panel(uint32_t c)           // nearest colour the 16-bit panel can show (cutting off bits tints the greys)
-{
-    int r = ((c >> 16) * 31 + 127) / 255, g = ((c >> 8 & 255) * 63 + 127) / 255, b = ((c & 255) * 31 + 127) / 255;
-    return (uint32_t)(r << 3 | r >> 2) << 16 | (g << 2 | g >> 4) << 8 | (b << 3 | b >> 2);
-}
-const char *theme_at(int i, theme_t *t)
-{
-    *t = THEMES[i].t;
-    uint32_t *c = (uint32_t *)t;
-    for (size_t k = 0; k < sizeof *t / sizeof *c; k++) c[k] = panel(c[k]);
-    return THEMES[i].name;
-}
-bool theme_set(const char *n)
-{
-    for (int i = 0; i < THEME_N; i++) {
-        if (strcmp(n, THEMES[i].name)) continue;
-        theme_i = i;
-        theme_at(i, &TH);
-        return true;
-    }
-    return false;
-}
-
 // ---- eye shapes: CSS boxes from the design ----
 enum { OVAL, ARC_UP, ARC_DOWN };
 #define NOLID -60
