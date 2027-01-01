@@ -10,7 +10,7 @@
 <style>
 @font-face{font-family:Inter;src:url(/font) format("woff2");font-weight:100 900;font-display:swap}
 @font-face{font-family:Grotesk;src:url(/font2) format("woff");font-weight:700;font-display:swap}
-:root{--bg:#181816;--surface:#242626;--ink:#E8E6E6;--muted:#8E8E93;--chip:#C7C5C5;--accent:#E8E6E6;--primary:#E8E6E6;--onPrimary:#181816;--caution:#FFB547;--obstacle:#3A3A38;--stop:#FF6B5B;--onStop:#181816;--ok:#2EC4B6;--onSurface:#E8E6E6;--onBg:#E8E6E6;--mutedS:#8E8E93;--okS:#2EC4B6;--okBg:#2EC4B6;--cautionS:#FFB547;--cautionBg:#FFB547;--display:Inter;--dw:600}
+:root{--bg:#181816;--surface:#242626;--ink:#E8E6E6;--muted:#8E8E93;--chip:#C7C5C5;--accent:#E8E6E6;--primary:#E8E6E6;--onPrimary:#181816;--caution:#FFB547;--obstacle:#3A3A38;--stop:#FF6B5B;--onStop:#181816;--ok:#2EC4B6;--onSurface:#E8E6E6;--onBg:#E8E6E6;--mutedS:#8E8E93;--okOnSurface:#2EC4B6;--okOnBg:#2EC4B6;--cautionOnSurface:#FFB547;--cautionOnBg:#FFB547;--inkOnSurface:#E8E6E6;--display:Inter;--dw:600}
 *{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 html,body{height:100%;overflow:hidden;overscroll-behavior:none;background:var(--bg);color:var(--onBg);font:400 17px/1.35 Inter,system-ui,sans-serif;letter-spacing:-.01em}
 button{font:inherit;letter-spacing:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer;touch-action:manipulation}
@@ -29,7 +29,7 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .batt i{width:26px;height:13px;border:1.5px solid var(--muted);border-radius:4px;padding:1.5px;position:relative}
 .batt i:after{content:"";position:absolute;right:-4.5px;top:3px;width:2.5px;height:4px;border-radius:1px;background:var(--muted)}
 .batt b{display:block;height:100%;border-radius:1.5px;background:var(--ink)}
-.batt.low,.batt.low i{color:var(--cautionBg);border-color:var(--cautionBg)}.batt.low b{background:var(--cautionBg)}
+.batt.low,.batt.low i{color:var(--cautionOnBg);border-color:var(--cautionOnBg)}.batt.low b{background:var(--cautionOnBg)}
 .big{font:var(--dw) 40px/1.08 var(--display);letter-spacing:-.025em;text-wrap:balance}
 .sub{color:var(--muted);margin-top:8px;min-height:46px;text-wrap:pretty}
 .words{padding:0 8px;flex:none}
@@ -68,13 +68,13 @@ svg.i{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .sl{position:relative;flex:1;height:44px;border-radius:22px;background:var(--surface);color:var(--onSurface);overflow:hidden;touch-action:none;cursor:pointer}
 .sl:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .sl[aria-disabled=true]{opacity:.4;cursor:default}
-.sl i{position:absolute;inset:0 auto 0 0;background:var(--obstacle);border-right:4px solid var(--ink)}
+.sl i{position:absolute;inset:0 auto 0 0;background:var(--obstacle);border-right:4px solid var(--inkOnSurface)}
 .sl span{position:absolute;left:18px;top:0;line-height:44px;font-weight:500;font-size:16px;font-variant-numeric:tabular-nums;pointer-events:none}
 .sw{display:flex;align-items:center;justify-content:space-between;padding:0 10px 0 18px;touch-action:none}
 .sw i{width:46px;height:28px;border-radius:14px;background:var(--ok);padding:3px;transition:background .16s}
 .sw i:after{content:"";display:block;width:22px;height:22px;border-radius:11px;background:var(--bg);transform:translateX(18px);transition:transform .16s,background .16s}
-.sw[aria-checked=false]{color:var(--cautionS)}.sw[aria-checked=false] i{background:var(--obstacle)}.sw[aria-checked=false] i:after{transform:none;background:var(--caution)}
-#warn{left:636px;top:76px;width:192px;height:64px;font-weight:600;font-size:15px;line-height:1.3;color:var(--cautionBg);text-align:center;display:grid;align-content:center}
+.sw[aria-checked=false]{color:var(--cautionOnSurface)}.sw[aria-checked=false] i{background:var(--obstacle)}.sw[aria-checked=false] i:after{transform:none;background:var(--caution)}
+#warn{left:636px;top:76px;width:192px;height:64px;font-weight:600;font-size:15px;line-height:1.3;color:var(--cautionOnBg);text-align:center;display:grid;align-content:center}
 /* settings */
 .naps{display:flex;flex-direction:column;gap:10px;margin-top:28px;flex:none}#settings #nap{height:52px;border-radius:26px;touch-action:manipulation}#nap[aria-disabled=true]{opacity:.4}#nap[aria-checked=false]{color:var(--ink)}#nap[aria-checked=false] i:after{background:var(--muted)}
 .lbl{display:flex;justify-content:space-between;padding:0 8px;margin:24px 0 10px;font-weight:600;font-size:18px;flex:none}
@@ -101,7 +101,7 @@ svg.i{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke
 #list .use{flex:1;min-width:0;min-height:68px;padding:10px 0 10px 16px;text-align:left;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:12px}
 #list .use span{font-weight:600;font-size:18px}
 #list .use small{grid-area:2/1}
-#list .use b{grid-area:1/2/3/3;font-weight:500;font-size:14px;color:var(--okS)}
+#list .use b{grid-area:1/2/3/3;font-weight:500;font-size:14px;color:var(--okOnSurface)}
 #list .use small{font-size:14px;color:var(--mutedS)}
 #list .more{width:56px;flex:none;padding-bottom:10px;font-weight:600;font-size:20px;color:var(--mutedS)}
 #list .acts{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:0 12px 12px}
@@ -183,7 +183,8 @@ const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const THEMES=Theme.builtin;
 let T=THEMES.appy,theme="appy";
 function setTheme(n){if(n===theme||!THEMES[n])return;theme=n;T=THEMES[n];
-  const v={...T};for(const k of["ok","caution"]){v[k+"S"]=Theme.word(T[k],T.surface,T);v[k+"Bg"]=Theme.word(T[k],T.bg,T)}     // coloured words: on menus, on the background
+  const v={...T};for(const k of["ok","caution"]){v[k+"OnSurface"]=Theme.word(T[k],T.surface,T);v[k+"OnBg"]=Theme.word(T[k],T.bg,T)}     // coloured words: on menus, on the background
+  v.inkOnSurface=Theme.word(T.ink,T.surface,T);      // a slider's edge
   for(const k in v)document.documentElement.style.setProperty("--"+k,v[k]);
   const g=n.startsWith("fifi");document.documentElement.style.setProperty("--display",g?"Grotesk":"Inter");document.documentElement.style.setProperty("--dw",g?700:600);redraw=true}
 
