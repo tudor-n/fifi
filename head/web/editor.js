@@ -1,5 +1,5 @@
 // The map editor: draw a desk, the things on it and the start points with fingers, and move her dock. Fills <main id="edit"> of page.html.
-// Classic script. When it's called it uses the page's T, seenAs, thin, ctxOf and grid, and its classes. Only Editor is global.
+// Classic script. When it's called it uses the page's T, seenAs, thin, ctxOf, grid and swapped, and its classes. Only Editor is global.
 // Editor.open(map, {sh, names, learned, moving, onSave, ask, onClose}): map = a MapDef map, or null for a new one.
 //   names: names in use; learned: her cells {x0, y0, w, h, u} or null; moving(): she moves now;
 //   docked(): this map's dock as it is on her, while she stands in it, else null;
@@ -311,9 +311,9 @@ const Editor = (() => {
     for (const b of all("#eback,#eask button")) b.disabled = false;
   }
   function ask(t, buttons) {
-    $("#eask .big").textContent = t; $("#eask").hidden = false;
+    $("#eask .big").textContent = t; $("#eask").hidden = false; swapped();
     $("#eask .bar").replaceChildren(...buttons.map(([t, f], i) => {
-      const b = document.createElement("button"); b.className = "pill press" + (i ? " main" : ""); b.textContent = t; b.onclick = () => { $("#eask").hidden = true; if (f) f(); }; return b; }));
+      const b = document.createElement("button"); b.className = "pill press" + (i ? " main" : ""); b.textContent = t; b.onclick = () => { $("#eask").hidden = true; swapped(); if (f) f(); }; return b; }));
   }
 
   // ---- the drawing ----

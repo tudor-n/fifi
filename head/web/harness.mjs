@@ -25,6 +25,13 @@ export const unread = `(()=>{const Y=c=>{const[r,g,b]=c.match(/[\\d.]+/g).map(Nu
     if(Math.abs(Y(edge)-Y(on))<69.5)bad.push(f.parentElement.id+" edge "+edge+" on "+on)}
   return{n,bad}})()`;
 
+// every button, slider and switch in sight: what isn't wholly on the screen, or lies on another one, a title or a label. Not in what scrolls
+export const crowded = `(()=>{const bad=[],q=[...document.querySelectorAll("main:not([hidden]) :is(button,[role=slider],input,.title,.lbl)")]
+  .filter(e=>e.getClientRects().length&&!e.closest("main>.chips,#list,#tgrid,#trows")).map(e=>[e.id||e.textContent.trim(),e.getBoundingClientRect()]);
+  for(const[n,a]of q){if(a.left<-.5||a.top<-.5||a.right>innerWidth+.5||a.bottom>innerHeight+.5)bad.push(n+" isn't all on the screen");
+    for(const[m,b]of q)if(n<m&&Math.max(a.left-b.right,b.left-a.right,a.top-b.bottom,b.top-a.bottom)<2)bad.push(n+" touches "+m)}
+  return q.length>1?bad:["nothing in sight"]})()`;
+
 export async function start(webPort, chromePort, fifi = "./mock.mjs") {
   const out = process.argv[2] ?? os.tmpdir(); process.argv[2] = String(webPort);      // mock.mjs takes its port from there
   const mock = await import(fifi);
@@ -48,7 +55,9 @@ export async function start(webPort, chromePort, fifi = "./mock.mjs") {
     const shot = async n => fs.writeFileSync(path.join(out, n + ".png"), Buffer.from((await cdp("Page.captureScreenshot", { format: "png" })).data, "base64"));
     const touch = (type, pts) => cdp("Input.dispatchTouchEvent", { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
     const mid = s => js(`(()=>{const b=document.querySelector(${JSON.stringify(s)}).getBoundingClientRect();return[b.x+b.width/2,b.y+b.height/2,b.width,b.height]})()`);
-    const tap = async s => { const [x, y] = await mid(s); await touch("touchStart", [[x, y]]); await sleep(40); await touch("touchEnd", []); await sleep(350); };
+    // a person sees a page before tapping on it: for 350 ms after it came up, or a dialog did, the page takes no taps (newAt in page.html)
+    const calm = () => js(`new Promise(r=>{const f=()=>typeof newAt!=="number"||performance.now()-newAt>=350?r():setTimeout(f,20);f()})`);
+    const tap = async s => { await calm(); const [x, y] = await mid(s); await touch("touchStart", [[x, y]]); await sleep(40); await touch("touchEnd", []); await sleep(350); };
     // a second finger taps s while the first one stays at p
     const second = async (p, s, hold = 60) => { const [x, y] = await mid(s); await touch("touchStart", [p, [x, y]]); await sleep(hold); await cdp("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [{ x, y, id: 1 }] }); await sleep(300); };
     // n quick taps of 50 ms on the same spot, gap ms from one to the next. at: 0 = the left edge of s, 1 = the right one
@@ -56,7 +65,7 @@ export async function start(webPort, chromePort, fifi = "./mock.mjs") {
     const txt = s => js(`document.querySelector(${JSON.stringify(s)}).textContent`);
     await cdp("Runtime.enable"); await cdp("Page.enable"); await cdp("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
     await size(390, 844); await cdp("Page.navigate", { url: `http://localhost:${webPort}/` }); await sleep(1500);
-    return { cdp, js, size, shot, touch, mid, tap, second, taps, txt };
+    return { cdp, js, size, shot, touch, mid, calm, tap, second, taps, txt };
   };
   const first = await phone(tabs.find(t => t.type === "page"));
   const another = async () => {
