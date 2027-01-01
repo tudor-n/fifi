@@ -21,7 +21,7 @@ const prep = () => js(`(() => {
     let learned = null;
     if (cells) { const b = await tellHer("m"), d = new DataView(b); learned = { x0: d.getInt16(2, true), y0: d.getInt16(4, true), w: d.getInt16(6, true), h: d.getInt16(8, true), u: new Uint8Array(b, 10) }; }
     Editor.close(); history.pushState("edit", ""); showIt(); shut = 0;
-    Editor.open(map, { sh: [80, 59, 59], names, learned, moving: () => !!S && ([2, 3, 8].includes(S.st) || S.nav === 1), onSave: b => saveIt(b), ask: t => askIt(t), onClose: () => { shut++; } });
+    Editor.open(map, { sh: [80, 59, 59], names, learned, docked: () => window.parkedIn?.(map?.i ?? null), moving: () => !!S && ([2, 3, 8].includes(S.st) || S.nav === 1), onSave: b => saveIt(b), ask: t => askIt(t), onClose: () => { shut++; } });
   };
 })()`);
 await prep();
@@ -257,7 +257,7 @@ fresh(); await edit(); await js("window.real = saveIt; saveIt = async () => ({ r
   const as = s => js(`(${s}).slice(0,7).toUpperCase()`), WALL = [-268, -300];      // 68 mm behind a dock at -200, -300 that looks up
 
   await open([-200, -300, 0]); await shot("dock"); check("dock: drawn, in the grey of the start points' kind", await col(...WALL) === await as("T.mutedS"), await col(...WALL));
-  await poke(await px(-200, -300)); await shot("dock-selected"); check("  a tap selects it: how to put the real one there", await chosen() && (await say()).includes("open side"), await say());
+  await poke(await px(-200, -300)); await shot("dock-selected"); check("  a tap selects it: how to put the real one there", await chosen() && (await say()).startsWith("Put the real dock like this"), await say());
   check("  in the selected colour, no Delete, nothing changed", await col(...WALL) === await as("seenAs(T.ok)") && await off("#edel") && await off("#eundo") && !(await js("Editor.changed()")), await col(...WALL));
   await tap("#eback"); check("  leaves without asking", !(await isOpen()));
   await open(); await poke(await px(AT[0], AT[1])); await poke(await knobAt(AT)); check("tapped, its knob too: sent as it was", await send() === str(AT), dk());
@@ -308,7 +308,50 @@ fresh(); await edit(); await js("window.real = saveIt; saveIt = async () => ({ r
   await js(`THEMES.dockown=Theme.make(["#2B1420","#FFD9B0","#4A2436","#FF8800","#FFB347","#FF5A5A"])`); set({ th: "dockown" }); await sleep(500);
   await open([-200, -300, 0]); await shot("dock-own-theme"); check("own theme: drawn in its grey", await col(...WALL) === await as("T.mutedS") && await js("theme") === "dockown", await col(...WALL), await as("T.mutedS"));
   await poke(await px(-200, -300)); await shot("dock-own-theme-selected");
-  await open([100, 0, 0]); await shot("dock-own-theme-no-room"); set({ th: "appy" }); await sleep(500); }
+  await open([100, 0, 0]); await shot("dock-own-theme-no-room"); set({ th: "appy" }); await sleep(500);
+  // a wobble is a tap, a second finger takes a drag back, and a map with no dock key at all
+  const wobble = async p => { await touch("touchStart", [p]); await sleep(30); for (const d of [[3, 3.9], [-4.9, 0], [0, -4.9]]) await touch("touchMove", [[p[0] + d[0], p[1] + d[1]]]); await touch("touchEnd", []); await sleep(150); };
+  await open(); await wobble(await px(AT[0], AT[1])); check("5 px of wobble on the dock selects it, no more", await chosen() && !(await js("Editor.changed()")), await say());
+  await wobble(await knobAt(AT)); check("  on its knob too", await chosen() && !(await js("Editor.changed()")) && await off("#eundo")); check("  sent as it was", await send() === str(AT), dk());
+  await open(); { const a = await px(AT[0], AT[1]), to2 = [a[0] + 60, a[1] + 40]; await touch("touchStart", [a]); for (let i = 1; i <= 5; i++) await touch("touchMove", [[a[0] + 12 * i, a[1] + 8 * i]]);
+    await touch("touchStart", [to2, [a[0] - 90, a[1] - 90]]); await touch("touchMove", [to2, [a[0] - 120, a[1] - 120]]); await touch("touchEnd", []); await sleep(200);
+    check("a second finger: the dock's drag is taken back", !(await js("Editor.changed()")) && await off("#eundo")); check("  sent as it was", await send() === str(AT), dk()); }
+  { const bare = plain(); delete bare.dock; got.length = 0; await js(`openIt(${str(bare)}, [], false)`); await sleep(350);
+    await tool("thing"); await tap("#eundo"); check("no dock key: opens, nothing to lose after an undo", !(await js("Editor.changed()")) && errors.length === 0, errors); await tool("thing"); check("  sent without", await send() === "null" && last().rects.length === 2, dk()); }
+
+  // the selected dock's knob lies over a start point
+  await open([-200, -300, 0]); { const over = -200 + Math.round(((await px(-200, -300))[1] - (await knobAt([-200, -300, 0]))[1]) / await scale());
+    await open([-200, -300, 0], { starts: { A: [over, -300, 0] } }); await poke(await px(-200, -300)); await shot("dock-knob-over-A");
+    const [x, y] = await knobAt([-200, -300, 0]), c = await js(`(()=>{const v=document.querySelector("#edit canvas"),b=v.getBoundingClientRect(),r=v.width/b.width;return"#"+[...v.getContext("2d").getImageData(Math.round((${x}-9-b.left)*r),Math.round((${y}+3-b.top)*r),1,1).data].slice(0,3).map(v=>v.toString(16).padStart(2,"0")).join("").toUpperCase()})()`);
+    check("the selected dock's knob is drawn over a start point", await chosen() && c === await as("seenAs(T.ok)"), c, await say()); }
+
+  // she stands in it: it stays where it is, or her next trip would turn inside the real one
+  const D = [-200, -300, 0], SHE = "She's in her dock. Drive her out to move it", at = (x, y, h, more = {}) => set({ x, y, h, lost: 0, st: 1, nav: 0, td: 0, ...more });
+  const inIt = async (dock = D, more) => { fresh(docked(dock, more)); at(...dock); await sleep(300); await edit(book().maps[0]); await sleep(500); };
+  await inIt(); await poke(await px(-200, -300)); await shot("dock-parked"); check("she's in it: it's selected, and says why it stays", await say() === SHE, await say());
+  { const [x, y] = await knobAt(D); check("  no knob", await js(`(()=>{const v=document.querySelector("#edit canvas"),b=v.getBoundingClientRect(),r=v.width/b.width;return[...v.getContext("2d").getImageData(Math.round((${x}-9-b.left)*r),Math.round((${y}+3-b.top)*r),1,1).data].slice(0,3).join()})()`) !== "46,196,182"); }
+  await move([-200, -300], [0, 300]); check("  dragged: as it was", !(await js("Editor.changed()")) && await off("#eundo") && await say() === SHE, await say()); await turnTo(D, 900); check("  turned at the knob's place: as it was", !(await js("Editor.changed()")) && await off("#eundo"));
+  await tool("thing"); check("  the rest can be drawn and saved", await send() === str(D) && !(await isOpen()), dk());
+  fresh(docked(D)); at(0, 300, 0); await sleep(300); await edit(book().maps[0]); await sleep(500); await move([-200, -300], [-200, -100]); at(...D); await sleep(500);
+  check("moved, then she got into the real one: said", await say() === SHE, await say()); got.length = 0; await tap("#esave"); await sleep(300); check("  Save says it, sends nothing", await say() === SHE && saves() === 0 && await isOpen() && str(book().maps[0].dock) === str(D), await say(), saves());
+  at(0, 300, 0); await sleep(500); check("  driven out: it moves again", await say() !== SHE); check("  and is sent", await send() === "[-200,-100,0]" && !(await isOpen()), dk());
+  fresh(docked(D)); at(0, 300, 0); await sleep(300); await edit(book().maps[0]); await sleep(500); await move([-200, -300], [-200, -100]); at(...D); await sleep(500); await tap("#eundo"); check("  or Undo, and Save works", await send() === str(D) && !(await isOpen()), dk());
+  fresh(docked(D)); at(0, 300, 0); await sleep(300); await edit(book().maps[0]); await sleep(500); { const a = await px(-200, -300); await touch("touchStart", [a]); for (let i = 1; i <= 5; i++) await touch("touchMove", [[a[0] + 12 * i, a[1]]]); at(...D); await sleep(500);
+    await touch("touchMove", [[a[0] + 90, a[1]]]); await touch("touchEnd", []); await sleep(200); check("she gets in under the finger: the drag is taken back", !(await js("Editor.changed()")) && await off("#eundo")); await poke(await px(-200, -300)); check("  and it says why", await say() === SHE, await say()); }
+  // how near counts: map.c's in_dock()
+  { fresh(docked([0, 0, 900])); await edit(book().maps[0]); await sleep(500); const is = async (x, y, h, more) => { at(x, y, h, more); await sleep(250); return js("!!window.parkedIn?.(0)"); };
+    const yes = [[0, 0, 900], [0, 254, 900], [0, -59, 900], [44, 100, 900], [-44, 100, 900], [0, 0, 1149], [0, 0, 651]], no = [[0, 256, 900], [0, -61, 900], [46, 100, 900], [-46, 100, 900], [0, 0, 1151], [0, 0, 649]];
+    const a = [], b = []; for (const p of yes) a.push(await is(...p)); for (const p of no) b.push(await is(...p));
+    check("in it: 60 mm behind to 255 out, 45 to a side, 25 degrees", a.every(v => v) && !b.some(v => v), str(a), str(b));
+    await open([0, 0, 1800]); await sleep(300); check("  turned past half round", await is(0, 0, -1790));
+    await open([0, 0, 900]); await sleep(300);
+    check("  not when she's lost", !(await is(0, 0, 900, { lost: 1 })));
+    check("  docked by her own report, wherever she counts herself", await is(400, 400, 0, { st: 4, td: 1, nav: 2 }));
+    check("  not at the end of any other way", !(await is(400, 400, 0, { st: 4, td: 0, nav: 2 })));
+    fresh(docked(D), docked(D, { i: 1 })); set({ cur: 1 }); at(...D); await edit(book().maps[0]); await sleep(600); check("  not on another map than she's on", !(await js("!!window.parkedIn?.(0)"))); await poke(await px(-200, -300)); check("  so that one's dock moves", await chosen(), await say()); }
+  // through the page's own Edit
+  fresh(docked(D)); at(...D); await sleep(500); await js("Editor.close()"); await js(`show("maps");edit(0)`); await sleep(900); await poke(await px(-200, -300)); check("opened from her maps: the same", await say() === SHE, await say()); await tap("#eback"); await sleep(300);
+  at(0, 0, 0); await sleep(300); await prep(); }
 
 // ---- she starts to move ----
 fresh(plain()); await edit(book().maps[0]); await tool("thing"); { const a = await px(0, 0); await touch("touchStart", [a]); for (let i = 1; i < 6; i++) await touch("touchMove", [[a[0] + 10 * i, a[1]]]);
@@ -355,6 +398,6 @@ for (const t of ["fifi", "system", "appy-mono", "appy"]) { set({ th: t }); await
 await edit(plain({ name: "<b>x</b>" })); check("a name is text", await txt("#ename") === "<b>x</b>");
 const file = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "editor.js"), "utf8");
 check("no line of its own to her", !file.includes("WebSocket"));
-check("goes into the page", !/<\/script|<!--/i.test(file) && file.length < 36000, file.length);
+check("goes into the page", !/<\/script|<!--/i.test(file) && file.length < 37000, file.length);
 check("no page errors", errors.length === 0, errors);
 await end();

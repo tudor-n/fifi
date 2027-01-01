@@ -634,11 +634,15 @@ async function useMap(m){if(!m.s){edit(m.i);return}
   if((m.i===S.map||await job("u,"+m.i))&&scr==="maps")back()}
 async function rename(i){const name=cleanName(naming||"").trim();if(!name)return;
   if(await job(async()=>{const m=await getMap(i);if(!m)return{r:"lost"};m.name=name;return sendMap(MapDef.pack(m,[]))}))openRow=naming=null;update()}
+// her dock on map i while she stands in it, or is still on her way straight out: map.c's in_dock(). The editor leaves it alone then
+function parkedIn(i){const d=def&&i===S.map&&def.i===i&&def.dock;if(!d||lost())return null;
+  const[out,side]=rel([S.x,S.y],[d[0],d[1],d[2]/10]),turned=Math.abs(((S.h-d[2])%3600+5400)%3600-1800);
+  return S.st===DOCKED&&S.td&&S.nav===2||out>-60&&out<255&&Math.abs(side)<45&&turned<250?d:null}
 async function edit(i){let m=null;
   if(i!==null&&!await job(async()=>({r:(m=await getMap(i))?"ok":"lost"})))return;
   if(scr!=="maps"||moving())return;
   editing=true;openRow=naming=null;open("edit");
-  Editor.open(m,{sh:list.sh,names:list.maps.map(m=>m.n),learned:i!==null&&i===S.map?map:null,moving,ask:lookUp,onSave:sendMap,
+  Editor.open(m,{sh:list.sh,names:list.maps.map(m=>m.n),learned:i!==null&&i===S.map?map:null,moving,docked:()=>parkedIn(i),ask:lookUp,onSave:sendMap,
     onClose:()=>{if(editing){editing=false;show("maps");history.back()}}})}
 function mapRow(m){
   const r=el("div","row"),top=el("div","top"),use=el("button","use press","",()=>useMap(m)),more=el("button","more press","…",()=>{openRow=openRow===m.i?null:m.i;naming=null;sure=0;update()});

@@ -2,6 +2,7 @@
 // Classic script. When it's called it uses the page's T, seenAs, thin, ctxOf and grid, and its classes. Only Editor is global.
 // Editor.open(map, {sh, names, learned, moving, onSave, ask, onClose}): map = a MapDef map, or null for a new one.
 //   names: names in use; learned: her cells {x0, y0, w, h, u} or null; moving(): she moves now;
+//   docked(): this map's dock as it is on her, while she stands in it, else null;
 //   onSave(bytes) -> {r, i}, "lost" = no answer; ask("n") -> her list, ask("n,3") -> a MapDef map, null = no answer;
 //   onClose(): it has closed itself
 // changed(): something would be lost. leave(): the user wants out, asks first when needed. close(): away with it.
@@ -11,6 +12,7 @@ const Editor = (() => {
   const DESK = 1, THING = 2, EDGE = 3, STEPS = 50, L = MapDef.limits, FAR = L.coord;
   const DOCK_OUT = 280;                                  // mm in front of the docked place she has to fit, to turn (map.c)
   const MOVING = "Not while she's moving", FAILED = "Not saved. Try again", FULL = "10 maps is the most. Delete one first", TIP = "Tap Line again to select";
+  const PARKED = "She's in her dock. Drive her out to move it";
   const HTML = `<style>
 #edit{gap:8px}
 #edit .head{gap:8px;padding:0}
@@ -52,7 +54,7 @@ const Editor = (() => {
 
   // o = what open() got, null = closed. m = the map being drawn, gone = its erase points. past = the steps back.
   // sel = {t: "rects" | "lines" | "starts", k} or {t: "dock"}. note = what was refused, until the next touch. dockNo = what's wrong where the dock is
-  let o = null, m, gone, sel, tool, kind, past, base, note, busy, locked, unfit, dockNo, unsure;
+  let o = null, m, gone, sel, tool, kind, past, base, note, busy, locked, parked, unfit, dockNo, unsure;
   let root, cv, view, W, H, dirty, theme, fingers, act, pinch, live, cells, paper;
   const $ = s => root.querySelector(s), all = s => [...root.querySelectorAll(s)];
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), near = v => clamp(v, -FAR, FAR), cm = v => Math.round(v / 10), snap = v => cm(v) * 10;
@@ -107,6 +109,8 @@ const Editor = (() => {
   function toLine(p, a, b) { const x = b[0] - a[0], y = b[1] - a[1], u = clamp(((p[0] - a[0]) * x + (p[1] - a[1]) * y) / (x * x + y * y || 1), 0, 1); return dist(p, [a[0] + u * x, a[1] + u * y]); }
   const herSize = () => Math.max(24, o.sh[2] * scale());
   const isSpot = s => s.t === "starts" || s.t === "dock";      // [x, y, heading]: moved and turned alike
+  // her dock while she's in it: moved, she'd turn inside the real one on her next way out
+  const stuck = () => parked && sel?.t === "dock";
   function hit(p) {                                      // start points first, then her dock, then the nearest and smallest thing, desks last
     let best = null, least = Infinity;
     const offer = (t, k, score) => { if (score < least) { least = score; best = { t, k }; } };
@@ -126,7 +130,7 @@ const Editor = (() => {
   function zone(p) {                                     // [-1 0 1 to the right, -1 0 1 down], "turn", or null
     const q = it();
     if (!q || sel.t === "lines") return null;
-    if (isSpot(sel)) return dist(p, knob(q)) <= 24 ? "turn" : dist(p, to(q)) <= herSize() ? [0, 0] : null;
+    if (isSpot(sel)) return !stuck() && dist(p, knob(q)) <= 24 ? "turn" : dist(p, to(q)) <= herSize() ? [0, 0] : null;
     const s = onScreen(q), f = frame(s), z = [p[0] - s.x, p[1] - s.y].map((d, i) => Math.abs(d) <= f[i] - 22 ? 0 : Math.abs(d) <= f[i] + 22 ? Math.sign(d) : NaN);
     return z.some(isNaN) ? null : z;
   }
@@ -178,7 +182,7 @@ const Editor = (() => {
     if (!z || thing && !onIt(p) && !(under.t === sel.t && under.k === sel.k) && !atHandle(p, z, under)) { z = thing ? [0, 0] : null; sel = under; }
     const was = sel && copy(it());
     return {
-      move(q) { at = q; if (moved || dist(q, p) > 5) { moved = true; if (z) drag(it(), was, z, from(q), first); } },
+      move(q) { at = q; if (moved || dist(q, p) > 5) { moved = true; if (z && !stuck()) drag(it(), was, z, from(q), first); } },
       end() {
         if (moved) { if (z && sel.t === "rects" && z.some(v => v) && (at[0] < 24 || at[1] < 24 || at[0] > W - 24 || at[1] > H - 24)) whole(); }      // pulled to the screen's edge: room to go on
         else if (!(z && (!under || isDesk(under) && !isDesk(sel)))) sel = under;       // a tap on a handle keeps it
@@ -280,9 +284,10 @@ const Editor = (() => {
     if (tool === "line") return ["Draw with one finger"];
     if (tool === "erase") return ["Rub out what she learned. What you drew stays"];
     if (sel?.t === "starts") return [MapDef.setDown(m, sel.k, o.sh)];
+    if (stuck()) return [PARKED];
     if (dockNo) return [dockNo, 1];
     if (!sel) return ["Tap something to change it, or add something"];
-    if (sel.t === "dock") return ["Put it like this, open side out. Exact: her in it, then “The dock has moved here”"];
+    if (sel.t === "dock") return ["Put the real dock like this. Or dock her and tap “The dock has moved here”"];
     return [sel.t === "lines" ? (it().k === EDGE ? "An edge" : "An obstacle") + ". Delete takes it away" : "Drag it to move it, or a side to resize it"];
   }
   // she turns out in front of it, and it stands on a desk. It doesn't stop a Save: the dock itself is nearer the edge than
@@ -330,6 +335,7 @@ const Editor = (() => {
     });
     if (m.dock) drawDock(g, m.dock, s);
     for (const c in m.starts) drawStart(g, c, m.starts[c], s);
+    if (m.dock && sel?.t === "dock" && !parked) grip(g, m.dock, dockInk());      // over a start point, not under it
     g.globalAlpha = 1;
     if (live && live.rub) { g.strokeStyle = seenAs(T.ok); g.lineWidth = 3; g.beginPath(); g.arc(...to(live.rub), REACH * s, 0, 7); g.stroke(); }
     drawFrame(g);
@@ -337,22 +343,22 @@ const Editor = (() => {
   }
   function arrow(g, x, y, a, r) { g.save(); g.translate(x, y); g.rotate(a); g.beginPath(); g.moveTo(-r, r * .7); g.lineTo(0, -r * .9); g.lineTo(r, r * .7); g.fill(); g.restore(); }
   function disc(g, x, y, r, C) { g.fillStyle = C; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.fillStyle = T.surface; }
-  function handle(g, at, C) {                            // of the selected start point or dock, to turn it with
-    const q = knob(at); g.strokeStyle = C; g.lineWidth = 3; g.beginPath(); g.moveTo(...to(at)); g.lineTo(...q); g.stroke();
-    disc(g, ...q, 15, C); arrow(g, ...q, -at[2] * Math.PI / 1800, 7);
-  }
+  // the handle of the selected start point or dock, to turn it with: its stem, and the grip at its end
+  function stem(g, at, C) { g.strokeStyle = C; g.lineWidth = 3; g.beginPath(); g.moveTo(...to(at)); g.lineTo(...knob(at)); g.stroke(); }
+  function grip(g, at, C) { const q = knob(at); disc(g, ...q, 15, C); arrow(g, ...q, -at[2] * Math.PI / 1800, 7); }
+  const dockInk = () => dockNo ? seenAs(T.caution) : sel?.t === "dock" ? seenAs(T.ok) : T.mutedS;
   function drawDock(g, at, s) {                          // as the page's, and never smaller
-    const on = sel?.t === "dock", C = dockNo ? seenAs(T.caution) : on ? seenAs(T.ok) : T.mutedS, k = Math.max(s, .17);
+    const C = dockInk(), k = Math.max(s, .17);
     g.save(); g.translate(...to(at)); g.rotate(-at[2] * Math.PI / 1800); g.scale(k, k);
     g.strokeStyle = C; g.lineWidth = 14; MapDef.dockPath(g); g.stroke(); g.restore();
-    if (on) handle(g, at, C);
+    if (sel?.t === "dock" && !parked) stem(g, at, C);
   }
   function drawStart(g, c, at, s) {
     const on = sel && sel.k === c, C = unfit.includes(c) ? seenAs(T.caution) : on ? seenAs(T.ok) : T.onSurface, [x, y] = to(at), [front, back, side] = o.sh.map(v => v * s);
     const a = -at[2] * Math.PI / 1800;
     g.fillStyle = C + "33"; g.strokeStyle = C; g.lineWidth = on ? 3 : 2;
     g.save(); g.translate(x, y); g.rotate(a); g.beginPath(); g.roundRect(-side, -front, 2 * side, front + back, 14 * s); g.fill(); g.stroke(); g.restore();
-    if (on) handle(g, at, C);
+    if (on) { stem(g, at, C); grip(g, at, C); }
     else { const r = Math.max(front, 14) + 10; g.fillStyle = C; arrow(g, x + r * Math.sin(a), y - r * Math.cos(a), a, 7); }
     const small = clamp(side * .75, 10, 14); disc(g, x, y, small, C); g.font = `600 ${small + 3}px Inter`;      // her shell shows round it
     g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(c, x, y + .5);
@@ -377,6 +383,7 @@ const Editor = (() => {
     if (o !== me) return;
     const mv = !!o.moving(), w = cv.clientWidth, h = cv.clientHeight;
     if (mv !== locked) { locked = mv; cancel(); stands(); refresh(); }
+    if (!!o.docked() !== parked) { parked = !parked; if (parked && sel?.t === "dock") cancel(); else if (note === PARKED) note = ""; refresh(); }
     if (w !== W || h !== H) { W = w; H = h; dirty = true; }
     if (theme !== T) { theme = T; paint(); }
     if (W && H) { if (!view) whole(); if (dirty) { dirty = false; draw(); } }
@@ -413,6 +420,8 @@ const Editor = (() => {
     if (!free()) return;
     cancel();
     if (!typed(true) || unfit.length) return;            // not the size that was typed: first to be read, the next Save sends it
+    const hers = d === m && m.dock && o.docked();        // she got into it after it was moved here
+    if (hers && String(hers) !== String(m.dock)) { note = PARKED; refresh(); return; }
     const me = o; let a; busy = true; note = ""; refresh();
     try { a = await deliver(me, d); } catch (_) { }      // as good as no answer
     if (o !== me) return;                                // closed meanwhile
@@ -435,10 +444,10 @@ const Editor = (() => {
   return {
     open(map, opts) {
       close();
-      o = { sh: [80, 59, 59], names: [], moving: () => false, ask: async () => null, ...opts };
+      o = { sh: [80, 59, 59], names: [], moving: () => false, docked: () => null, ask: async () => null, ...opts };
       let n = 1; while (o.names.includes("Desk " + n)) n++;
       m = map ? copy(map) : { i: 255, learn: 0, rev: 0, name: "Desk " + n, rects: [{ k: DESK, x0: -300, y0: -600, x1: 300, y1: 600 }], lines: [], starts: {}, dock: null };
-      m.i ??= 255; gone = []; past = []; sel = map ? null : { t: "rects", k: 0 }; kind = EDGE; note = ""; busy = locked = false;
+      m.i ??= 255; gone = []; past = []; sel = map ? null : { t: "rects", k: 0 }; kind = EDGE; note = ""; busy = locked = parked = false;
       tool = view = act = pinch = live = unsure = null; W = H = 0; fingers = new Map(); theme = T; base = core();
       root = document.querySelector("#edit"); root.innerHTML = HTML; cv = $("canvas");
       paint(); if (!cells) o.learned = null;
