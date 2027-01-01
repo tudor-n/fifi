@@ -1,7 +1,7 @@
 // The phone page in a real (headless) Chrome with real touches, against mock.mjs:  node web/test.mjs OUTDIR
 import fs from "node:fs"; import path from "node:path"; import zlib from "node:zlib"; import { execFileSync } from "node:child_process"; import { fileURLToPath } from "node:url";
 import { start } from "./harness.mjs";
-const { her, got, asked, set, switchOn, book, wall, server, out, sleep, cdp, js, size, shot, touch, mid, tap, second, txt, check, errors, end } = await start(8124, 9333);
+const { her, got, asked, set, switchOn, book, wall, server, out, sleep, cdp, js, size, shot, touch, mid, tap, second, taps, txt, check, errors, end } = await start(8124, 9333);
 check("home: ready, battery", await txt("#hbig") === "Ready when you are" && await txt("#batt") === "55%", await txt("#hbig"), await txt("#batt")); await shot("home");
 check("nothing sent to her by just looking", got.length === 0, got);
 // settings: volume and brightness (her side: head/main/net.c)
@@ -41,7 +41,15 @@ check("nothing sent to her by just looking", got.length === 0, got);
     check("  Stop with a second finger while the first holds the volume: one s", got.filter(g => g === "s").length === 1 && her.st === 1, got, her.st); await touch("touchEnd", []); await sleep(1300); set({ vol: 70 });
     await tap("#sclose"); set({ x: 0, y: 0, h: 0, why: 0 }); await js(`say("r,1,0,0,300,0")`); await sleep(400); got.length = 0; const [hx, hy] = await mid("#hstop");
     await touch("touchStart", [[hx + 60, hy]]); await sleep(700); await touch("touchEnd", []); await sleep(400); check("  home: Stop works when it's touched, one s, Drive under the finger isn't pressed", got.join() === "s" && her.st === 1 && await js("scr") === "home", got, await js("scr"));
-    set({ x: 0, y: 0, h: 0, why: 0 }); await js(`say("r,1,0,0,300,0")`); await sleep(400); got.length = 0; await js(`document.querySelector("#hstop").focus()`); for (const type of ["keyDown", "keyUp"]) await cdp("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: type === "keyDown" ? "\r" : undefined }); await sleep(300); check("  from the keyboard too: one s", got.join() === "s", got); await tap("#toSet"); }
+    set({ x: 0, y: 0, h: 0, why: 0 }); await js(`say("r,1,0,0,300,0")`); await sleep(400); got.length = 0; await js(`document.querySelector("#hstop").focus()`); for (const type of ["keyDown", "keyUp"]) await cdp("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: type === "keyDown" ? "\r" : undefined }); await sleep(300); check("  from the keyboard too: one s", got.join() === "s", got); await sleep(900);
+    // Send her and Drive take Stop's place: tapped again there, nothing opens
+    const ride = async () => { set({ x: 0, y: 0, h: 0, why: 0 }); await js(`say("r,1,0,0,300,0")`); await sleep(400); got.length = 0; };
+    for (const gap of [120, 250, 400]) for (const at of [.25, .75]) { await ride(); await taps("#hstop", gap, 3, at); await sleep(400); const s = await js("scr");
+      check(`  home: three taps on Stop, ${gap} ms apart, ${at < .5 ? "left" : "right"}: nothing opens, nothing starts`, s === "home" && got.length > 0 && got.every(g => g === "s") && her.st === 1, s, got); if (s !== "home") await js("history.back()"); await sleep(900); }
+    await tap("#toDraw"); check("  a second later Send her opens as usual", await js("scr") === "draw", await js("scr")); await tap("#dclose"); await sleep(300);
+    // the sticks don't wait (the page opens Drive here, a finger couldn't that fast)
+    await ride(); await taps("#hstop", 0, 1); const t0 = Date.now(); await sleep(250); await js(`document.querySelector("#toDrive").click()`); await sleep(50); const [tx, ty] = await mid("#thr"); await touch("touchStart", [[tx, ty]]); await touch("touchMove", [[tx + 60, ty]]); await sleep(150); const ms = Date.now() - t0;
+    check("  right after a Stop the sticks work at once", ms < 750 && /^d,[1-9]/.test(got.at(-1)), ms, got.slice(-2)); await touch("touchEnd", []); await sleep(900); await tap("#dx"); await sleep(400); got.length = 0; await tap("#toSet"); }
   set({ x: 0, y: 0, h: 0, why: 0 });
   await tap("#sclose"); check("Close goes home", await js("scr") === "home"); }
 await tap("#toDrive"); await sleep(300); await shot("drive-upright"); got.length = 0;
@@ -88,8 +96,7 @@ set({ x: 0, y: 0, h: 300, st: 1, why: 0, l: 0, f: 0, edge: 5000 }); await tap("#
 const chip = t => js(`[...document.querySelectorAll("#chips button")].find(b=>b.textContent===${JSON.stringify(t)})?.click()`);
 const [mx, my, mw, mh] = await mid("#map"), k = mw / 1000, hy = my - mh / 2 + mh * .72;
 check("empty: can't run", await js("document.querySelector('#run').disabled"));
-// two quick taps, 50 ms each, gap ms apart. off: what she may not be sent by them
-const twice = async (s, gap) => { const [x, y] = await mid(s); for (const wait of [gap, 0]) { await touch("touchStart", [[x, y]]); await sleep(50); await touch("touchEnd", []); await sleep(wait); } };
+// off2: what she may not be sent by a second tap on Stop
 const off2 = () => got.filter(g => /^[grha],/.test(g)), still = () => her.nav !== 1 && her.st !== 3;
 const key = async () => { for (const type of ["keyDown", "keyUp"]) await cdp("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: type === "keyDown" ? "\r" : undefined }); };
 // A to B
@@ -103,7 +110,7 @@ wall(300, -60, 320, 100, 2); wall(-140, -240, 700, -240, 3);
   await sleep(700); got.length = 0; await tap("#run"); await sleep(900); { const [rx, ry] = await mid("#run"), on = await txt("#run"); got.length = 0; await touch("touchStart", [[rx, ry]]); await sleep(700); const at = got.join(); await touch("touchEnd", []); await sleep(500); check("  Stop held: s at the touch, the lift starts nothing", on === "Stop" && at === "s" && got.join() === "s" && her.nav === 6, on, at, got); }
   await sleep(500); await tap("#run"); await sleep(900); { got.length = 0; await touch("touchStart", [[mx, my]]); await second([mx, my], "#run"); check("  Stop with a second finger on the map", got.join() === "s" && her.nav === 6, got); await touch("touchEnd", []); await sleep(300); }
   // Stop turns into "Go there" under the finger: for a moment a tap there doesn't send her off again
-  for (const gap of [40, 120, 250, 500]) { await sleep(1200); set({ x: 0, y: 0, h: 300 }); got.length = 0; await tap("#run"); await sleep(600); const went = got.join().startsWith("g,") && await txt("#run") === "Stop"; got.length = 0; await twice("#run", gap); await sleep(500);
+  for (const gap of [40, 120, 250, 500]) { await sleep(1200); set({ x: 0, y: 0, h: 300 }); got.length = 0; await tap("#run"); await sleep(600); const went = got.join().startsWith("g,") && await txt("#run") === "Stop"; got.length = 0; await taps("#run", gap); await sleep(500);
     check(`  Stop tapped twice, ${gap} ms apart: she stays stopped`, went && off2().length === 0 && got[0] === "s" && still() && await txt("#run") === "Go there" && !(await js(`document.querySelector("#run").disabled`)), went, got, her.nav); set({ nav: 6, st: 1 }); }
   await js(`say("s")`);
   for (const ms of [100, 250, 500]) { set({ nav: 1, st: 3 }); await sleep(600); const on = await txt("#run"); got.length = 0; set({ nav: 5, st: 1 }); await sleep(ms); await tap("#run"); await sleep(200);
@@ -121,8 +128,8 @@ got.length = 0; await tap("#run"); await sleep(200);
 { const r = (got.find(g => g[0] === "r") || "").split(",").map(Number), n = (r.length - 2) / 2; check("route sent: starts at her, few points, fits", r[1] === 1 && r[2] === 0 && r[3] === 0 && n >= 4 && n <= 52, n, "points", got.find(g => g[0] === "r")?.length, "letters");
   const ex = 240 / k, ey = -90 * Math.sin(5) / k; check("  end point right (mm)", Math.abs(r.at(-2) - ex) < 12 && Math.abs(r.at(-1) - ey) < 12, r.slice(-2), ex.toFixed(0), ey.toFixed(0)); }
 await sleep(2500); await shot("draw-running"); check("Stop button while she drives", await txt("#run") === "Stop", await txt("#rbig"));
-got.length = 0; await twice("#run", 120); await sleep(400); check("  a line's Stop tapped twice: not sent off again", off2().length === 0 && still(), got);
-check("Stop is sent", got.at(-1) === "s" && await txt("#run") === "Run route", await txt("#rbig"), "/", await txt("#rsub"));
+got.length = 0; await taps("#run", 120); await sleep(400); check("  a line's Stop tapped twice: not sent off again", off2().length === 0 && still(), got);
+check("Stop is sent", got.at(-1) === "s" && await txt("#run") === "Run route", await txt("#rbig"), "/", await txt("#rsub")); await sleep(600);
 await tap("#save"); check("saved", (await txt("#chips")).includes("Route 1")); await tap("#undo"); await chip("Route 1"); await sleep(200); check("saved route comes back", !(await js("document.querySelector('#run').disabled"))); await shot("draw-saved");
 await tap("#run"); await sleep(14000); check("arrives", (await txt("#rbig")) === "She's there", await txt("#rbig")); await shot("draw-there");
 await tap("#save"); check("deleted", !(await txt("#chips")).includes("Route 1"));

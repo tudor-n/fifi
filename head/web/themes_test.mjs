@@ -2,7 +2,7 @@
 //   node web/themes_test.mjs OUTDIR
 import fs from "node:fs"; import path from "node:path"; import { fileURLToPath } from "node:url";
 import { start, unread } from "./harness.mjs";
-const { her, got, asked, set, book, another, sleep, cdp, js, size, shot, touch, mid, tap, second, txt, check, errors, end } = await start(8132, 9342);
+const { her, got, asked, set, book, another, sleep, cdp, js, size, shot, touch, mid, tap, second, taps, txt, check, errors, end } = await start(8132, 9342);
 const Theme = (await import("./theme.js"), globalThis.Theme), str = JSON.stringify;
 const hex = six => six.map(c => c.slice(1)).join(""), FIFI = Theme.six("fifi"), SUNSET = "2B1420FFD9B04A2436FF8800FFB347FF5A5A", MINT = "F4FFF900503CDDF5E8007A5A00A37AB04A00";
 const till = async (s, ms = 4000, on = js) => { for (let i = 0; i < ms / 50 && !(await on(s)); i++) await sleep(50); return on(s); };
@@ -141,7 +141,13 @@ await b.cdp("Page.close"); await sleep(300);
 // ---- Stop ----
 await fresh({ themes: [{ i: 0, n: "Sunset", c: SUNSET }], x: 0, y: 0, h: 0 }); const red = s => js(`getComputedStyle(document.querySelector(${str(s)})).backgroundColor`);
 const go = async () => { set({ x: 0, y: 0, h: 0, why: 0 }); await js(`say("r,1,0,0,300,0,0,0,300,0")`); await sleep(450); };
-check("she stands: no Stop", !(await shown("#themes [data-stop]"))); await go(); await shot("list-stop"); check("on a route: Stop on the list", await shown("#themes [data-stop]")); got.length = 0; await tap("#themes [data-stop]"); check("  a tap stops her", got.includes("s") && her.st === 1, got);
+check("she stands: no Stop", !(await shown("#themes [data-stop]"))); await go(); await shot("list-stop"); check("on a route: Stop on the list", await shown("#themes [data-stop]")); got.length = 0; await tap("#themes [data-stop]"); check("  a tap stops her", got.includes("s") && her.st === 1, got); await sleep(900);
+// typing goes on: Enter in the name's field right after a Stop
+await more("own0", "rename"); await type("#tgrid input", "Dusk"); await go(); got.length = 0; { const t0 = Date.now(); await taps("#themes [data-stop]", 0, 1); await sleep(150); const on = await js("document.activeElement.tagName"); await type("#tgrid input", "Dusk 2", true); const ms = Date.now() - t0; await sleep(500);
+  check("  a name typed then is saved with Enter", ms < 750 && got[0] === "s" && book().themes[0].n === "Dusk 2", ms, on, got); } await sleep(600);
+// New theme takes Stop's place
+for (const gap of [120, 250, 400]) { await go(); got.length = 0; await taps("#themes [data-stop]", gap); await sleep(400); const s = await js("scr"); check(`  Stop tapped twice, ${gap} ms apart: no new theme opens`, s === "themes" && her.st === 1 && sent().every(g => g === "s"), s, got); await sleep(700); if (s !== "themes") await list(); }
+await tap("#tnew"); check("  a second later it opens as usual", await js("scr") === "tedit"); await list();
 await more("own0", "edit"); await row(0); const [, y0] = await mid("#tfield"); await type("#thex", "#FF0000"); await js("document.activeElement.blur()"); await go(); await shot("edit-stop");
 check("in the editor too, in its own red, and the field stays where it is", await shown("#tedit [data-stop]") && await red("#tedit [data-stop]") === "rgb(196, 37, 28)" && (await mid("#tfield"))[1] === y0, await red("#tedit [data-stop]"));
 { const n = async s => { const { result } = await cdp("Runtime.evaluate", { expression: `document.querySelector(${JSON.stringify(s)})` }); return (await cdp("DOMDebugger.getEventListeners", { objectId: result.objectId })).listeners.filter(l => l.type === "touchstart").length; };
@@ -156,7 +162,11 @@ for (const [what, s] of [["the field", "#tfield"], ["the hue bar", "#thue"]]) {
   got.length = 0; await second(p(i), "#tedit [data-stop]"); check("  and a second finger on it: one s", got.filter(g => g === "s").length === 1, sent()); await touch("touchEnd", []); await sleep(300); set({ st: 1 });
 }
 await type("#thex", "#FF0000"); await js("document.activeElement.blur()"); await go();
-await tap("#tback"); await shot("edit-leave-stop"); got.length = 0; await tap("#tedit [data-stop]"); check("  also while it asks", sent().join() === "s" && her.st === 1 && await asks() !== "", got); await answer(1);
+await tap("#tback"); await shot("edit-leave-stop"); got.length = 0; await tap("#tedit [data-stop]"); check("  also while it asks", sent().join() === "s" && her.st === 1 && await asks() !== "", got); await sleep(900);
+// the question drops when Stop goes: Leave, or Stay, is under the finger
+for (const gap of [120, 250, 400]) for (const at of [.25, .75]) { if (await js("scr") !== "tedit") { await list(); await more("own0", "edit"); await row(0); await type("#thex", "#FF0000"); await js("document.activeElement.blur()"); } if (!(await asks())) await tap("#tback"); await go(); got.length = 0;
+  await taps("#tedit [data-stop]", gap, 2, at); await sleep(400); check(`  Stop tapped twice, ${gap} ms apart, over ${at < .5 ? "Leave" : "Stay"}: it still asks`, await js("scr") === "tedit" && await asks() !== "" && her.st === 1 && got.includes("s"), await js("scr"), await asks(), sent()); await sleep(900); }
+await answer(1); check("  a second later Leave works as usual", await js("scr") === "themes", await js("scr"));
 
 // ---- small, and sideways ----
 await fresh({ themes: [{ i: 0, n: "Sunset", c: SUNSET }, { i: 1, n: "Sixteen letters!", c: MINT }] });
