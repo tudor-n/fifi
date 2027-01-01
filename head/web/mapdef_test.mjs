@@ -212,7 +212,7 @@ check("  damaged: throws", cut3.length === 0 && throws(() => M.unpackLines(ab(LL
 
 // ---- pack.sh, on a copy: a script that would break out of its element must not get onto her display ----
 const web = path.dirname(fileURLToPath(import.meta.url)), copy = fs.mkdtempSync(path.join(os.tmpdir(), "fifi-pack-"));
-const fresh = () => { for (const f of ["pack.sh", "page.html", "theme.js", "mapdef.js", "editor.js"]) fs.copyFileSync(path.join(web, f), path.join(copy, f)); };
+const fresh = () => { for (const f of ["pack.sh", "page.html", "theme.js", "mapdef.js", "editor.js", "themes.js"]) fs.copyFileSync(path.join(web, f), path.join(copy, f)); };
 const run = () => spawnSync("sh", [path.join(copy, "pack.sh")], { encoding: "utf8" }), gz = path.join(copy, "page.html.gz");
 fresh(); const fine = run();
 check("pack.sh: the files as they are", fine.status === 0 && fs.existsSync(gz), fine.status, fine.stderr);

@@ -8,7 +8,7 @@ const spot = async (x, y) => { const p = await js(`(()=>{const b=box(),p=V().to(
 const use = async name => { await tap("#mname"); await till(`list&&$$("#list .use").length===list.maps.length`); await tap(`#list .row:nth-child(${await row(name)}) .use`); await till(`scr==="draw"&&def&&def.name===${JSON.stringify(name)}`); await sleep(300); };
 const save = b => js(`sendMap(MapDef.pack(${b},[])).then(a=>a.r)`);
 const answer = n => js(`$$("#eask button")[${n}].click()`), asked = () => js(`$("#eask").hidden?"":$("#eask .big").textContent`);
-const ended = async () => { let s; for (let i = 0; i < 400 && (s = await ask()).nav === 1; i++) await sleep(50); await sleep(400); return s; };
+const ended = async () => { let s; for (let i = 0; i < 400 && (s = await ask()).nav === 1; i++) await sleep(50); await sleep(900); return s; };   // 900: just after she stopped a tap on #run is still a Stop
 
 // the first start with the older firmware's map
 await tap("#toDraw"); check("first start: her old map is \"My map\", and she asks", await says("Where is she?") && (await txt("#mname")).startsWith("My map"), await txt("#rbig"), await txt("#mname"));

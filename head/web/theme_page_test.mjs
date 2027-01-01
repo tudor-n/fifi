@@ -1,6 +1,6 @@
 // Every word on the phone page can be read in any own theme (her Stop stays red), in a real (headless) Chrome against
 // mock.mjs:  node web/theme_page_test.mjs OUTDIR
-import { start } from "./harness.mjs";
+import { start, unread } from "./harness.mjs";
 const { set, js, shot, sleep, check, errors, end } = await start(8130, 9340);
 
 // background, eyes, menus, buttons, accent, warnings
@@ -11,24 +11,6 @@ const SETS = {
   "eyes a bit above the menus": ["#000000", "#8B8B8B", "#404040", "#8B8B8B", "#8B8B8B", "#8B8B8B"],
   "eyes a bit below the menus": ["#FFFFFF", "#757575", "#C0C0C0", "#757575", "#757575", "#757575"],
 };
-// every word and icon in sight: [what, its colour, what it's on] where they're less than 70 apart
-const unread = `(()=>{const Y=c=>{const[r,g,b]=c.match(/[\\d.]+/g).map(Number);return(54*r+183*g+19*b)/256};
-  const clear=c=>c==="rgba(0, 0, 0, 0)";const bad=[];let n=0;
-  for(const e of document.querySelectorAll("body *")){
-    if(!e.getClientRects().length||getComputedStyle(e).visibility==="hidden")continue;
-    if(!([...e.childNodes].some(c=>c.nodeType===3&&c.textContent.trim())&&!e.matches("style,script"))&&!e.matches("input,svg.i"))continue;
-    let p=e;if(e.matches("#esize"))p=e.firstElementChild;const color=getComputedStyle(p).color;
-    while(p&&clear(getComputedStyle(p).backgroundColor))p=p.parentElement;
-    const on=getComputedStyle(p||document.body).backgroundColor;n++;
-    // a slider's fill lies under its words without being their parent
-    const under=[on];const f=e.parentElement.matches(".sl")&&e.parentElement.querySelector(":scope>i");
-    if(f&&f.getBoundingClientRect().right>e.getBoundingClientRect().left)under.push(getComputedStyle(f).backgroundColor);
-    for(const b of under)if(Math.abs(Y(color)-Y(b))<69.5)bad.push((e.id||e.className.baseVal||e.className||e.tagName)+" "+e.textContent.trim().slice(0,16)+" "+color+" on "+b)}
-  // and where a slider's fill can't be told from the slider, its edge shows the level
-  for(const f of document.querySelectorAll(".sl>i")){if(!f.getClientRects().length)continue;
-    const edge=getComputedStyle(f).borderRightColor,on=getComputedStyle(f.parentElement).backgroundColor;
-    if(Math.abs(Y(edge)-Y(on))<69.5)bad.push(f.parentElement.id+" edge "+edge+" on "+on)}
-  return{n,bad}})()`;
 // the letters on the maps' marks: the disc filled last, the letter on it
 const spy = `(()=>{const P=CanvasRenderingContext2D.prototype,f=P.fill,t=P.fillText;let disc;window.marks=[];
   P.fill=function(...a){disc=this.fillStyle;return f.apply(this,a)};P.fillText=function(...a){window.marks.push([this.fillStyle,disc]);return t.apply(this,a)}})()`;
@@ -67,7 +49,7 @@ for (const [name, six] of Object.entries(SETS)) {
   await js(`document.querySelector("#einfo").className="no";document.querySelector("#esay").textContent="Not that";const z=document.querySelector("#esize");z.hidden=false;z.firstChild.textContent="60 x 60 cm"`);
   await look(name, "editor"); await shot(`theme-${i}-editor`);
   await js("window.marks=[]"); await click("[data-t=start]"); await js("window.marks=window.marks.slice(-1)"); await sleep(300); await marked(name, "editor");
-  await click("#eback"); if (!await js(`document.querySelector("#eask").hidden`)) await click("#eask button:last-child"); await click("#mclose");
+  await click("#eback"); check("  it asks", await js(`!document.querySelector("#eask").hidden`)); await look(name, "editor, leaving"); await shot(`theme-${i}-ask`); await click("#eask button"); await click("#mclose");
 }
 check("no page errors", errors.length === 0, errors);
 await end();

@@ -6,6 +6,25 @@ import { spawn } from "node:child_process"; import fs from "node:fs"; import os 
 
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+// every word and icon in sight: [what, its colour, what it's on] where they're less than 70 apart
+export const unread = `(()=>{const Y=c=>{const[r,g,b]=c.match(/[\\d.]+/g).map(Number);return(54*r+183*g+19*b)/256};
+  const clear=c=>c==="rgba(0, 0, 0, 0)";const bad=[];let n=0;
+  for(const e of document.querySelectorAll("body *")){
+    if(!e.getClientRects().length||getComputedStyle(e).visibility==="hidden")continue;
+    if(!([...e.childNodes].some(c=>c.nodeType===3&&c.textContent.trim())&&!e.matches("style,script"))&&!e.matches("input,svg.i"))continue;
+    let p=e;if(e.matches("#esize"))p=e.firstElementChild;const color=getComputedStyle(p).color;
+    while(p&&clear(getComputedStyle(p).backgroundColor))p=p.parentElement;
+    const on=getComputedStyle(p||document.body).backgroundColor;n++;
+    // a slider's fill lies under its words without being their parent
+    const under=[on];const f=e.parentElement.matches(".sl")&&e.parentElement.querySelector(":scope>i");
+    if(f&&f.getBoundingClientRect().right>e.getBoundingClientRect().left)under.push(getComputedStyle(f).backgroundColor);
+    for(const b of under)if(Math.abs(Y(color)-Y(b))<69.5)bad.push((e.id||e.className.baseVal||e.className||e.tagName)+" "+e.textContent.trim().slice(0,16)+" "+color+" on "+b)}
+  // and where a slider's fill can't be told from the slider, its edge shows the level
+  for(const f of document.querySelectorAll(".sl>i")){if(!f.getClientRects().length)continue;
+    const edge=getComputedStyle(f).borderRightColor,on=getComputedStyle(f.parentElement).backgroundColor;
+    if(Math.abs(Y(edge)-Y(on))<69.5)bad.push(f.parentElement.id+" edge "+edge+" on "+on)}
+  return{n,bad}})()`;
+
 export async function start(webPort, chromePort, fifi = "./mock.mjs") {
   const out = process.argv[2] ?? os.tmpdir(); process.argv[2] = String(webPort);      // mock.mjs takes its port from there
   const mock = await import(fifi);
@@ -30,10 +49,14 @@ export async function start(webPort, chromePort, fifi = "./mock.mjs") {
     const touch = (type, pts) => cdp("Input.dispatchTouchEvent", { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
     const mid = s => js(`(()=>{const b=document.querySelector(${JSON.stringify(s)}).getBoundingClientRect();return[b.x+b.width/2,b.y+b.height/2,b.width,b.height]})()`);
     const tap = async s => { const [x, y] = await mid(s); await touch("touchStart", [[x, y]]); await sleep(40); await touch("touchEnd", []); await sleep(350); };
+    // a second finger taps s while the first one stays at p
+    const second = async (p, s, hold = 60) => { const [x, y] = await mid(s); await touch("touchStart", [p, [x, y]]); await sleep(hold); await cdp("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [{ x, y, id: 1 }] }); await sleep(300); };
+    // n quick taps of 50 ms on the same spot, gap ms from one to the next. at: 0 = the left edge of s, 1 = the right one
+    const taps = async (s, gap, n = 2, at = .5) => { const [x, y, w] = await mid(s), p = [x + w * (at - .5), y]; for (let i = 0; i < n; i++) { if (i) await sleep(gap); await touch("touchStart", [p]); await sleep(50); await touch("touchEnd", []); } };
     const txt = s => js(`document.querySelector(${JSON.stringify(s)}).textContent`);
     await cdp("Runtime.enable"); await cdp("Page.enable"); await cdp("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
     await size(390, 844); await cdp("Page.navigate", { url: `http://localhost:${webPort}/` }); await sleep(1500);
-    return { cdp, js, size, shot, touch, mid, tap, txt };
+    return { cdp, js, size, shot, touch, mid, tap, second, taps, txt };
   };
   const first = await phone(tabs.find(t => t.type === "page"));
   const another = async () => {
