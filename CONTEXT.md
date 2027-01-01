@@ -4,6 +4,13 @@ _Last updated: 28 Nov 2026 (Pico bring-up: MicroPython, IMU, battery ADC, both m
 
 ## 0. START HERE — state on 27 Nov 2026
 
+**1 Jan 2027: WHAT'S IN HER (fi2.7.0). NOT on her yet, tried only on the PC.** She has fi2.6.0; try that first. Only the display (`head`) changed, nothing in `firmware/`.
+- **Two fingers held on her face** = "In me": tap a preset to put one in, tap a thing to take it out. Presets Drink, Tool, Snack to begin with. Status has "Carrying". Names, and adding or removing presets: on the phone, row "In her" on its home screen.
+- **Appy** reads it at `GET /appy/state` and changes it with `POST /appy/load` (`docs/APPY_LINK.md`). Appy's own side isn't made yet.
+- She can't feel any of it, she knows what she's told. At most 8 things, 6 presets, names of 16 letters. Kept in flash (NVS "load"), saved only while she stands; the last 20 changes are gone when she's switched off.
+- **Code:** `head/main/load.c` (the list), `screen_load.c`, `appy.c`, `net.c` (`l...` messages), `head/web/load.js`. **Tests:** `head/sim/run.sh DIR` (now also `load.sh`, `appy.sh`), `node head/web/load_page_test.mjs DIR`, and `bridge_test.mjs` has a part on it.
+- **To try first on her:** two fingers open it and one finger still winks; a touch while she drives still stops her; put one in, switch off and on, still there; then the phone.
+
 **1 Jan 2027: SHE WAS OPENED, both jobs done.**
 - **New front caster arms are on** (owner), the caster stays clear of the Pico when pushed fully up. Still to do, next to her: a slow run on the flat desk, one mat climb (springs ~25 % stiffer, calculated; stuck there = file the strips to 4.8 mm wide), then the plain out-and-back docking.
 - **Battery: no bad joint, her READING was low.** Meter, on, screen at 100 %: both cells 7.78 V (3.884 V + ~3.90), charger pads 7.72, switch ~0 V across it, charger GND pad to display GND 0.08, switch output to the distance-sensor hub's GND 7.64, Pico GND to hub GND 0.025. Two causes: the factor was the old Pico's (1.048, now **1.062**: meter 7.69 V, reported 7.59 V), and the screen's brightness pulls the reading down.

@@ -9,6 +9,7 @@
 #include "../main/face.h"
 #include "../main/latch.h"
 #include "../main/link.h"
+#include "../main/load.h"
 #include "../main/map.h"
 #include "../main/sheets.h"
 #include "sim.h"
@@ -663,6 +664,7 @@ static void as_after_boot(void (*f)(void))             // battery.c keeps its st
 }
 int main(int c, char **v)
 {
+    load_start();
     as_after_boot(battery_checks); as_after_boot(battery_on_the_way);
     dir = v[1];
     lv_init();
@@ -857,6 +859,7 @@ int main(int c, char **v)
     screens_command("auto"); body = (body_t){0}; run(2500);
     sim_drive();
     sim_send();
+    sim_load();
     sim_hotspot();
     gaps();
     late();
@@ -867,5 +870,6 @@ int main(int c, char **v)
     sim_drive_themes();
     sim_send_themes();
     sim_hotspot_themes();
+    sim_load_themes();
     return bad;
 }

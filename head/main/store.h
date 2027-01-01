@@ -13,3 +13,6 @@ bool store_settings_load(settings_t *s);    // false = nothing saved, or damaged
 void store_settings_save(settings_t s);     // slow (flash): only from map_task
 bool store_spot_load(char pass[11]);        // the password of her own network, false = none yet
 bool store_spot_save(const char *pass);     // slow (flash): only from map_task
+// ---- what's in her: load.c knows what it means ----
+bool store_load_read(void *b, int n);        // false = none, or another size
+bool store_load_save(const void *b, int n);  // slow (flash): only from map_task

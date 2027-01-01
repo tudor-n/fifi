@@ -40,6 +40,9 @@ static sheet_t open_;
 static const screen_t *screen;                      // which one, while open_ == S_SCREEN
 static bool eaten;                                  // the finger down now has done its job: no tap, swipe or slide from it
 static bool taps;                                   // dealt with by the screen's touch(), but a tap of it counts
+static bool two_ok;                                 // the finger down came onto her bare face, with nothing else to do: a second one may open what's in her
+static bool two;                                    // it did get a second one
+static int64_t two_since;                           // both down since, 0 = not
 static int64_t tap_at;                              // one tap so far: it goes to the body when no second one follows. Not when a hand does, or much later
 static int64_t opened, touched;
 static int64_t arrived;                             // when `screen` took over, or its page: drawing itself anew doesn't count
@@ -329,11 +332,13 @@ static void fill_status(void)
     bool low = b.state == ST_LOWBATT;
     set_text(v_state, !b.online ? "Body offline" : b.state == ST_UPDATE ? "Updating" : low ? "Low battery" : "On battery");
     lv_obj_set_style_text_color(v_state, C(theme_word(!b.online || low ? TH.caution : TH.ok, TH.bg)), 0);
-    const char *t[3] = {"No sensor yet", "Not built yet", !b.online ? "Offline" : b.state == ST_STOPPED ? "Stopped" : "Link OK"};
+    char in_her[200];
+    load_line(in_her, sizeof in_her, &inter_20, 290);
+    const char *t[3] = {in_her, "Not built yet", !b.online ? "Offline" : b.state == ST_STOPPED ? "Stopped" : "Link OK"};
     for (int i = 0; i < 3; i++) {
         bool live = i == 2 && b.online;
         set_text(v_val[i], t[i]);
-        lv_obj_set_style_text_color(v_val[i], C(live ? TH.on_surface : TH.muted_s), 0);
+        lv_obj_set_style_text_color(v_val[i], C(live || (i == 0 && strcmp(in_her, "Nothing")) ? TH.on_surface : TH.muted_s), 0);
         lv_obj_align(v_val[i], LV_ALIGN_TOP_RIGHT, -24, 64 * i + 32 - inter_20.line_height / 2);
         lv_obj_set_style_bg_opa(v_dot[i], live ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
         lv_obj_set_style_bg_color(v_dot[i], C(theme_word(b.state == ST_STOPPED ? TH.caution : TH.ok, TH.surface)), 0);
@@ -410,7 +415,7 @@ static void open_theme(void)                        // on the page with the one 
 }
 static void open_status(void)
 {
-    static const char *T[3] = {"Bottle", "Lift", "Safety"};
+    static const char *T[3] = {"Carrying", "Lift", "Safety"};
     new_sheet(S_STATUS, FACE_STATUS);
     tabs(0);
     version(214);                                   // level with "On battery": her eyes are in the corner
@@ -617,6 +622,18 @@ static void still_touching(int64_t now)
     link_touch();
     told = now;
 }
+// two fingers on her face: no tap or swipe from them, and after a second the screen with what's in her
+static void two_fingers(int64_t now)
+{
+    int n = touch_fingers();
+    if (n > 2) two_ok = false;                      // three: that's the debug screen's
+    if (n != 2 || !two_ok) { two_since = 0; return; }
+    if (!two_since) { two_since = now; two = eaten = true; tap_at = 0; face_look_auto(); }
+    if (now - told >= 500) still_touching(now);
+    if (now - two_since < 1000) return;
+    two_ok = false;
+    if (sheet_free() && !link_moving(link_body()) && map_info().nav != NAV_GOING) SCREEN_LOAD.open();
+}
 static void open_tab(int i) { if (i == 0) open_status(); else if (i == 1) open_settings(); else open_theme(); }
 static void delivery_choice(int i) { sheet_close(); if (i == 0) face_play(FACE_LOVE, 2400); }
 static void on_tap(lv_point_t p, bool twice, int64_t landed)
@@ -660,7 +677,7 @@ static void on_touch(lv_event_t *e)
     if (code == LV_EVENT_PRESSED || code == LV_EVENT_PRESSING || code == LV_EVENT_RELEASED) touched = now;
     switch (code) {
     case LV_EVENT_PRESSED: {
-        t0 = touch_at(); p0 = p; eaten = taps = false; drag = -1;
+        t0 = touch_at(); p0 = p; eaten = taps = two_ok = two = false; drag = -1;
         watch_her(now);
         // a new screen hears of the finger first. Not dealt with: everything below holds for it too
         if (open_ == S_SCREEN && screen->touch && screen->touch()) { eaten = !taps; tap_at = 0; if (taps && !early(t0)) press(hit(p)); break; }
@@ -680,9 +697,10 @@ static void on_touch(lv_event_t *e)
         if (trip_n) { trip_end(); eaten = true; break; }
         if (asleep) { eaten = true; break; }        // this one only wakes her
         if (t0 <= stood) { eaten = true; break; }   // read late: she has stopped since
-        if (!early(t0)) { press(hit(p)); drag = bar_at(p); } }
+        if (!early(t0)) { press(hit(p)); drag = bar_at(p); two_ok = open_ == S_NONE; } }
         /* fall through */
     case LV_EVENT_PRESSING:
+        two_fingers(now);
         if (now - t0 > 450) tap_at = 0;             // a hand that stays, no second tap
         if (eaten) break;
         // a bar's press is no tap or swipe; its sheet may be gone by now (she drove off)
@@ -699,6 +717,9 @@ static void on_touch(lv_event_t *e)
         tap_at = 0;                                 // the second one of two (on_tap() sees to it), or no tap at all
         face_look_auto();
         press(-1);
+        if (two) still_touching(now);               // the lift knocks too
+        two_ok = false;
+        two_since = 0;
         if (drag >= 0) {                            // let go: now she says it (not while driving)
             still_touching(now);                    // the lift knocks too
             if (drag == 0) settings_volume(settings_get().volume, !link_moving(link_body()));
@@ -788,6 +809,7 @@ static void tick(lv_timer_t *t)
     face_battery(b.online && b.mv > 3000 ? battery_percent() : -1);
     trip_tick(now);
 
+    two_fingers(now);
     if (touch_three()) {
         if (touch_three() > 2000 && !held) { held = true; touched = now; if (open_ == S_DEBUG) sheet_close(); else { trip_end(); open_debug(); } }
     } else held = false;
@@ -869,6 +891,7 @@ bool screens_command(const char *c)
     else if (!strcmp(c, "themes")) { trip_end(); open_theme(); }
     else if (!strcmp(c, "bubble")) { trip_end(); open_bubble(); }
     else if (!strcmp(c, "delivery")) { trip_end(); open_delivery(true); }
+    else if (!strcmp(c, "load")) { trip_end(); SCREEN_LOAD.open(); }
     else if (!strcmp(c, "debug")) { trip_end(); open_debug(); }
     else return false;
     return true;

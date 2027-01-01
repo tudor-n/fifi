@@ -288,7 +288,7 @@ static void endings(void)
     reset(); to_a(); moves(); SCREEN_DRIVE.open(); run(300); face_t f = face_now(); ends(ST_STOPPED, 5, NAV_STOPPED); run(1000);
     check("another screen is open then: it stays, and nothing comes later", face_now() == f && !reads("She stopped")); screens_command("auto"); run(2000); check("  really", face());
     // the same with a sheet of the old kind, before she ends and the words would come: it stays too (sheet_free)
-    static const char *const OPEN[] = {"menu", "status", "settings"}, *const HAS[] = {"Send her", "Bottle", "Volume"};
+    static const char *const OPEN[] = {"menu", "status", "settings"}, *const HAS[] = {"Send her", "Carrying", "Volume"};
     char f2[80];
     for (int i = 0; i < 3; i++) {
         reset(); to_a(); moves(); body.state = ST_STOPPED; body.why = 5; mapi.nav = NAV_STOPPED; run(70); screens_command(OPEN[i]); run(1000);

@@ -1,13 +1,37 @@
 # fifi and Appy: the link (contract for the head firmware)
 
 _12 Dec 2026. Written with Appy's robot control (Appy: `docs/superpowers/specs/2026-12-12-robots-design.md`).
-Nothing on fifi implements this yet. When the head (Waveshare ESP32-S3-Touch-LCD-4) has Wi-Fi and its
+When the head (Waveshare ESP32-S3-Touch-LCD-4) has Wi-Fi and its
 web server, it should serve exactly this, and Appy will drive fifi with no change on its side: set
 `FIFI_URL=http://fifi.local` in Appy's `.env`._
 
 Dummy (the arm) already serves the same API (RobotArmControl `docs/APPY.md`). Appy's client
 (`robots/link.py`) is shared by both, so **the shapes below are fixed**. What fifi does with them is
 fifi's business.
+
+## What she serves now (1 Jan 2027, `head/main/appy.c`)
+
+`GET /appy/state`, `POST /appy/load` and `POST /appy/stop`. Not there yet: `/appy/say`, `/appy/events` and the rest, so `live` is always false.
+She can't feel what's in her: she knows what she was told, on her screen, the phone page or by Appy.
+
+**In `/appy/state`, besides the keys below:**
+
+    "held": "Cola, Tool",                                     null when she's empty
+    "carrying": [{"name": "Cola", "kind": "Drink"}, {"name": "", "kind": "Tool"}],
+    "changes": [{"what": "Cola", "in": true, "by": "appy", "ago_s": 40}]
+
+`changes`: the last 20, newest first, `by` = `screen`, `phone` or `appy`. She has no clock, so they start anew when she's switched on; `carrying` stays.
+
+**`POST /appy/load`**: "I put a Cola and a screwdriver in fifi and took the hat out" =
+
+    {"in": ["Cola", "screwdriver"], "out": ["hat"]}
+    -> {"ok": true, "carrying": [...], "not_found": [], "no_room": []}
+
+- Out goes first. `ok` is false when something in `out` wasn't in her (`not_found`) or didn't fit (`no_room`, she takes 8). The rest is done all the same.
+- One of her presets in `in` ("drink") = one of these without a name. In `out` a name wins, else one of that kind goes, one without a name first.
+- Capitals and accents don't matter. Names are cut to 16 letters. At most 16 each way, 1024 bytes.
+- Not valid: 400 with `{"ok": false, "result": "why"}`. A request with an `Origin` header (a website): 403.
+- Sent twice = in her twice. After no answer, read `/appy/state` first.
 
 ## Rules
 

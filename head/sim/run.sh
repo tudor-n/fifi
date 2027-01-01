@@ -5,7 +5,7 @@
 set -e
 cd "$(dirname "$0")"; L=../managed_components/lvgl__lvgl; B=${SIM_BUILD:-/tmp/fifi_sim}; O=${1:?where to put the pictures}
 mkdir -p "$B/inc" "$O"
-for t in mapdef rec maps mapview ws theme themes wifi; do sh ./$t.sh "$B/$t"; done      # each with fake headers of its own, so a folder of its own
+for t in mapdef rec maps mapview ws theme themes wifi load appy; do sh ./$t.sh "$B/$t"; done      # each with fake headers of its own, so a folder of its own
 cat > "$B/inc/lv_conf.h" <<E
 #pragma once
 #define LV_CONF_H
@@ -53,6 +53,9 @@ echo '#pragma once
 #define ESP_LOGW(...) (void)TAG
 #define ESP_LOGE(...) (void)TAG' > "$B/inc/esp_log.h"
 echo '#pragma once
+#include <stdint.h>
+uint32_t esp_rom_crc32_le(uint32_t crc, const uint8_t *buf, uint32_t len);' > "$B/inc/esp_rom_crc.h"
+echo '#pragma once
 typedef struct { char version[32]; } esp_app_desc_t;
 static inline const esp_app_desc_t *esp_app_get_description(void) { static const esp_app_desc_t d = {"fi2.5.7"}; return &d; }
 #define esp_app_get_elf_sha256(b, n) snprintf(b, n, "a1b2c3d4")' > "$B/inc/esp_app_desc.h"
@@ -63,5 +66,5 @@ gcc -O1 -g -fsanitize=address,undefined -Wall -Wno-unused-parameter -I"$B/link" 
 "$B/link_test"
 F="-O1 -g -fsanitize=address,undefined -DLV_CONF_INCLUDE_SIMPLE -DLV_LVGL_H_INCLUDE_SIMPLE -I$B/inc -I$L"
 find $L/src -name '*.c' | xargs -P 12 -I{} sh -c 'o='"$B"'/o_$(echo {} | tr / _).o; [ -f $o ] || gcc -O1 -w -DLV_CONF_INCLUDE_SIMPLE -I'"$B/inc"' -I'"$L"' -c {} -o $o'
-gcc $F $SIM_FLAGS -Wl,--wrap=view_draw -Wall -Wno-unused-parameter sim.c sim_drive.c sim_send.c sim_hotspot.c ../main/battery.c ../main/face.c ../main/theme.c ../main/themes.c ../main/screens.c ../main/screen_drive.c ../main/screen_send.c ../main/screen_hotspot.c ../main/mapdef.c ../main/mapview.c ../main/settings.c ../main/fonts/*.c "$B"/*.o -lm -lpthread -o "$B/sim"
+gcc $F $SIM_FLAGS -Wl,--wrap=view_draw -Wall -Wno-unused-parameter sim.c sim_drive.c sim_send.c sim_hotspot.c sim_load.c ../main/battery.c ../main/face.c ../main/theme.c ../main/themes.c ../main/screens.c ../main/screen_drive.c ../main/screen_send.c ../main/screen_hotspot.c ../main/screen_load.c ../main/load.c ../main/mapdef.c ../main/mapview.c ../main/settings.c ../main/fonts/*.c "$B"/*.o -lm -lpthread -o "$B/sim"
 "$B/sim" "$O"

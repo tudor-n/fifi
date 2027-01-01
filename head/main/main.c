@@ -12,6 +12,7 @@
 #include "maps.h"
 #include "net.h"
 #include "screens.h"
+#include "load.h"
 #include "settings.h"
 #include "store.h"
 #include "themes.h"
@@ -28,6 +29,7 @@ static void map_task(void *arg)                 // plans her ways; keeps the map
         if (!link_moving(link_body()) && map_info().nav != NAV_GOING) {     // writing flash stalls the chip: not while she drives, it waits
             settings_tick();
             wifi_tick();
+            load_tick();
         }
         maps_tick();
         themes_tick();
@@ -46,6 +48,7 @@ void app_main(void)
     store_init();
     themes_start();
     settings_load();                             // before the link: her first "fifi" is already at this volume
+    load_start();
     lv_obj_t *scr = lv_screen_active();
     face_create(scr);
     screens_create(scr);

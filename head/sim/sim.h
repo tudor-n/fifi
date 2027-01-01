@@ -49,7 +49,9 @@ void seen(const char *screen, int i);       // in an own theme every word and si
 // your own). Leave nothing open. Your fakes get calls before that too (menu and random touches open both screens): sane from the start.
 void sim_drive(void);
 void sim_send(void);
+void sim_load(void);
 void sim_hotspot(void);                     // and wifi_* are faked there
 void sim_drive_themes(void);                // the same three in every theme, and while a phone picks colours
 void sim_send_themes(void);
 void sim_hotspot_themes(void);
+void sim_load_themes(void);

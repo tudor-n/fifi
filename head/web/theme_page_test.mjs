@@ -1,7 +1,7 @@
 // Every word on the phone page can be read in any own theme (her Stop stays red), in a real (headless) Chrome against
 // mock.mjs:  node web/theme_page_test.mjs OUTDIR
 import { start, unread } from "./harness.mjs";
-const { set, js, shot, sleep, check, errors, end } = await start(8130, 9340);
+const { her, load, set, js, shot, sleep, check, errors, end } = await start(8130, 9340);
 
 // background, eyes, menus, buttons, accent, warnings
 const SETS = {
@@ -31,6 +31,9 @@ for (const [name, six] of Object.entries(SETS)) {
   check(name + ": the page wears it", await js("theme") === id);
   await js(spy);
   await js(rare); await look(name, "home");
+  load.things = [{ id: 1, name: "Cola", kind: "Drink" }, { id: 2, name: "", kind: "Tool" }]; her.ld++; await sleep(700); await look(name, "home, two things in her");
+  await click("#toLoad"); await click("#lthings .row button"); await js(`document.querySelector("#lthings input").value="Cola";document.querySelector("#lnew").value="Cable";document.querySelector("#lnote").textContent="She's full"`); await look(name, "in her, naming one"); await shot(`theme-${i}-load`);
+  load.things = []; her.ld++; await sleep(700); await look(name, "in her, nothing"); await click("#lclose");
   await click("#toSet"); await look(name, "settings"); await click("#sclose");
   await click("#toDrive"); await js(rare); await look(name, "drive"); await click("#dx");
   await click("#toDraw"); await look(name, "draw"); await js("redraw=true"); await sleep(500); await marked(name, "draw");
