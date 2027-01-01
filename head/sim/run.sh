@@ -26,7 +26,10 @@ echo '#pragma once
 uint32_t esp_random(void);' > "$B/inc/esp_random.h"
 echo '#pragma once
 #include <stdlib.h>
+#define MALLOC_CAP_SPIRAM 0
+#define heap_caps_malloc(n, c) malloc(n)
 #define heap_caps_calloc(n, s, c) calloc(n, s)
+#define heap_caps_free(p) free(p)
 #define heap_caps_get_free_size(c) 58000' > "$B/inc/esp_heap_caps.h"
 mkdir -p "$B/inc/freertos"
 echo '#pragma once
@@ -45,5 +48,6 @@ gcc -O1 -g -fsanitize=address,undefined -Wall -Wno-unused-parameter -I"$B/link" 
 "$B/link_test"
 F="-O1 -g -fsanitize=address,undefined -DLV_CONF_INCLUDE_SIMPLE -DLV_LVGL_H_INCLUDE_SIMPLE -I$B/inc -I$L"
 find $L/src -name '*.c' | xargs -P 12 -I{} sh -c 'o='"$B"'/o_$(echo {} | tr / _).o; [ -f $o ] || gcc -O1 -w -DLV_CONF_INCLUDE_SIMPLE -I'"$B/inc"' -I'"$L"' -c {} -o $o'
-gcc $F -Wall -Wno-unused-parameter sim.c ../main/battery.c ../main/face.c ../main/screens.c ../main/settings.c ../main/fonts/*.c "$B"/*.o -lm -lpthread -o "$B/sim"
+V=; [ ! -f ../main/mapview.c ] || V=../main/mapview.c                        # real in the sim: the Send her screen's picture of the map
+gcc $F -Wall -Wno-unused-parameter sim.c sim_drive.c sim_send.c ../main/battery.c ../main/face.c ../main/screens.c ../main/screen_drive.c ../main/screen_send.c ../main/mapdef.c $V ../main/settings.c ../main/fonts/*.c "$B"/*.o -lm -lpthread -o "$B/sim"
 "$B/sim" "$O"
