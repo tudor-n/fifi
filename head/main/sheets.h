@@ -22,6 +22,7 @@ typedef struct {
     void (*tick)(void);                 // every 60 ms while it's open
     void (*closed)(void);               // gone: by sheet_close(), another sheet, or low battery. Must not open a sheet
     bool (*touch)(void);                // finger down, before anything else. true = dealt with, that finger does nothing more
+    bool (*lit)(void);                  // true = the screen isn't dimmed meanwhile
 } screen_t;
 extern const screen_t SCREEN_DRIVE, SCREEN_SEND, SCREEN_HOTSPOT;
 

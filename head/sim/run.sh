@@ -28,7 +28,8 @@ uint32_t esp_random(void);' > "$B/inc/esp_random.h"
 echo '#pragma once
 #include <stdlib.h>
 #define MALLOC_CAP_SPIRAM 0
-#define heap_caps_malloc(n, c) malloc(n)
+extern int sim_no_mem;                          /* sim_hotspot.c: 1 = the next allocations find nothing */
+#define heap_caps_malloc(n, c) (sim_no_mem ? NULL : malloc(n))
 #define heap_caps_calloc(n, s, c) calloc(n, s)
 #define heap_caps_free(p) free(p)
 #define heap_caps_get_free_size(c) 58000' > "$B/inc/esp_heap_caps.h"

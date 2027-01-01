@@ -5,12 +5,14 @@
 #include "sim.h"
 #include "../main/face.h"
 #include "../main/screens.h"
+#include "../main/settings.h"
 #include "../main/sheets.h"
 #include "../main/wifi.h"
 #include "lvgl_private.h"
 #include "src/libs/qrcode/qrcodegen.h"
 
 #define PASS "Test7pass9"                       // made up
+int sim_no_mem;
 static wifi_state_t net = {W_HOME, 0, "192.168.1.5"};
 static bool trial, fails;                       // on trial = the switch is refused; fails = "on" gives up at once
 static int ons, offs;
@@ -104,7 +106,7 @@ static void rows(void)
 {
     wifi_is(W_HOME, 0); menu();
     check("menu: four rows of 76, 8 apart, from 140", row("Drive", 0) && row("Send her", 1) && row("Keyboard route", 2) && row("Hotspot", 3));
-    check("  off and at home: the switch off, nothing beside it", sw_off(TH.caution) && note(""));
+    check("  off and at home: the switch off, nothing beside it", sw_off(TH.eye) && note(""));
     shot("hotspot-menu-off");
     tap(120, ROW_Y); run(300); tap(300, ROW_Y); run(300);
     check("  off: the row beside the switch does nothing", !ons && !offs && has("Send her") && face_now() == FACE_MENU);
@@ -133,7 +135,7 @@ static void codes(void)                                 // from "starting"
     tap(120, ROW_Y); run(700); check("  the row beside it shows the codes again", page() && code(lv_screen_active()) && ons == 1);
     swipe(240, 100, 0, 250); run(300); check("a swipe down closes it too, still on", face_now() == FACE_IDLE && !code(lv_screen_active()) && !offs);
     menu(); tap(420, ROW_Y); run(100);
-    check("the switch flips it off: the menu stays, no page", offs == 1 && ons == 1 && has("Send her") && sw_off(TH.caution) && note(""));
+    check("the switch flips it off: the menu stays, no page", offs == 1 && ons == 1 && has("Send her") && sw_off(TH.eye) && note(""));
     ons = offs = 0;
 }
 static void failing(void)
@@ -143,7 +145,9 @@ static void failing(void)
     check("it doesn't start: said so", page() && has(FAILED) && !code(lv_screen_active()) && !has("Opening her network"));
     shot("hotspot-failed");
     wifi_is(W_HOME, 0); run(2000); check("  home again meanwhile: the words stay", page() && has(FAILED));
-    tap(440, 40); run(300); menu(); check("  until closed; the switch is off", sw_off(TH.caution) && note(""));
+    wifi_is(W_SPOT, 0); run(300); check_code("  it comes up after all: the code", JOIN); check("    and the words are gone", !has(FAILED));
+    wifi_is(W_SPOT_FAILED, 0); run(300); wifi_is(W_HOME_SEARCH, 0); run(2000); check("  failed again, looking for home: the words", page() && has(FAILED) && !code(lv_screen_active()));
+    tap(440, 40); run(300); menu(); check("  until closed; the switch is off", sw_off(TH.eye) && note(""));
     fails = true; ons = offs = 0; tap(420, ROW_Y); run(500); check("fails at once: the same page", ons == 1 && page() && has(FAILED));
     fails = false; tap(440, 40); run(300);
     menu(); tap(420, ROW_Y); run(500); check("  the next try starts over", ons == 2 && has("Opening her network") && !has(FAILED));
@@ -157,7 +161,7 @@ static void on_trial(void)
     check("on trial: grey, \"After the update\"", sw_off(TH.muted) && note("After the update"));
     shot("hotspot-menu-grey");
     tap(420, ROW_Y); run(300); tap(120, ROW_Y); run(300); check("  nothing happens", !ons && !offs && has("Send her") && face_now() == FACE_MENU);
-    trial = false; run(700); check("  confirmed: the switch is back", sw_off(TH.caution) && note(""));
+    trial = false; run(700); check("  confirmed: the switch is back", sw_off(TH.eye) && note(""));
     wifi_is(W_SPOT, 0); trial = true; run(700); check("on while it can't be switched on: still on, not grey", sw_on() && note("On"));
     tap(420, ROW_Y); run(100); check("  and off works, then it's grey", offs == 1 && sw_off(TH.muted) && note("After the update"));
     trial = false; ons = offs = 0;
@@ -167,7 +171,7 @@ static void no_wifi(void)
     wifi_is(W_HOME, 0); screens_command("auto"); run(1000);
     wifi_is(W_HOME_SEARCH, 0); run(100); menu(); run(13000);
     check("searching for 14 s: nothing yet", note(""));
-    run(2000); check("  after 15 s: \"No WiFi\"", note("No WiFi") && sw_off(TH.caution));
+    run(2000); check("  after 15 s: \"No WiFi\"", note("No WiFi") && sw_off(TH.eye));
     shot("hotspot-menu-nowifi");
     wifi_is(W_HOME, 0); run(700); check("  gone when it's back", note(""));
     wifi_is(W_HOME_SEARCH, 0); run(700); check("  and it counts anew", note(""));
@@ -192,6 +196,78 @@ static void drives_off(void)
     body.state = ST_LOWBATT; run(300); check("low battery closes it", !code(lv_screen_active()) && face_now() == FACE_LOW);
     idle(); run(2500);
 }
+static void bright(void)
+{
+    idle(); settings_light(100); wifi_is(W_SPOT, 0); menu(); tap(120, ROW_Y); run(61000);
+    check("a code showing: not dimmed after a minute", light == 100 && code(lv_screen_active()));
+    wifi_is(W_SPOT, 1); run(61000); check("  nor the second one", light == 100);
+    tap(440, 40); run(61000); check("closed: dims as ever", light == 30);
+    wifi_is(W_SPOT_START, 0); menu(); tap(120, ROW_Y); run(61000); check("no code yet (starting): dims", page() && light == 30);
+    wifi_is(W_SPOT, 0); run(300); check("  the code arrives: bright", light == 100);
+    wifi_is(W_SPOT_FAILED, 0); run(300); wifi_is(W_HOME, 0); run(61000); check("  only words (failed): dims", page() && light == 30);
+    tap(440, 40); run(300);
+}
+static void no_memory(void)
+{
+    idle(); wifi_is(W_SPOT, 0); menu(); sim_no_mem = 1; tap(120, ROW_Y); run(700);
+    check("no memory for the code: name, password and the line as text", page() && has("Network: fifi") && has("Password: " PASS) && has(INTERNET));
+    check("  no code and no white card", !code(lv_screen_active()) && is_col(100, 20, TH.bg) && is_col(240, 150, TH.bg));
+    shot("hotspot-nomem");
+    wifi_is(W_SPOT, 1); run(300); check("  her page: words and address", has("Now open her page") && has(PAGE) && !code(lv_screen_active()) && is_col(240, 150, TH.bg));
+    sim_no_mem = 0; wifi_is(W_SPOT, 0); run(300); check_code("  memory again: the code on the next page", JOIN);
+    tap(440, 40); run(300); check("  and it closes", face_now() == FACE_IDLE);
+}
+static void finger(int x, int y, int t) { pt.x = x; pt.y = y; fingers = 1; run(t); }
+static void lift(void) { fingers = 0; run(60); }
+static void lights(void)                                // a finger on the switch: its track lights up, like any button
+{
+    idle(); ons = offs = 0;
+    for (int i = 0; i < 2; i++) {
+        wifi_is(i ? W_SPOT : W_HOME, 0); menu();
+        int x = i ? 391 : 419;                          // on the track, beside the knob
+        uint16_t was = pix(x, ROW_Y);
+        finger(420, ROW_Y, 100);
+        check(i ? "  on: the same" : "a finger on the switch lights its track", pix(x, ROW_Y) != was);
+        run(1200); check("    as long as it's held", pix(x, ROW_Y) != was);
+        finger(200, ROW_Y, 100); check("    gone when the finger leaves, nothing flips", pix(x, ROW_Y) == was && !ons && !offs);
+        lift(); run(300);
+    }
+    uint16_t was = pix(391, ROW_Y);
+    finger(120, ROW_Y, 100); check("  a finger on the row beside it: the track stays", pix(391, ROW_Y) == was);
+    finger(420, 40, 100); lift();
+}
+// a finger lands right after she set off, before the screens' tick has seen it
+static void land(int x, int y)
+{
+    body.state = ST_ROUTE; cmds = 0;
+    pt.x = x; pt.y = y; fingers = 1;
+    lv_indev_read(lv_indev_get_next(NULL));
+}
+static void fingers_odd(void)
+{
+    idle(); wifi_is(W_HOME, 0); menu(); ons = offs = 0;
+    land(420, ROW_Y);
+    check("menu still open as she moves: a finger on the switch stops her", sent(CMD_PAUSE) == 1 && cmds == 1 && has("Send her"));
+    run(100); lift(); run(300); check("  nothing else happens", !ons && !offs && cmds == 1 && face_now() != FACE_NONE);
+    idle(); run(2500); wifi_is(W_SPOT, 0); menu(); tap(120, ROW_Y); run(700);
+    land(440, 40);
+    check("codes still up as she moves: a finger on the cross stops her", sent(CMD_PAUSE) == 1 && cmds == 1 && page());
+    run(200); lift(); run(300); check("  nothing else; the page is gone, the hotspot on", !code(lv_screen_active()) && !ons && !offs && cmds == 1);
+    idle(); run(2500);
+    wifi_is(W_HOME, 0); menu(); tap(420, ROW_Y); tap(420, ROW_Y); run(700);
+    check("a quick second tap on the switch: on once, the page stays", ons == 1 && !offs && page());
+    ons = offs = 0; wifi_is(W_SPOT, 0); menu(); tap(420, ROW_Y); tap(420, ROW_Y); run(700);
+    check("  from on: off, then on again, both count", offs == 1 && ons == 1 && page());
+    // the page arrives under a finger that was aimed at something else
+    screens_command("auto"); wifi_is(W_SPOT, 0); run(2500);
+    finger(440, 40, 100); SCREEN_HOTSPOT.open(); run(100); lift(); run(300); check("a finger still down as the page arrives: no tap from it", page() && code(lv_screen_active()));
+    screens_command("auto"); run(2500);
+    finger(240, 100, 100); SCREEN_HOTSPOT.open(); run(100); finger(240, 300, 100); lift(); run(300); check("  no swipe either", page());
+    tap(440, 40); run(300); check("  the next finger is as ever", face_now() == FACE_IDLE);
+    wifi_is(W_SPOT_START, 0); menu(); tap(120, ROW_Y); run(700);
+    finger(440, 40, 100); wifi_is(W_SPOT, 0); run(200); lift(); run(300); check("the code arrives under a finger on the cross: it still closes", face_now() == FACE_IDLE);
+    ons = offs = 0;
+}
 static void themes(void)
 {
     static const theme_t LIGHT = {0xF4F1EA, 0x1B1B1B, 0x6B6B70, 0x0A7A70, 0xB06000, 0xFFFFFF, 0x1B1B1B, 0xF4F1EA, 0x0A7A70};    // made up
@@ -202,7 +278,7 @@ static void themes(void)
         if (i < THEME_N) { snprintf(f, sizeof f, "theme %s", N[i]); screens_command(f); }
         else { TH = LIGHT; face_redraw(); }
         wifi_is(W_SPOT, 0); menu();
-        snprintf(f, sizeof f, "%s: the switch on, and off", N[i]); bool on = sw_on(); tap(420, ROW_Y); run(100); check(f, on && sw_off(TH.caution));
+        snprintf(f, sizeof f, "%s: the switch on, and off", N[i]); bool on = sw_on(); tap(420, ROW_Y); run(100); check(f, on && sw_off(TH.eye));
         if (i == THEME_N) shot("hotspot-menu-off-light");
         wifi_is(W_SPOT, 0); run(700); if (i == THEME_N) shot("hotspot-menu-on-light");
         tap(120, ROW_Y); run(700);
@@ -217,6 +293,6 @@ static void themes(void)
 void sim_hotspot(void)
 {
     idle(); screens_command("auto"); run(2500);
-    rows(); codes(); failing(); on_trial(); no_wifi(); drives_off(); themes();
+    rows(); codes(); failing(); on_trial(); no_wifi(); drives_off(); bright(); no_memory(); lights(); fingers_odd(); themes();
     wifi_is(W_HOME, 0); screens_command("auto"); body = (body_t){0}; run(2500);
 }

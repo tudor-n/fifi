@@ -92,7 +92,8 @@ void net_early(void)
 // ---- an update coming in: her WiFi stays as it is until it's through (wifi_hotspot) ----
 static bool ota_in;                     // for the display: from its first byte to the restart, or until it fails
 static uint32_t body_until;             // for the Pico, many short requests: 10 s after the last one, in seconds since she was switched on
-static void body_came(void) { body_until = esp_timer_get_time() / 1000000 + 11; }
+static void body_came_for(int s) { body_until = esp_timer_get_time() / 1000000 + s + 1; }      // + 1: whole seconds, rounded down
+static void body_came(void) { body_came_for(10); }
 bool net_updating(void) { return ota_in || esp_timer_get_time() / 1000000 < body_until; }
 
 // ---- signed requests ----
@@ -269,8 +270,7 @@ static esp_err_t h_enter(httpd_req_t *r)
     if (!b) return ESP_FAIL;
     free(b);
     if (moving()) return fail(r, "409 Conflict", "she's moving");
-    body_came();                                // before too: getting there can take 12 s, more than one of these covers
-    body_until += 3;
+    body_came_for(13);                          // before too: getting there can take 12 s
     if (!link_enter_updater()) {
         body_until = 0;
         return fail(r, "409 Conflict", "the Pico didn't go into its updater (motors on, or no boot.py / updater.py?)");

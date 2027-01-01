@@ -79,10 +79,13 @@ int hit(lv_point_t p)
     }
     return -1;
 }
+static lv_color_t pressed(lv_color_t c) { return lv_color_mix(C(TH.muted), c, 90); }
+static void switch_held(int i);                     // the menu's switch: its track lights, not the place a thumb can hit
 static void press(int i)                            // -1 = none
 {
     for (int k = 0; k < NBTN; k++)
-        if (btn[k].o) lv_obj_set_style_bg_color(btn[k].o, k == i ? lv_color_mix(C(TH.muted), C(btn[k].c), 90) : C(btn[k].c), 0);
+        if (btn[k].o) lv_obj_set_style_bg_color(btn[k].o, k == i ? pressed(C(btn[k].c)) : C(btn[k].c), 0);
+    switch_held(i);
 }
 static void brand(const char *tag)
 {
@@ -131,15 +134,27 @@ const char *why_text(uint8_t why)                   // WHY in web/page.html: the
 #define B_SPOT (B_SWITCH + 1)
 static lv_obj_t *v_spot, *v_note, *v_track, *v_knob;
 static int64_t lost_since;                          // looking for the home WiFi since, 0 = not
+static bool sw_held;                                // a finger on the switch
 static bool spot_on(void) { wifi_what w = wifi_state().what; return w == W_SPOT_START || w == W_SPOT; }
+static void paint_track(void)
+{
+    lv_color_t c = spot_on() ? C(TH.ok) : lv_color_mix(C(TH.muted), C(TH.surface), 55);
+    lv_obj_set_style_bg_color(v_track, sw_held ? pressed(c) : c, 0);
+}
+static void switch_held(int i)
+{
+    if (open_ != S_MENU) return;
+    sw_held = i == B_SWITCH;
+    paint_track();
+}
 static void fill_spot(void)
 {
     bool on = spot_on(), grey = !on && !wifi_hotspot_ok(), lost = !on && lost_since && now_ms() - lost_since > 15000;
     set_text(v_note, on ? "On" : grey ? "After the update" : lost ? "No WiFi" : "");
     lv_obj_set_style_text_color(v_note, C(lost && !grey ? TH.caution : TH.muted), 0);
-    lv_obj_set_style_bg_color(v_track, on ? C(TH.ok) : lv_color_mix(C(TH.muted), C(TH.surface), 55), 0);
+    paint_track();
     lv_obj_set_x(v_knob, on ? 32 : 4);
-    lv_obj_set_style_bg_color(v_knob, C(on ? TH.bg : grey ? TH.muted : TH.caution), 0);
+    lv_obj_set_style_bg_color(v_knob, C(on ? TH.bg : grey ? TH.muted : TH.eye), 0);       // off is the normal state: no warning colour
     set_btn(B_SPOT, on ? v_spot : NULL, TH.surface);      // off: the row does nothing
 }
 static void spot_row(int y)
@@ -153,6 +168,7 @@ static void spot_row(int y)
     lv_obj_t *t = box(v_spot, 318, 0, 130, 76, 0, TH.surface);      // what a thumb can hit
     lv_obj_set_style_bg_opa(t, LV_OPA_TRANSP, 0);
     set_btn(B_SWITCH, t, TH.surface);
+    sw_held = false;
     fill_spot();
 }
 static void flip_spot(void)
@@ -665,7 +681,7 @@ static void tick(lv_timer_t *t)
         else if (open_ == S_MENU) fill_spot();
     }
 
-    bool busy = trip_n || open_ == S_DELIVERY || open_ == S_DEBUG || link_moving(b);
+    bool busy = trip_n || open_ == S_DELIVERY || open_ == S_DEBUG || link_moving(b) || (open_ == S_SCREEN && screen->lit && screen->lit());
     static uint8_t light;
     uint8_t set = settings_get().light;
     if (busy || set != light) touched = now;        // a new brightness is shown, not dimmed away

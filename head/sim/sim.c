@@ -33,7 +33,7 @@ int link_steer(void) { return steer; }
 int sent(uint8_t c) { int n = 0; for (int i = 0; i < cmds; i++) n += cmd[i][0] == c; return n; }
 int touch_fingers(void) { return fingers; }
 unsigned touch_errors(void) { return 0; }
-static int light, vol_p, vol_n, saves; static bool vol_say;
+int light; static int vol_p, vol_n, saves; static bool vol_say;
 void touch_backlight(int p) { light = p; }
 void link_volume(uint8_t p, bool say) { vol_p = p; vol_say = say; vol_n++; }
 static settings_t kept; static bool stored;

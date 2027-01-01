@@ -12,6 +12,7 @@ LV_FONT_DECLARE(inter_20)
 
 typedef enum { V_START, V_JOIN, V_PAGE, V_FAILED } view_t;
 static view_t view;                                 // what's drawn
+static bool code;                                   // with a code on it: a phone has to scan that, so no dimming
 
 static bool wanted(view_t *v)                       // false = nothing to show: off, and no failed start
 {
@@ -27,21 +28,21 @@ static bool wanted(view_t *v)                       // false = nothing to show: 
 static void *psram(size_t n, lv_color_format_t cf) { return heap_caps_malloc(n + LV_DRAW_BUF_ALIGN - 1, MALLOC_CAP_SPIRAM); }
 static void psram_free(void *p) { heap_caps_free(p); }
 // always black on white, whatever the theme. 225-232 px of code on 304 of white: 4 modules of border and a bit, corners too
-static void qr(lv_obj_t *p, const char *text)
+static bool qr(lv_obj_t *p, const char *text)       // false = no memory for it: no white card either, the words are there
 {
-    static lv_draw_buf_handlers_t h;
-    h = *lv_draw_buf_get_handlers();
-    h.buf_malloc_cb = psram;
-    h.buf_free_cb = psram_free;
-    lv_obj_t *card = box(p, 88, 4, 304, 304, 8, 0xFFFFFF);
-    lv_draw_buf_t *buf = lv_draw_buf_create_ex(&h, 240, 240, LV_COLOR_FORMAT_I1, LV_STRIDE_AUTO);
-    if (!buf) return;
-    lv_obj_t *q = lv_qrcode_create(card);
+    static lv_draw_buf_handlers_t in_psram;
+    in_psram = *lv_draw_buf_get_handlers();
+    in_psram.buf_malloc_cb = psram;
+    in_psram.buf_free_cb = psram_free;
+    lv_draw_buf_t *buf = lv_draw_buf_create_ex(&in_psram, 240, 240, LV_COLOR_FORMAT_I1, LV_STRIDE_AUTO);
+    if (!buf) return false;
+    lv_obj_t *card = box(p, 88, 4, 304, 304, 8, 0xFFFFFF), *q = lv_qrcode_create(card);
     lv_draw_buf_t *small = lv_canvas_get_draw_buf(q);
     lv_canvas_set_draw_buf(q, buf);                 // freed with the object
-    lv_draw_buf_destroy(small);
+    if (small) lv_draw_buf_destroy(small);
     lv_obj_set_pos(q, 32, 32);
     lv_qrcode_set_data(q, text);
+    return true;
 }
 static void words(lv_obj_t *p, int y, const char *s, const lv_font_t *f, uint32_t c)       // across the middle, wraps
 {
@@ -62,16 +63,17 @@ static void draw(void)
         lv_obj_remove_flag(l, LV_OBJ_FLAG_CLICKABLE);
     }
     set_btn(0, x, TH.surface);
+    code = false;
     if (view == V_JOIN) {
         char t[64];
         snprintf(t, sizeof t, "WIFI:T:WPA;S:fifi;P:%s;;", wifi_password());        // none of its characters needs escaping
-        qr(s, t);
+        code = qr(s, t);
         words(s, 318, "Network: fifi", &inter_20, TH.eye);
         snprintf(t, sizeof t, "Password: %s", wifi_password());
         words(s, 346, t, &inter_20, TH.eye);
         words(s, 390, "If your phone says there's no internet, stay connected.", &inter_20, TH.muted);
     } else if (view == V_PAGE) {
-        qr(s, PAGE);
+        code = qr(s, PAGE);
         words(s, 326, "Now open her page", &inter_sb_30, TH.eye);
         words(s, 382, PAGE, &inter_20, TH.muted);
     } else words(s, view == V_START ? 220 : 190, view == V_START ? "Opening her network" : "Didn't work. She's looking for the home WiFi again", &inter_sb_30, TH.eye);
@@ -82,8 +84,8 @@ static void tick(void)
 {
     view_t v;
     if (link_moving(link_body())) sheet_close();    // she's off: her face
-    else if (view == V_FAILED) return;              // she gets home again by herself: the words stay until closed
-    else if (!wanted(&v)) sheet_close();
+    else if (!wanted(&v)) { if (view != V_FAILED) sheet_close(); }     // she gets home again by herself: the words stay until closed
     else if (v != view) { view = v; draw(); }
 }
-const screen_t SCREEN_HOTSPOT = {.open = open, .tap = tap, .tick = tick};
+static bool lit(void) { return code; }
+const screen_t SCREEN_HOTSPOT = {.open = open, .tap = tap, .tick = tick, .lit = lit};
