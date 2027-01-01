@@ -589,7 +589,7 @@ static void tick(lv_timer_t *t)
         else if (open_ == S_DEBUG) fill_debug();
     }
 
-    bool busy = trip_n || open_ == S_DELIVERY || open_ == S_DEBUG || link_moving(b);
+    bool busy = trip_n || open_ == S_DELIVERY || open_ == S_DEBUG || link_moving(b) || map_info().nav == NAV_GOING;     // thinking about a way, standing, counts too
     static uint8_t light;
     static uint8_t wait;
     settings_t now_set = settings_get();
