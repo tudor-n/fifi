@@ -14,8 +14,10 @@ typedef struct { uint8_t what, why; int done; } step_t;         // why: the Pico
 // So is a straight step off the heading it began with, forward by more than 30 degrees, back by more than 15 (nothing looks for an edge
 // there): one wheel is blocked, she'd turn on the spot
 // LOST, 0 with nothing wrong with her: a step within ~1 s after BLOCKED 4-7 (she waits for the sticks to be let go). The next one goes
-bool step_go(int dir, int amount);      // mm or degrees. false = she can't now: offline, moving, a trip on, the battery low, touch chip silent, amount out of range
-void step_stop(void);                   // touched, or the screen closed. Nothing on: does nothing
+bool step_go(int dir, int amount, unsigned stops);      // mm or degrees. false = she can't now: offline, moving, a trip on, the battery low, touch chip silent, amount out of range,
+                                        // or a step_stop() since step_stops() said `stops` (ask at the last tap): a phone's Stop also ends what only waits to start
+void step_stop(void);                   // touched, the screen closed, or a phone's Stop. Counts also with nothing on
+unsigned step_stops(void);              // how often that was called
 step_t step_info(void);                 // the last one's end stays until the next step_go()
 void step_feed(const body_t *b);        // link task: every new heartbeat, and NULL every 50 ms without one. NULL is how a step notices that
                                         // she's gone silent: never pass the old body again instead

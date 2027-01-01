@@ -491,6 +491,11 @@ static esp_err_t h_ws(httpd_req_t *r)
     else if (s[0] == 'b' && sscanf(s, "b,%d", &a) == 1 && a >= 10 && a <= 100) settings_light(a);
     else if (!strcmp(s, "z,0") || !strcmp(s, "z,1")) settings_sleep(s[2] == '1');
     else if (s[0] == 'z' && sscanf(s, "zm,%d%c", &a, &(char){0}) == 1 && a >= 1 && a <= WAIT_MAX) settings_wait(a);
+    if (!held && s[0] && strchr("drgh", s[0]) && step_held()) {     // they opened in the middle of this: what was let through is taken back
+        map_stop();
+        link_drive(0, 0, 255);
+        if (stick) pushing |= a || b ? bit : 0; else { link_send(CMD_STOP, 0); refused = true; }
+    }
     body_t k = link_body();
     map_info_t i = map_info();
     settings_t set = settings_get();
@@ -499,10 +504,10 @@ static esp_err_t h_ws(httpd_req_t *r)
                      "{\"on\":%d,\"st\":%d,\"f\":%d,\"mv\":%d,\"pc\":%d,\"x\":%d,\"y\":%d,\"h\":%d,\"v\":%d,\"fr\":%d,\"l\":%d,\"r\":%d,"
                      "\"why\":%d,\"tof\":%d,\"busy\":%d,\"no\":%d,\"th\":\"%s\","
                      "\"lost\":%d,\"nav\":%d,\"tr\":%d,\"bx\":%d,\"by\":%d,\"ver\":%u,\"vol\":%d,\"li\":%d,\"nap\":%d,\"nm\":%d,"
-                     "\"map\":%d,\"rev\":%u,\"lv\":%u,\"learn\":%d,\"kp\":%d,\"sv\":%d,\"dk\":%d,\"td\":%d,\"scr\":%d}",
+                     "\"map\":%d,\"rev\":%u,\"lv\":%u,\"learn\":%d,\"kp\":%d,\"sv\":%d,\"dk\":%d,\"td\":%d,\"let\":%d,\"scr\":%d}",
                      k.online, k.state, face_now(), k.mv, k.mv > 3000 ? battery_percent() : -1, i.x, i.y, i.h, k.speed, k.front, k.left, k.right,
                      k.why, k.flags & 1, !mine, refused, theme_name(), i.lost, i.nav, i.tries, i.bx, i.by, i.ver, set.volume, set.light, set.sleep, set.wait,
-                     m.cur, m.rev, m.lv, m.learn, i.lost && i.same_ok, m.unsaved, i.has_dock, i.to_dock, step_held());
+                     m.cur, m.rev, m.lv, m.learn, i.lost && i.same_ok, m.unsaved, i.has_dock, i.to_dock, !!(pushing & bit), step_held());
     return ws_send(r, HTTPD_WS_TYPE_TEXT, s, n);
 }
 

@@ -77,7 +77,8 @@ void map_stop(void) { note("stop "); }
 void map_blind(bool on) { }
 bool map_go(int x, int y, uint8_t m) { note("go%d,%d ", x, y); return true; }
 static bool held;
-bool step_held(void) { return held; }
+static int arrows_in;     // her arrows open after so many looks at them
+bool step_held(void) { bool was = held; if (arrows_in && !--arrows_in) held = true; return was; }
 void step_stop(void) { note("step_stop "); }
 bool map_same(void) { note("same "); return same; }
 int map_pack(uint8_t *o) { memset(o, 'M', MAP_PACK_MAX / 4); return 11; }
@@ -145,7 +146,7 @@ int main(void)
 
     check("p, nothing, and what she doesn't know: her state", state("p", "") && state("", "") && state("zz", ""));
     mi = (map_info_t){.lost = true, .same_ok = true}; text("p");
-    check("  with her map in it", strstr(out, "\"map\":4,\"rev\":65535,\"lv\":9,\"learn\":1,\"kp\":1,\"sv\":1,\"dk\":0,\"td\":0,\"scr\":0}"));
+    check("  with her map in it", strstr(out, "\"map\":4,\"rev\":65535,\"lv\":9,\"learn\":1,\"kp\":1,\"sv\":1,\"dk\":0,\"td\":0,\"let\":0,\"scr\":0}"));
     mi.same_ok = false; text("p"); bool no = strstr(out, "\"kp\":0"); mi = (map_info_t){.same_ok = true}; text("p");
     check("  \"she hasn't moved\" only when she's lost and the place is known", no && strstr(out, "\"kp\":0"));
 
@@ -203,6 +204,17 @@ int main(void)
     check("  closed: a stick that was pushed all the time has to be let go first", state("d,50,0,1", "") && strstr(out, "\"scr\":0}") && state("d,50,0,1", "") && state("d,0,0,1", "drive0,0,1 ") && state("d,50,0,1", "drive50,0,1 "));
     now_us += 5000000; held = true; text("d,50,0,1"); text("d,0,0,1"); held = false; check("  let go while they were open: goes at once", state("d,50,0,1", "drive50,0,1 "));
     now_us += 5000000; held = true; text("d,50,0,1"); held = false; int was = sock[0]; sock[0] = sock[1]; no = state("d,50,0,1", "drive50,0,1 "); sock[0] = was; check("  another phone may", no);
+    now_us += 5000000; held = true; text("d,50,0,1"); held = false; text("d,50,0,1"); no = strstr(out, "\"let\":1"); text("p"); no = no && strstr(out, "\"let\":1");
+    sock[0] = sock[1]; text("p"); no = no && strstr(out, "\"let\":0"); sock[0] = was; check("  and she says it to the phone that has to let go, not to others", no);
+    text("d,0,0,1"); check("    let go: not any more", strstr(out, "\"let\":0"));
+    now_us += 5000000; held = true; text("d,50,0,1"); held = false; no = state("d,50,0,1", ""); h_ws(&hello); check("  a new phone on the same socket: nothing to let go of", no && state("d,50,0,1", "drive50,0,1 "));
+    text("d,0,0,1"); now_us += 5000000;
+    // her arrows open just after h_ws looked: whatever was let through is taken back
+    static const struct { const char *s, *did; } LATE[] = {{"d,50,0,1", "drive50,0,1 stop drive0,0,255 "}, {"r,1,0,0,10,10", "stop path2 stop drive0,0,255 send%d "}, {"g,1,100,-50", "go100,-50 stop drive0,0,255 send%d "}, {"h,1", "dock1 stop drive0,0,255 send%d "}};
+    for (int i = 0; i < 4; i++) {
+        char want[80]; snprintf(want, sizeof want, LATE[i].did, CMD_STOP); arrows_in = 1; no = state(LATE[i].s, want) && strstr(out, "\"scr\":1}") && !!strstr(out, "\"no\":1") == (i > 0);
+        char what[80]; snprintf(what, sizeof what, "her arrows open in the middle of %s: taken back", LATE[i].s); check(what, no); held = false; arrows_in = 0; text("d,0,0,1"); now_us += 5000000;
+    }
     check("  that stick doesn't keep r, g and h away", (now_us += 5000000, state("g,1,100,-50", "go100,-50 ")));
     printf(bad ? "%d FAILED\n" : "all ok\n", bad);
     return bad != 0;

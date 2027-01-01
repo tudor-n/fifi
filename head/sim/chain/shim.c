@@ -97,7 +97,24 @@ static int face_now(void) { return 0; }
 static int battery_percent(void) { return 50; }
 static const char *theme_name(void) { return "appy"; }
 static const char *TAG = "net", *ip = "";
+// her arrows open in the middle of a phone's message: 1 = right after it looked whether they are, 2 = after its order, before it looks again
+int opens_in;
+void t_open(void)                           // as drive_open()
+{
+    step_hold(true);
+    if (moving() || map_info().nav == NAV_GOING) { map_stop(); link_send(CMD_STOP, 0); }
+}
+static bool looks(void)
+{
+    if (opens_in == 2 && ++opens_in) return step_held();
+    if (opens_in == 3) { opens_in = 0; t_open(); return step_held(); }
+    bool was = step_held();
+    if (opens_in == 1) { opens_in = 0; t_open(); }
+    return was;
+}
+#define step_held looks
 #include "net_ws.inc"
+#undef step_held
 
 // ---- the test
 bool t_init(uint8_t *memory)

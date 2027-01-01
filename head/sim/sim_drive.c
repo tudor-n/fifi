@@ -10,12 +10,14 @@
 // the real one under other names: step_*() below picks
 #define step_go real_go
 #define step_stop real_stop
+#define step_stops real_stops
 #define step_info real_info
 #define step_hold real_hold
 #define step_held real_held
 #include "../main/step.c"
 #undef step_go
 #undef step_stop
+#undef step_stops
 #undef step_info
 #undef step_hold
 #undef step_held
@@ -27,14 +29,18 @@ static step_t st;
 static bool held, refuse, deaf;
 static struct { int n, dir, amount, fingers; int64_t at; } go;      // step_go(): how often, the last one, fingers on her just then
 static int stops; static int64_t stop_at;
-bool step_go(int dir, int amount)
+static unsigned count; static bool stop_in_go;      // stop_in_go: a phone's Stop lands after the screen looked, before the start
+unsigned step_stops(void) { return real ? real_stops() : count; }
+bool step_go(int dir, int amount, unsigned seen)
 {
-    if (real) { go.n++; return real_go(dir, amount); }
+    if (stop_in_go) { stop_in_go = false; step_stop(); }
+    if (real) { go.n++; return real_go(dir, amount, seen); }
+    if (seen != count) return false;
     go.n++; go.dir = dir; go.amount = amount; go.at = us / 1000; go.fingers += fingers;
     if (!refuse) st = (step_t){STEP_ON, 0, 0};
     return !refuse;
 }
-void step_stop(void) { if (real) { real_stop(); return; } stops++; if (st.what == STEP_ON) { st.what = STEP_TOUCHED; stop_at = us / 1000; } }
+void step_stop(void) { if (real) { real_stop(); return; } stops++; count++; if (st.what == STEP_ON) { st.what = STEP_TOUCHED; stop_at = us / 1000; } }
 step_t step_info(void) { return real ? real_info() : st; }
 void step_hold(bool on) { held = on; real_hold(on); }
 bool step_held(void) { return held; }
@@ -236,6 +242,22 @@ static void closing(void)
     fresh(); check("opened again: nothing left over", empty() && line(IDLE_TEXT));
 }
 
+// a phone's Stop (net.c calls step_stop()) in the second between the last tap and the step: what's waiting is over too
+static void phone_stop(void)
+{
+    bool none = true, said = true, again = true;
+    for (int t = 0; t <= 930; t += t < 800 ? 100 : 10) {
+        fresh(); tap(UP); tap(UP); tap(UP); run(t); step_stop(); run(60); said &= empty() && line("Stopped");
+        run(2500); none &= !go.n; said &= line("Stopped");
+        tap(LEFT); again &= sum("45", "\xC2\xB0") && line("Hands off"); run(1200); again &= went(STEP_RIGHT, 45);
+    }
+    check("a phone's Stop 0 to 0.93 s after the last tap: she isn't sent off", none); check("  the number is gone, the line says Stopped", said); check("  a new tap afterwards works", again);
+    fresh(); tap(UP); tap(UP); step_stop(); tap(UP); check("  right before the next tap: only that one counts", sum("10", "cm")); run(1200); check("    and she does it", went(STEP_FWD, 100));
+    fresh(); tap(UP); stop_in_go = true; run(1200); check("  between the last look and the start: not sent off either", !stop_in_go && !go.n && empty() && line("Stopped")); run(3000); check("    nor later", !go.n);
+    fresh(); step_stop(); run(100); check("  with nothing tapped: as ever", line(IDLE_TEXT)); tap(UP); run(1200); check("    the next tap too", went(STEP_FWD, 100));
+    moving(); tap(240, 240); run(500); left_alone(); go.n = 0; tap(UP); run(1200); check("her own stop (a finger in a step) doesn't clear what's tapped after it", went(STEP_FWD, 100));
+}
+
 // left alone she sleeps (screens.c): not while she's about to go or drives, and then the sticks are free again
 static void sleeping(void)
 {
@@ -308,6 +330,10 @@ static void with_the_real_step(void)
         words &= line(why_text(2)); ok &= P.way - w < 5;
     }
     check("edge, then forward again: counted, she doesn't move", ok); check("  and the line says the edge again", words);
+    for (int t = 0; t < 2; t++) {                   // a phone's Stop while it waits, with the real step.c: 0.5 s before, and after the screen's last look
+        rfresh(); rtap(UP); if (t) stop_in_go = true; else { both(500); step_stop(); } both(3000);
+        check(t ? "  just before the start: she stays too" : "a phone's Stop before the step: she stays, the line says it", !stop_in_go && P.way < .5f && empty() && line("Stopped"));
+    }
     words = true;
     for (int t = 100; t < 400; t += 20) {           // a finger that still meant to stop her, just after the edge did
         rfresh(); P.edge_at = 50; rtap(UP); rtap(UP); until_over(); both(t); rtap(UP); both(500); words &= empty() && line(why_text(2));
@@ -333,7 +359,7 @@ static void with_the_real_step(void)
 }
 void sim_drive(void)
 {
-    adding_up(); the_second(); stopping(); taking_over(); no_taps(); sleeping(); words(); closing(); with_the_real_step();
+    adding_up(); the_second(); stopping(); taking_over(); no_taps(); phone_stop(); sleeping(); words(); closing(); with_the_real_step();
     for (int i = 0; i < THEME_N; i++) {
         theme_t t; char f[40];
         snprintf(f, sizeof f, "theme %s", theme_at(i, &t)); screens_command(f);

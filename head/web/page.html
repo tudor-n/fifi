@@ -371,6 +371,7 @@ function driveText(){
   else if(S.scr)w=OWN;
   else if(S.busy)w="Another phone is driving her";
   else if(S.st===LOW)w="Low battery";
+  else if(S.let)w="Let go of the sticks first";            // pushed since her own screen had them
   else if(S.st===ROUTE||S.st===GESTURE)w="She's busy. Touch her to stop";
   else if(!safe&&![4,6,8].includes(S.why))w="Safety is off. She won't stop for edges or walls";
   else if(!S.tof)w=WHY[7];
