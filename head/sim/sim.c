@@ -9,25 +9,28 @@
 #include "../main/face.h"
 #include "../main/link.h"
 #include "../main/map.h"
-static map_info_t mapi;
+#include "../main/sheets.h"
+#include "sim.h"
+map_info_t mapi;
 map_info_t map_info(void) { return mapi; }
 void map_stop(void) { mapi.nav = NAV_STOPPED; }
-void map_blind(bool on) {}
+bool blind;
+void map_blind(bool on) { blind = on; }
 #include "../main/screens.h"
 #include "../main/settings.h"
-static int64_t us;
-static int fingers; static lv_point_t pt;
-static body_t body;
+int64_t us;
+int fingers; lv_point_t pt;
+body_t body;
 int64_t esp_timer_get_time(void) { return us; }
 uint32_t esp_random(void) { return rand(); }
 body_t link_body(void) { return body; }
-static uint8_t cmd[64][2]; static int cmds;
+uint8_t cmd[64][2]; int cmds;
 void link_send(uint8_t c, uint8_t a) { if (cmds < 64) { cmd[cmds][0] = c; cmd[cmds++][1] = a; } }
 static int steer;
 void link_pause(void) { link_send(CMD_PAUSE, link_pause_arg(body)); }   // (link.c: the same line)
 void link_touch(void) { link_send(CMD_TOUCH, 0); }        // (link.c: only into an empty queue)
 int link_steer(void) { return steer; }
-static int sent(uint8_t c) { int n = 0; for (int i = 0; i < cmds; i++) n += cmd[i][0] == c; return n; }
+int sent(uint8_t c) { int n = 0; for (int i = 0; i < cmds; i++) n += cmd[i][0] == c; return n; }
 int touch_fingers(void) { return fingers; }
 unsigned touch_errors(void) { return 0; }
 static int light, vol_p, vol_n, saves; static bool vol_say;
@@ -42,7 +45,7 @@ static uint32_t ms(void) { return us / 1000; }
 static uint16_t fb[480 * 480];
 static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *p) { lv_display_flush_ready(d); }
 static void rd(lv_indev_t *i, lv_indev_data_t *d) { d->point.x = LV_CLAMP(0, pt.x, 479); d->point.y = LV_CLAMP(0, pt.y, 479); d->state = fingers ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED; }
-static void run(int t)
+void run(int t)
 {
     for (; t > 0; t -= 5) {
         us += 5000;
@@ -51,20 +54,130 @@ static void run(int t)
     }
 }
 static const char *dir;
-static void shot(const char *n)
+void shot(const char *n)
 {
     char f[300]; snprintf(f, 300, "%s/%s.ppm", dir, n);
     FILE *o = fopen(f, "wb"); fprintf(o, "P6 480 480 255\n");
     for (int i = 0; i < 480 * 480; i++) { int c = fb[i]; uint8_t p[3] = {(c >> 11) * 255 / 31, (c >> 5 & 63) * 255 / 63, (c & 31) * 255 / 31}; fwrite(p, 1, 3, o); }
     fclose(o);
 }
-static void tap(int x, int y) { pt.x = x; pt.y = y; fingers = 1; run(60); fingers = 0; run(60); }
-static void swipe(int x, int y, int dx, int dy) { fingers = 1; for (int i = 0; i <= 10; i++) { pt.x = x + dx * i / 10; pt.y = y + dy * i / 10; run(20); } fingers = 0; run(60); }
+void tap(int x, int y) { pt.x = x; pt.y = y; fingers = 1; run(60); fingers = 0; run(60); }
+void swipe(int x, int y, int dx, int dy) { fingers = 1; for (int i = 0; i <= 10; i++) { pt.x = x + dx * i / 10; pt.y = y + dy * i / 10; run(20); } fingers = 0; run(60); }
 static int bad;
-static void check(const char *what, bool ok) { printf("%s %s\n", ok ? "ok  " : "FAIL", what); bad += !ok; }
+void check(const char *what, bool ok) { printf("%s %s\n", ok ? "ok  " : "FAIL", what); bad += !ok; }
 // the battery %: fed directly, a read every 500 ms as link.c would
 static void reads(int mv, bool still, int t) { for (; t > 0; t -= 500) { us += 500000; battery_feed(mv, still, us / 1000); } }
 static int settled(int mv) { reads(mv, true, 60000); return battery_percent(); }
+lv_obj_t *find(lv_obj_t *o, const char *text)    // the label that says it
+{
+    if (lv_obj_check_type(o, &lv_label_class) && !strcmp(lv_label_get_text(o), text)) return o;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) { lv_obj_t *f = find(lv_obj_get_child(o, i), text); if (f) return f; }
+    return NULL;
+}
+static bool row(const char *name, int i)                // a menu row: 448 x 88 at y = 144 + 98 i
+{
+    lv_obj_t *l = find(lv_screen_active(), name);
+    if (!l) return false;
+    lv_area_t a;
+    lv_obj_get_coords(lv_obj_get_parent(l), &a);
+    return a.x1 == 16 && a.x2 == 463 && a.y1 == 144 + 98 * i && a.y2 == 231 + 98 * i;
+}
+static void menu_checks(void)
+{
+    body = (body_t){.online = true, .state = ST_IDLE, .mv = 8000, .mood = 255}; run(2500);
+    screens_command("menu"); run(500);
+    check("menu: Drive, Send her, Keyboard route", row("Drive", 0) && row("Send her", 1) && row("Keyboard route", 2));
+    lv_obj_t *note = find(lv_screen_active(), "from her corner");
+    check("  with today's note on the keyboard route", note && lv_obj_get_parent(note) == lv_obj_get_parent(find(lv_screen_active(), "Keyboard route")));
+    cmds = 0; tap(240, 236); run(500); tap(240, 334); run(500); tap(8, 190); run(500);
+    check("  between and beside the rows: nothing", face_now() == FACE_MENU && row("Drive", 0) && !sent(CMD_GO));
+    tap(240, 188); run(21000); check("Drive opens its screen (no 20 s limit of the menu)", face_now() == FACE_MENU && !find(lv_screen_active(), "Send her") && !sent(CMD_GO));
+    screens_command("auto"); run(500); screens_command("menu"); run(500);
+    tap(240, 286); run(500); check("Send her opens its screen, no eyes", face_now() == FACE_NONE && !sent(CMD_GO));
+    screens_command("auto"); run(500); screens_command("menu"); run(500);
+    tap(240, 384); run(300); check("Keyboard route = go 1", sent(CMD_GO) == 1 && cmd[cmds - 1][1] == 1 && face_now() == FACE_IDLE);
+    body = (body_t){0}; run(500);
+}
+// a screen of the sim's own: what screens.c does with the new kind, whatever the real ones become
+static struct { int opens, taps, ticks, closes, touches, btn; lv_point_t at; bool eats; } pr;
+static const screen_t PROBE, PROBE2;
+static void probe_open(void)
+{
+    lv_obj_t *s = sheet_new(&PROBE, FACE_NONE), *b = box(s, 40, 200, 100, 80, 8, TH.surface);
+    label(b, 0, 0, "probe", lv_font_get_default(), TH.eye, 0);
+    set_btn(NBTN - 1, b, TH.surface);
+    pr.opens++;
+}
+static void probe_tap(int b, lv_point_t p) { pr.taps++; pr.btn = b; pr.at = p; }
+static void probe_tick(void) { pr.ticks++; }
+static void probe_closed(void) { pr.closes++; sheet_close(); }        // (closing again from in here: harmless)
+static bool probe_touch(void) { pr.touches++; return pr.eats; }
+static void bare_open(void) { sheet_new(&PROBE2, FACE_MENU); }
+static const screen_t PROBE = {probe_open, probe_tap, probe_tick, probe_closed, probe_touch}, PROBE2 = {.open = bare_open};
+static void later(lv_timer_t *t) { probe_open(); }
+static void probe_later(int t) { lv_timer_set_repeat_count(lv_timer_create(later, t, NULL), 1); }
+static void idle_body(void) { body = (body_t){.online = true, .state = ST_IDLE, .mv = 8000, .mood = 255}; }
+static void frame_checks(void)
+{
+    idle_body(); run(2500); cmds = 0;
+    probe_open(); run(100); check("new screen: its eyes", face_now() == FACE_NONE && find(lv_screen_active(), "probe"));
+    tap(90, 240); check("  a tap on its button, nothing of it to her as a tap", pr.taps == 1 && pr.btn == NBTN - 1 && sent(CMD_TOUCH) == 1);
+    tap(300, 40); tap(300, 40); run(600); check("  taps beside = -1, two quick ones are two, no menu", pr.taps == 3 && pr.btn == -1 && pr.at.x == 300 && pr.at.y == 40 && !sent(CMD_TAP) && face_now() == FACE_NONE);
+    swipe(240, 100, 0, 250); swipe(240, 400, 0, -250); swipe(400, 120, -250, 0); run(300); check("  swipes don't close it or count", pr.taps == 3 && !pr.closes && face_now() == FACE_NONE);
+    int n = pr.ticks; run(600); check("  ticks every 60 ms", pr.ticks - n >= 9 && pr.ticks - n <= 11);
+    n = pr.touches; pt.x = 90; pt.y = 240; fingers = 1; run(40); check("  hears of a finger as it lands", pr.touches == n + 1); run(1000); check("  once", pr.touches == n + 1); fingers = 0; run(60);
+    pr.taps = 0; cmds = 0; pr.eats = true; tap(90, 240); check("finger it dealt with: no tap, nothing to her", !pr.taps && !cmds);
+    mapi.nav = NAV_GOING; tap(90, 240); check("  also while she plans: its business", mapi.nav == NAV_GOING && !cmds);
+    pr.eats = false; tap(90, 240); check("  not dealt with: a touch while she plans stops, no tap", mapi.nav == NAV_STOPPED && sent(CMD_STOP) == 1 && !pr.taps);
+    mapi = (map_info_t){0};
+    body.state = ST_ROUTE; run(300); check("stays open while she moves", !pr.closes && face_now() == FACE_NONE);
+    cmds = 0; tap(90, 240); check("  a touch then stops her, that finger is gone", sent(CMD_PAUSE) == 1 && cmds == 1 && !pr.taps);
+    cmds = 0; pr.eats = true; tap(90, 240); check("  unless the screen dealt with it", !cmds && !pr.taps); pr.eats = false;
+    body.state = ST_DRIVE; run(300); body.state = ST_STOPPED; run(300); body.state = ST_IDLE; run(300); body = (body_t){0}; run(300);
+    check("  driven, stopped, idle, offline: still there", !pr.closes && face_now() == FACE_NONE);
+    idle_body(); run(300); body.state = ST_LOWBATT; run(300); check("low battery closes it", pr.closes == 1 && face_now() == FACE_LOW && !find(lv_screen_active(), "probe"));
+    n = pr.ticks; run(300); check("  no more ticks", pr.ticks == n);
+    idle_body(); run(2500);
+    probe_open(); pr.closes = 0; probe_open(); run(100); check("drawing itself anew: not closed", !pr.closes && find(lv_screen_active(), "probe"));
+    sheet_close(); run(100); check("sheet_close: closed once", pr.closes == 1 && face_now() == FACE_IDLE && hit((lv_point_t){90, 240}) == -1);
+    sheet_close(); check("  nothing open: nothing to tell", pr.closes == 1);
+    probe_open(); screens_command("status"); run(100); check("another sheet over it: closed", pr.closes == 2 && face_now() == FACE_STATUS);
+    probe_later(200); run(400); check("opens itself from a timer over another sheet", face_now() == FACE_NONE && find(lv_screen_active(), "probe") && !find(lv_screen_active(), "Bottle"));
+    bare_open(); run(600); tap(90, 240); run(100); check("another screen over it: closed; a screen with only open() is fine", pr.closes == 3 && face_now() == FACE_MENU);
+    screens_command("auto"); run(300); probe_later(200); run(400); check("and from a timer with none open", face_now() == FACE_NONE);
+    fingers = 3; run(2300); fingers = 0; run(500); check("three fingers over it = debug, closed", pr.closes == 4 && find(lv_screen_active(), "debug"));
+    screens_command("auto"); run(2500);
+    pr.taps = 0; cmds = 0; probe_later(100); pt.x = 90; pt.y = 240; fingers = 1; run(250); fingers = 0; run(700);
+    check("opens under a finger: that finger taps nothing", face_now() == FACE_NONE && !pr.taps);
+    screens_command("auto"); run(2500); cmds = 0; tap(100, 240); probe_open(); run(900); check("a single tap not sent yet: no emote over it", !sent(CMD_TAP));
+    screens_command("tour"); probe_open(); run(4000); check("opening ends the demo trip", face_now() == FACE_NONE);
+    sheet_close(); run(4000); check("  for good", face_now() == FACE_IDLE);
+    static const uint8_t ST[] = {ST_ROUTE, ST_STOPPED};
+    for (int i = 0; i < 2; i++) {
+        screens_command("menu"); run(300); body.state = ST[i]; run(300); check("the menu still closes when she moves or stops", !find(lv_screen_active(), "Send her")); idle_body(); run(2500);
+        screens_command("settings"); run(300); body.state = ST[i]; run(300); check("  so does settings", !find(lv_screen_active(), "Volume")); idle_body(); run(2500);
+    }
+    body = (body_t){0}; run(500);
+}
+static void why_checks(void)                           // her screen and the phone page say the same
+{
+    static char page[1 << 20];
+    FILE *f = fopen("../web/page.html", "rb");          // run.sh is in head/sim
+    size_t len = f ? fread(page, 1, sizeof page - 1, f) : 0;
+    if (f) fclose(f);
+    page[len] = 0;
+    char *p = strstr(page, "const WHY=[");
+    int n = 0, off = 0;
+    for (p = p ? p + 11 : NULL; p && *p == '"'; n++) {
+        char *end = strchr(p + 1, '"');
+        *end = 0;
+        if (strcmp(why_text(n), p + 1)) { printf("     why %d: page \"%s\", screen \"%s\"\n", n, p + 1, why_text(n)); off++; }
+        p = end + 1 + (end[1] == ',');
+    }
+    check("why_text = the phone page's WHY", n > 10 && !off && p && *p == ']');
+    for (int i = n; i < 256; i++) off += why_text(i)[0] != 0;
+    check("  nothing past them", !off);
+}
 static void battery_checks(void)
 {
     check("battery: nothing heard yet", battery_percent() == -1);
@@ -200,8 +313,8 @@ int main(int c, char **v)
     body.starting = false; screens_command("auto"); settings_volume(100, false); settings_light(100); run(2500);
     cmds = 0; tap(100, 240); check("finger down is told to the body at once", sent(CMD_TOUCH) == 1 && !sent(CMD_TAP)); run(700); check("one tap = one emote", sent(CMD_TAP) == 1);
     cmds = 0; tap(200, 240); tap(200, 240); run(900); check("double tap = menu, no emote", !sent(CMD_TAP) && face_now() == FACE_MENU); shot("menu");
-    tap(240, 300); run(300); check("below the button: nothing", !sent(CMD_GO) && face_now() == FACE_MENU);
-    tap(240, 190); run(300); check("Keyboard route = go 1, menu closes", sent(CMD_GO) == 1 && cmd[cmds - 1][1] == 1 && face_now() == FACE_IDLE && !sent(CMD_TAP));
+    tap(240, 450); run(300); check("below the rows: nothing", !sent(CMD_GO) && face_now() == FACE_MENU);
+    tap(240, 384); run(300); check("Keyboard route = go 1, menu closes", sent(CMD_GO) == 1 && cmd[cmds - 1][1] == 1 && face_now() == FACE_IDLE && !sent(CMD_TAP));
     BODY(.state = ST_ROUTE, .mood = FACE_DRIVING); run(600); check("driving", face_now() == FACE_DRIVING); shot("route");
     cmds = 0; tap(240, 240); check("touch while moving = pause", sent(CMD_PAUSE) == 1 && cmds == 1); body.mood = FACE_IDLE; run(700); check("looks at you", face_now() == FACE_IDLE && cmds == 1);
     tap(240, 240); run(600); check("touch again = carry on", sent(CMD_PAUSE) == 2 && cmds == 2); body.mood = FACE_TURN_R; run(300); check("turning, as the body says", face_now() == FACE_TURN_R);
@@ -222,6 +335,7 @@ int main(int c, char **v)
     check("low battery closes the menu", face_now() == FACE_LOW); body = (body_t){0}; run(500);
     for (int i = 0; i < 3000; i++) {        // random fingers: must not crash
         if (i % 100 == 0) body = i / 100 % 2 ? (body_t){.online = true, .state = i / 200 % 2 ? ST_IDLE : ST_DRIVE, .mv = 8000, .mood = 255} : (body_t){0};
+        if (i % 50 == 25) (i % 100 == 25 ? &SCREEN_DRIVE : &SCREEN_SEND)->open();     // the new screens get their share (no time, no dice: the pictures after stay)
         int k = rand() % 6;
         if (k < 3) tap(rand() % 480, rand() % 480);
         else if (k < 5) swipe(rand() % 480, rand() % 480, rand() % 500 - 250, rand() % 500 - 250);
@@ -251,5 +365,12 @@ int main(int c, char **v)
         snprintf(f, 40, "arrived-%s", N[i]); screens_command("arrived"); run(1500); shot(f);
         snprintf(f, 40, "delivery-%s", N[i]); screens_command("delivery"); run(4500); shot(f);
     }
+    screens_command("theme appy"); run(500);
+    menu_checks();
+    frame_checks();
+    why_checks();
+    screens_command("auto"); body = (body_t){0}; run(2500);
+    sim_drive();
+    sim_send();
     return bad;
 }

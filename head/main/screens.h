@@ -1,5 +1,5 @@
 // What happens when you touch her: the design's sheets (Where to? / Delivery / Status / Debug) and gestures (Rules).
-// One tap = an emote, double tap = where to? (one button so far: the keyboard route), a touch while she moves = stop / carry on.
+// One tap = an emote, double tap = where to? (Drive, Send her, the keyboard route), a touch while she moves = stop / carry on.
 // Everything is only asked of the body: the Pico decides and keeps her safe.
 #pragma once
 #include <stdbool.h>
