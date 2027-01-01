@@ -5,7 +5,7 @@
 #include "store.h"
 
 static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;     // the web server and LVGL both set them
-static settings_t set = {100, 100};
+static settings_t set = {100, 100, 1, 3};
 static int64_t changed;                                     // 0 = saved
 
 void settings_load(void)
@@ -37,6 +37,19 @@ void settings_light(int percent)
 {
     portENTER_CRITICAL(&mux);
     put(&set.light, percent, 10);
+    portEXIT_CRITICAL(&mux);
+}
+void settings_sleep(bool on)
+{
+    portENTER_CRITICAL(&mux);
+    if (on != set.sleep) { set.sleep = on; changed = esp_timer_get_time(); }
+    portEXIT_CRITICAL(&mux);
+}
+void settings_wait(int minutes)
+{
+    uint8_t m = minutes < 1 ? 1 : minutes > WAIT_MAX ? WAIT_MAX : minutes;
+    portENTER_CRITICAL(&mux);
+    if (m != set.wait) { set.wait = m; changed = esp_timer_get_time(); }
     portEXIT_CRITICAL(&mux);
 }
 void settings_tick(void)

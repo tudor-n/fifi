@@ -91,9 +91,11 @@ static esp_err_t httpd_ws_recv_frame(httpd_req_t *r, httpd_ws_frame_t *f, size_t
 }
 static esp_err_t httpd_ws_send_frame(httpd_req_t *r, httpd_ws_frame_t *f) { out(f->type, f->payload, f->len); return ESP_OK; }
 static bool moving(void) { return link_moving(body); }
-settings_t settings_get(void) { return (settings_t){70, 80}; }
+settings_t settings_get(void) { return (settings_t){70, 80, 1, 3}; }
 void settings_volume(int p, bool s) {}
 void settings_light(int p) {}
+void settings_sleep(bool on) {}
+void settings_wait(int m) {}
 static int face_now(void) { return 0; }
 static int battery_percent(void) { return 55; }
 static const char *theme_name(void) { return "appy"; }

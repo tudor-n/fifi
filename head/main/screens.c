@@ -40,6 +40,7 @@ static bool taps;                                   // dealt with by the screen'
 static int64_t tap_at;                              // one tap so far: it goes to the body when no second one follows
 static int64_t opened, touched;
 static int64_t arrived;                             // when `screen` took over: drawing itself anew doesn't count
+static bool asleep;                         // left alone for as long as the settings say: sleeping face, lowest brightness. A touch or any move wakes her
 static int64_t now_ms(void) { return esp_timer_get_time() / 1000; }
 static lv_color_t C(uint32_t c) { return lv_color_hex(c); }
 
@@ -321,9 +322,11 @@ static void open_status(void)
 // two bars: 0 volume, 1 brightness. Plain boxes, so every touch still lands in on_touch()
 #define BAR_X 16
 #define BAR_W 448
-#define BAR_H 72
-#define BAR_Y(i) (180 + 144 * (i))
-static lv_obj_t *v_bar[2], *v_num[2];
+#define BAR_H 60
+#define BAR_Y(i) ((int[]){160, 266, 400}[i])        // volume, brightness, minutes until she sleeps
+#define NAP_Y 342                                   // over the last one, a row to tap: sleep when left alone
+#define NAP_H 48
+static lv_obj_t *v_bar[3], *v_num[2], *v_nap, *v_wait;
 static int drag = -1;                               // the bar under the finger: it keeps the press until the finger lifts
 static int64_t told;                                // when the body last heard of this finger
 static void fill_settings(void)
@@ -337,6 +340,13 @@ static void fill_settings(void)
         lv_obj_set_width(v_bar[i], LV_MAX(32, BAR_W * p / 100));      // narrower would poke out of the round corners
         if (p) lv_obj_remove_flag(v_bar[i], LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(v_bar[i], LV_OBJ_FLAG_HIDDEN);
     }
+    char w[32];
+    snprintf(w, sizeof w, "Sleep after %d min alone", s.wait);
+    set_text(v_wait, s.sleep ? w : "Sleep when alone");
+    lv_obj_set_width(v_bar[2], LV_MAX(32, BAR_W * s.wait / WAIT_MAX));
+    lv_obj_set_style_bg_opa(v_bar[2], s.sleep ? LV_OPA_COVER : LV_OPA_30, 0);
+    set_text(v_nap, s.sleep ? "On" : "Off");
+    lv_obj_set_style_text_color(v_nap, C(s.sleep ? TH.ok : TH.muted), 0);
 }
 static void open_settings(void)
 {
@@ -350,16 +360,24 @@ static void open_settings(void)
         box(sheet, BAR_X, BAR_Y(i), BAR_W, BAR_H, 16, TH.surface);
         v_bar[i] = box(sheet, BAR_X, BAR_Y(i), BAR_W, BAR_H, 16, TH.muted);
     }
+    lv_obj_t *r = box(sheet, BAR_X, NAP_Y, BAR_W, NAP_H, 16, TH.surface);
+    v_wait = label(r, 0, 0, "", &inter_20, TH.eye, 0);
+    lv_obj_align(v_wait, LV_ALIGN_LEFT_MID, 20, 0);
+    box(sheet, BAR_X, BAR_Y(2), BAR_W, BAR_H, 16, TH.surface);
+    v_bar[2] = box(sheet, BAR_X, BAR_Y(2), BAR_W, BAR_H, 16, TH.muted);
+    v_nap = label(r, 0, 0, "", &inter_sb_20, TH.ok, 0);
+    lv_obj_align(v_nap, LV_ALIGN_RIGHT_MID, -20, 0);
     fill_settings();
 }
 static int bar_at(lv_point_t p)
 {
-    for (int i = 0; open_ == S_SETTINGS && i < 2; i++)
+    for (int i = 0; open_ == S_SETTINGS && i < (settings_get().sleep ? 3 : 2); i++)
         if (p.x >= BAR_X && p.x < BAR_X + BAR_W && p.y >= BAR_Y(i) && p.y < BAR_Y(i) + BAR_H) return i;
     return -1;
 }
-static void slide(int x)                            // the held bar follows the finger, in steps of 5
+static void slide(int x)                            // the held bar follows the finger, in steps of 5 or a minute
 {
+    if (drag == 2) { settings_wait(((x - BAR_X) * WAIT_MAX + BAR_W / 2) / BAR_W); fill_settings(); return; }
     int v = LV_CLAMP(drag ? 10 : 0, ((x - BAR_X) * 20 + BAR_W / 2) / BAR_W * 5, 100);
     settings_t s = settings_get();
     if (v == (drag ? s.light : s.volume)) return;
@@ -490,6 +508,7 @@ static void on_tap(lv_point_t p, bool twice)
         int i = tab_at(p.x);
         if (i >= 0) { if (i != open_ - S_STATUS) open_tab(i); return; }
     }
+    if (open_ == S_SETTINGS && p.y >= NAP_Y && p.y < NAP_Y + NAP_H) { settings_sleep(!settings_get().sleep); fill_settings(); return; }
     if (open_ == S_THEME && h >= 0) { theme_t t; pick_theme(theme_at(h, &t)); open_theme(); return; }
     if (open_ != S_NONE) return;
     tap_at = 0;
@@ -523,6 +542,7 @@ static void on_touch(lv_event_t *e)
         if (link_body().online) link_send(CMD_TOUCH, 0);      // the body feels the knock too: this tells it what it was
         told = now;
         if (trip_n) { trip_end(); eaten = true; break; }
+        if (asleep) { eaten = true; break; }        // this one only wakes her
         press(hit(p));
         drag = bar_at(p);
         /* fall through */
@@ -625,12 +645,21 @@ static void tick(lv_timer_t *t)
         else if (open_ == S_DEBUG) fill_debug();
     }
 
-    bool busy = trip_n || open_ == S_DELIVERY || open_ == S_DEBUG || link_moving(b);
+    bool busy = trip_n || open_ == S_DELIVERY || open_ == S_DEBUG || link_moving(b) || map_info().nav == NAV_GOING;
     static uint8_t light;
-    uint8_t set = settings_get().light;
-    if (busy || set != light) touched = now;        // a new brightness is shown, not dimmed away
+    static uint8_t wait;
+    settings_t now_set = settings_get();
+    uint8_t set = now_set.light;
+    if (busy || set != light || now_set.wait != wait) touched = now;        // a new brightness is shown, not dimmed away
     light = set;
-    int p = now - touched > 60000 ? LV_MIN(30, set) : set;
+    wait = now_set.wait;
+    bool calm = st == ST_IDLE || st == ST_STOPPED || st == ST_DOCKED;
+    bool nap = now_set.sleep && calm && want == 255 && !busy && now - touched > now_set.wait * 60000;
+    if (nap && !asleep && open_ != S_NONE) sheet_close();
+    if (nap) face_set(FACE_ASLEEP);                 // every time: a change of state above may have set another
+    else if (asleep && calm && !trip_n) face_set(FACE_IDLE);
+    asleep = nap;
+    int p = asleep ? 10 : now - touched > 60000 ? LV_MIN(30, set) : set;
     touch_backlight(p);
     battery_light(p);
 }
