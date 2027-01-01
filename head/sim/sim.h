@@ -8,6 +8,7 @@
 #include "../main/theme.h"
 
 void run(int ms);                           // time passes, in steps of 5 ms
+void redraws(int ms);                       // the same, while she draws: only the touch task runs
 void tap(int x, int y);                     // 60 ms down, 60 ms after
 void swipe(int x, int y, int dx, int dy);
 extern int fingers;                         // by hand: set these, then run()

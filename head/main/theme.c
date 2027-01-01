@@ -44,6 +44,7 @@ static uint32_t grey(uint32_t on, uint32_t words)           // the quieter words
     return c;
 }
 uint32_t theme_word(uint32_t c, uint32_t on) { return !TH.own || far_apart(c, on) ? c : text(on); }
+int theme_light(uint32_t c) { return Y(c); }
 static uint32_t picked(const six_t *s, int i) { return (uint32_t)s->c[i][0] << 16 | s->c[i][1] << 8 | s->c[i][2]; }
 theme_t theme_make(const six_t *s)
 {

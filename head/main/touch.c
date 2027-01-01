@@ -1,4 +1,5 @@
 #include "touch.h"
+#include "latch.h"
 #include "bsp/esp-bsp.h"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -7,16 +8,16 @@
 
 static const char *TAG = "touch";
 static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
-static struct { int n, x, y; } now_;
+static latch_t L;
 static int64_t answered = -250000;                       // when the chip last did
 static volatile unsigned errors;
 static volatile int want_light = -1;
 
+static int64_t now_ms(void) { return esp_timer_get_time() / 1000; }
 static void task(void *arg)
 {
     i2c_master_bus_handle_t bus = bsp_i2c_get_handle();
     i2c_master_dev_handle_t dev = NULL;
-    int64_t seen = 0;
     int light = -1, row = 0;                                 // errors in a row
     while (1) {
         vTaskDelay(pdMS_TO_TICKS(row > 5 ? 200 : 12));
@@ -41,18 +42,15 @@ static void task(void *arg)
             if (n) ok = i2c_master_transmit_receive(dev, reg, 2, p, 8, 20) == ESP_OK;
             if (ok) ok = i2c_master_transmit(dev, clr, 3, 20) == ESP_OK;
             if (ok) {
-                seen = esp_timer_get_time();
+                int x = p[1] | p[2] << 8, y = p[3] | p[4] << 8;
                 portENTER_CRITICAL(&mux);
-                now_.n = n;
-                if (n) { now_.x = LV_CLAMP(0, p[1] | p[2] << 8, 479); now_.y = LV_CLAMP(0, p[3] | p[4] << 8, 479); }
+                latch_seen(&L, n, LV_CLAMP(0, x, 479), LV_CLAMP(0, y, 479), now_ms());
                 portEXIT_CRITICAL(&mux);
             }
         }
-        if (now_.n && esp_timer_get_time() - seen > 250000) {  // nothing new for long: the finger is gone
-            portENTER_CRITICAL(&mux);
-            now_.n = 0;
-            portEXIT_CRITICAL(&mux);
-        }
+        portENTER_CRITICAL(&mux);
+        latch_quiet(&L, now_ms());
+        portEXIT_CRITICAL(&mux);
         if (ok) {
             if (row > 5) ESP_LOGI(TAG, "touch is back");
             row = 0;
@@ -70,9 +68,10 @@ static void task(void *arg)
 static void read_cb(lv_indev_t *i, lv_indev_data_t *d)
 {
     portENTER_CRITICAL(&mux);
-    d->point.x = now_.x; d->point.y = now_.y;
-    d->state = now_.n ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+    finger_t f = latch_read(&L);
     portEXIT_CRITICAL(&mux);
+    d->point.x = f.x; d->point.y = f.y;
+    d->state = f.down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
 }
 void touch_start(lv_indev_t *indev)
 {
@@ -80,7 +79,20 @@ void touch_start(lv_indev_t *indev)
     lv_indev_set_read_cb(indev, read_cb);
     xTaskCreate(task, "touch", 4096, NULL, 5, NULL);
 }
-int touch_fingers(void) { return now_.n; }
+int touch_fingers(void)
+{
+    portENTER_CRITICAL(&mux);
+    int n = latch_fingers(&L);
+    portEXIT_CRITICAL(&mux);
+    return n;
+}
+int touch_three(void)
+{
+    portENTER_CRITICAL(&mux);
+    int t = latch_three(&L);
+    portEXIT_CRITICAL(&mux);
+    return t;
+}
 unsigned touch_errors(void) { return errors; }
 bool touch_alive(void)
 {

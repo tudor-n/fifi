@@ -91,6 +91,11 @@ bool link_path(const int16_t (*xy)[2], int n, uint8_t mode)
     return true;
 }
 
+// how long she takes to draw a map, ms, and how often she did (run.sh: --wrap)
+static int slow, draws;
+void __real_view_draw(view_t v, const mapdef_t *d, const uint8_t *c, uint16_t *px);
+void __wrap_view_draw(view_t v, const mapdef_t *d, const uint8_t *c, uint16_t *px) { draws++; us += slow * 1000; __real_view_draw(v, d, c, px); }
+
 // ---- the stage ----
 #define TOP 40                                      // y of the top row, and its two buttons
 #define NAME 120, TOP
@@ -492,11 +497,20 @@ static bool whole(lv_obj_t *o)                      // the map's picture is ther
     for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) if (whole(lv_obj_get_child(o, i))) return true;
     return false;
 }
-static void picks(int ms) { for (; ms > 0; ms -= 60) { pick_colours(); run(60); seen_img &= whole(scr()); } }
+static int fits_;                             // after how many of them the picture had the same colours as the marks
+static void picks(int ms) { for (; ms > 0; ms -= 60) { pick_colours(); run(65); seen_img &= whole(scr()); fits_ += pix(18, 86) == rgb(TH.bg); } }
 static void picking(void)
 {
     reset(); open_it(); tap_mm(-100, 0, 0, 0); packs = 0; seen_img = true; picks(3000);
     check("colours change: the chosen goal stays, the map never goes", reads("To A") && lit("Go") && seen_img && TH.own && packs <= 7);
+    fits_ = 0; picks(1800); check("  the marks don't stand on old colours", fits_ == 30);
+    for (int i = 0; i < 2; i++) {
+        slow = i ? 300 : 30; pick_colours(); run(700); draws = 0;
+        int64_t t = us; picks(6000); t = (us - t) / 1000;
+        printf("     (%d ms each: drawn %d times in %d ms)\n", slow, draws, (int)t);
+        check(i ? "  one that takes very long: still twice a second" : "  a map that takes long to draw: a fifth of the time at most", draws * (i ? 500 : 5 * slow) <= t + 500 && draws * (i ? 700 : 9 * slow) >= t && seen_img);
+    }
+    slow = 0;
     run(600); int u, v; view_px(view(280), 380, 580, &u, &v); check("  and is drawn in the new ones", pix(18, 86) == rgb(TH.bg) && pix(16 + u, 84 + v) != rgb(TH.bg));
     themes_end(); run(700); check("  over: in the old ones again", pix(18, 86) == rgb(TH.bg) && !TH.own && reads("To A"));
     pick_colours(); run(60); tap(GO); check("  Go: to A, once", went.n == 1 && went.x == -100 && went.y == 0 && reads("Finding a way. Hands off"));
@@ -506,7 +520,7 @@ static void picking(void)
     reset(); open_it(); pt.x = 216; pt.y = 250; fingers = 1; picks(240); fingers = 0; run(100); check("under a finger: one spot", lit("Go") && !went.n);
     pt.x = 350; pt.y = 424; fingers = 1; picks(240); check("  on Go: not before it's lifted", !went.n); fingers = 0; run(100); check("  once", went.n == 1); mapi.nav = NAV_NONE; run(600);
     reset(); mapi.lost = true; open_it(); tap(392, 332); picks(600); themes_end(); run(700); check("where is she: C stays picked", lit("C") && !lit("A") && !puts_);
-    reset(); for (int i = 1; i < 10; i++) { char t[20]; snprintf(t, sizeof t, "Desk number %d", i + 1); desk(i, t); }
+    reset(); for (int i = 1; i < 10; i++) { char t[24]; snprintf(t, sizeof t, "Desk number %d", i + 1); desk(i, t); }
     open_it(); tap(NAME); run(300); tap(340, TOP); run(300); picks(600); check("the list stays on its second page", reads("Desk number 5") && !reads("Desk number 4") && used == -1);
     tap(240, 220); picks(600); check("  a switch goes on waiting", used == 5 && reads("One moment")); used = -1; run(5000); check("  once", used == -1 && reads("Didn't work. Try again"));
     reset(); strcpy(saved[0].name, "Square"); static const int16_t Q[3][2] = {{200, 0}, {200, 150}, {-50, 150}}; saved[0].n = 3; memcpy(saved[0].xy, Q, sizeof Q); st.lv++;
@@ -537,14 +551,16 @@ void sim_send_themes(void)
         tap_mm(300, 300, 0, 0); run(600); seen("send-spot", i); OWN("the goal, its middle", apart(at_mm(300, 300, -10), desk_) >= READS && apart(at_mm(300, 300, -10), at_mm(300, 300, 0)) >= READS);
         tap_mm(-120, -500, 0, 0); run(600); seen("send-to-dock", i); OWN("the dock as goal", drawn(-120, -500, 25, desk_));
         deaf = true; tap(GO); run(300); seen("send-refused", i); deaf = false;
+        tap(8, 470); tap_mm(-100, 0, 0, 0); run(600); seen("send-to-a", i); int ring = apart(at_mm(-100, 0, 20), desk_), other = at_mm(100, 450, 0) - 12 * 480, chosen = at_mm(-100, 0, 12);
+        bool same = view_alike(view_seen(TH.ok), view_seen(TH.muted)); snprintf(f, sizeof f, "  %s: the chosen start point has a ring, or a colour of its own", n); check(f, same ? ring >= READS - 14 : ring < 30 && pix(chosen % 480, chosen / 480) != pix(other % 480, other / 480));
         map[0].start[0] = (spot_t){390, 0, 0}; mapi.lost = true; st.rev++; run(900); tap(240, 262); run(600); seen("send-lost", i);
         lv_area_t on, off; OWN("the place that's picked", area("Dock", &on) && area("B", &off) && gap(on.x1 + 12, 332, off.x1 + 12, 332) >= READS); tap(40, 332); run(600); seen("send-nofit", i);
         reset(); map[0].n_rect = 0; map[0].n_line = 2; map[0].line[0] = (line_t){SHAPE_EDGE, 2, 0}; map[0].line[1] = (line_t){SHAPE_THING, 2, 2};
         static const int16_t P[4][2] = {{-150, 500}, {520, 500}, {-150, -500}, {520, -500}}; memcpy(map[0].pt, P, sizeof P);
         open_it(); seen("send-nodesk", i); int floor = at_mm(200, -60, 0);
-        int thing = at_mm(470, -60, 0), end = at_mm(490, -60, 0);
+        int thing = at_mm(470, -60, 0);
         OWN("lines drawn by hand: edge, obstacle", drawn(200, 500, 4, at_mm(200, 400, 0)) && drawn(200, -500, 4, at_mm(200, -400, 0)));
-        OWN("what she learned: an obstacle, an edge", apart(thing, floor) >= READS && apart(end, floor) >= READS);
+        OWN("what she learned: an obstacle, an edge", apart(thing, floor) >= READS && drawn(490, -60, 2, floor));
         desk(1, "Two"); desk(2, "Three"); map[1].starts = 0; st.lv++; run(300); tap(NAME); run(300); seen("send-list", i); OWN("  that is the list", reads("Maps")); tap(CROSS); run(200);
         strcpy(saved[0].name, "Square"); static const int16_t Q[3][2] = {{200, 0}, {200, 150}, {-50, 150}}; saved[0].n = 3; memcpy(saved[0].xy, Q, sizeof Q); st.lv++; run(300);
         tap(LEFT); run(300); seen("send-routes", i); OWN("  that are the routes", reads("Routes") && !reads("Go")); tap(240, 120); run(900); seen("send-route", i); OWN("  that is one on the map", reads("Go"));

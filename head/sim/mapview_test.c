@@ -403,9 +403,9 @@ static void own_themes(void)
 {
     mapdef_t d = {.n_rect = 2, .rect = {{SHAPE_DESK, 0, 0, 1000, 1000}, {SHAPE_THING, 400, 400, 600, 600}}};
     no_cells(0, 0);
-    for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) { learned(100 + 20 * i, 100 + 20 * j, 3, false); learned(100 + 20 * i, 300 + 20 * j, 3, true); learned(300 + 20 * i, 100 + 20 * j, 2, true); }
-    view_t v = view_fit(&d, cells, (spot_t){500, 500, 0}, 120, 120);
-    int least = 255, half = 255;
+    for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) { learned(100 + 20 * i, 100 + 20 * j, 3, false); learned(100 + 20 * i, 300 + 20 * j, 3, true); learned(300 + 20 * i, 100 + 20 * j, 2, true); learned(700 + 20 * i, 100 + 20 * j, 1, false); learned(500 + 20 * i, 1100 + 20 * j, 1, false); }
+    view_t v = view_fit(&d, cells, (spot_t){500, 1140, 0}, 180, 180);
+    int least = 255, half = 255, tint = 255, mark = 255;
     for (int n = 0; n < 3000; n++) {
         six_t s;
         for (int k = 0; k < 18; k++) s.c[k / 3][k % 3] = n < 8 ? n * 36 : rand();       // also all six the same
@@ -414,12 +414,18 @@ static void own_themes(void)
         TH = theme_make(&s); theme_panel(&TH);
         draw(v, &d, cells);
         uint16_t desk = at(800, 800), out = at(-40, 500), edge = at(-12, 500), q[] = {at(500, 500), at(140, 140), edge};
-        for (int k = 0; k < 3; k++) { int g = gap(q[k], desk); if (g < least) least = g; }
+        int s8 = 0; for (int k = -3; k <= 3; k++) { int g = gap(at(140 + 8 * k, 140), desk); if (g > s8) s8 = g; }      // striped, maybe
+        for (int k = 0; k < 3; k++) { int g = k == 1 ? s8 : gap(q[k], desk); if (g < least) least = g; }
         if (gap(edge, out) < least) least = gap(edge, out);
+        int a = gap(desk, out), b = gap(at(740, 140), desk), c = gap(at(540, 1140), out), d_ = gap(at(500, 500), at(740, 140));
+        tint = a < tint ? a : tint; tint = b < tint ? b : tint; tint = c < tint ? c : tint; if (d_ < mark) mark = d_;
         for (int k = 0; k < 2; k++) { int g = gap(k ? at(140, 340) : at(340, 140), desk); if (g < half) half = g; }
     }
     printf("     (least apart: %d, only for this trip: %d)\n", least, half);
     check("3000 own themes: edges and obstacles, drawn or learned, as far apart from the desk as words", least >= 65);
+    printf("     (the desk, drawn or learned: %d, an obstacle beside what she learned: %d)\n", tint, mark);
+    check("  the desk itself, drawn, learned, or both: to be seen", tint >= 8);
+    check("  an obstacle on a desk that is both: as far as words", mark >= 65);
     check("  those only for this trip half as far", half >= 30);
     TH = T;
 }

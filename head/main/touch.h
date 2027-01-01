@@ -3,7 +3,8 @@
 #pragma once
 #include "lvgl.h"
 void touch_start(lv_indev_t *indev);        // display locked
-int touch_fingers(void);
+int touch_fingers(void);                    // with one LVGL hasn't read yet (latch.h)
+int touch_three(void);                      // ms that three fingers have been down, 0 = they aren't
 unsigned touch_errors(void);
 bool touch_alive(void);                     // the chip answered in the last 250 ms: a touch would be felt
 void touch_backlight(int percent);          // returns at once

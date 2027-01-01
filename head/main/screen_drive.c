@@ -116,6 +116,7 @@ static void drive_tap(int i, lv_point_t p)
 {
     (void)p;
     last = now_ms();
+    many |= touch_fingers() > 1;            // (there and gone between two ticks)
     if (many) return;
     if (i == CROSS) {
         if (!sum) { sheet_close(); return; }

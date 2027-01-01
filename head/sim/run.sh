@@ -63,5 +63,5 @@ gcc -O1 -g -fsanitize=address,undefined -Wall -Wno-unused-parameter -I"$B/link" 
 "$B/link_test"
 F="-O1 -g -fsanitize=address,undefined -DLV_CONF_INCLUDE_SIMPLE -DLV_LVGL_H_INCLUDE_SIMPLE -I$B/inc -I$L"
 find $L/src -name '*.c' | xargs -P 12 -I{} sh -c 'o='"$B"'/o_$(echo {} | tr / _).o; [ -f $o ] || gcc -O1 -w -DLV_CONF_INCLUDE_SIMPLE -I'"$B/inc"' -I'"$L"' -c {} -o $o'
-gcc $F $SIM_FLAGS -Wall -Wno-unused-parameter sim.c sim_drive.c sim_send.c sim_hotspot.c ../main/battery.c ../main/face.c ../main/theme.c ../main/themes.c ../main/screens.c ../main/screen_drive.c ../main/screen_send.c ../main/screen_hotspot.c ../main/mapdef.c ../main/mapview.c ../main/settings.c ../main/fonts/*.c "$B"/*.o -lm -lpthread -o "$B/sim"
+gcc $F $SIM_FLAGS -Wl,--wrap=view_draw -Wall -Wno-unused-parameter sim.c sim_drive.c sim_send.c sim_hotspot.c ../main/battery.c ../main/face.c ../main/theme.c ../main/themes.c ../main/screens.c ../main/screen_drive.c ../main/screen_send.c ../main/screen_hotspot.c ../main/mapdef.c ../main/mapview.c ../main/settings.c ../main/fonts/*.c "$B"/*.o -lm -lpthread -o "$B/sim"
 "$B/sim" "$O"

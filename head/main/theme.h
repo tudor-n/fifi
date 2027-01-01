@@ -18,5 +18,6 @@ void theme_panel(theme_t *t);               // rounds them to what her panel sho
 // a coloured word (ok, caution, accent) on the colour `on`, with the theme in use: c, or in an own theme
 // black or white when c couldn't be read there
 uint32_t theme_word(uint32_t c, uint32_t on);
+int theme_light(uint32_t c);                // how light, 0..255
 bool theme_dim_eyes(const six_t *s);        // eyes hard to see on the background
 six_t theme_six(int builtin);               // where a new theme starts from

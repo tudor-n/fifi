@@ -7,6 +7,7 @@
 #include "lvgl.h"
 #include "../main/battery.h"
 #include "../main/face.h"
+#include "../main/latch.h"
 #include "../main/link.h"
 #include "../main/map.h"
 #include "../main/sheets.h"
@@ -34,7 +35,9 @@ void link_pause(void) { link_send(CMD_PAUSE, link_pause_arg(body)); }   // (link
 void link_touch(void) { link_send(CMD_TOUCH, 0); }        // (link.c: only into an empty queue)
 int link_steer(void) { return steer; }
 int sent(uint8_t c) { int n = 0; for (int i = 0; i < cmds; i++) n += cmd[i][0] == c; return n; }
-int touch_fingers(void) { return fingers; }
+static latch_t chip;                                // the real one, fed every 5 ms
+int touch_fingers(void) { return latch_fingers(&chip); }
+int touch_three(void) { return latch_three(&chip); }
 unsigned touch_errors(void) { return 0; }
 int light; static int vol_p, vol_n, saves; static bool vol_say;
 void touch_backlight(int p) { light = p; }
@@ -50,11 +53,13 @@ bool rec_write(int id, const uint8_t *data, int len) { return true; }
 static uint32_t ms(void) { return us / 1000; }
 static uint16_t fb[480 * 480];
 static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *p) { lv_display_flush_ready(d); }
-static void rd(lv_indev_t *i, lv_indev_data_t *d) { d->point.x = LV_CLAMP(0, pt.x, 479); d->point.y = LV_CLAMP(0, pt.y, 479); d->state = fingers ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED; }
+static void rd(lv_indev_t *i, lv_indev_data_t *d) { finger_t f = latch_read(&chip); d->point.x = f.x; d->point.y = f.y; d->state = f.down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED; }
+static void step5(void) { us += 5000; latch_seen(&chip, fingers, LV_CLAMP(0, pt.x, 479), LV_CLAMP(0, pt.y, 479), us / 1000); }
+void redraws(int t) { for (; t > 0; t -= 5) step5(); }      // she's drawing: only the touch task runs
 void run(int t)
 {
     for (; t > 0; t -= 5) {
-        us += 5000;
+        step5();
         if (body.online) battery_feed(body.mv, !link_moving(body), us / 1000);     // as link.c: before the screens see it
         lv_timer_handler();
     }
@@ -408,6 +413,48 @@ static int add(int n, const char *name)                 // another one of her ow
     six_t s = {{{20 * n, 60, 90}, {250, 250, 20 * n}, {50, 40 + 20 * n, 60}, {200, 90, 20 * n}, {250 - 20 * n, 200, 30}, {250, 120, 20 * n}}};
     return themes_save(255, &s, name, &k) == M_OK ? k : -1;
 }
+// ---- a redraw longer than a tap: nothing a finger did in there is lost ----
+static int lands, lifts, tips; static lv_point_t where[9];
+static void count(lv_event_t *e)
+{
+    lv_event_code_t c = lv_event_get_code(e);
+    if (c == LV_EVENT_PRESSED && lands < 9) lv_indev_get_point(lv_indev_active(), &where[lands]);
+    lands += c == LV_EVENT_PRESSED; lifts += c == LV_EVENT_RELEASED;
+    if (c == LV_EVENT_PRESSED || c == LV_EVENT_PRESSING) tips = LV_MAX(tips, touch_fingers());
+}
+static void down(int n, int x, int y, int t) { fingers = n; pt.x = x; pt.y = y; redraws(t); }
+static void still(void) { run(1000); lands = lifts = tips = cmds = 0; }
+static bool says(const char *s) { return find(lv_screen_active(), s); }
+static void gaps(void)
+{
+    lv_obj_add_event_cb(lv_screen_active(), count, LV_EVENT_ALL, NULL);
+    idle_body(); body.state = ST_ROUTE; still(); down(1, 300, 200, 40); down(0, 0, 0, 60); run(30);
+    check("a tap while she's drawing, and driving: she stops, once", sent(CMD_PAUSE) == 1 && lands == 1 && where[0].x == 300 && where[0].y == 200);
+    run(100); check("  lifted after that", lifts == 1 && lands == 1 && sent(CMD_PAUSE) == 1);
+    idle_body(); run(2000); SCREEN_DRIVE.open(); still(); down(1, 240, 180, 30); down(0, 0, 0, 30); down(1, 240, 180, 30); down(0, 0, 0, 30); run(200);
+    check("two taps in one redraw: both count", lands == 2 && lifts == 2 && says("20")); sheet_close();
+    still(); down(1, 100, 300, 30); down(0, 0, 0, 30); down(1, 380, 100, 30); down(0, 0, 0, 30); run(200);
+    check("  each at its own place", lands == 2 && where[0].x == 100 && where[0].y == 300 && where[1].x == 380 && where[1].y == 100); screens_command("auto");
+    still(); fingers = 1; pt.x = 100; pt.y = 300; run(300); down(0, 0, 0, 30); down(1, 380, 100, 30); run(50); bool split = lands == 2 && lifts == 1; run(300); fingers = 0; run(60);
+    check("lifted and landed again between two reads: two touches, not a long one", split && lands == 2 && lifts == 2 && where[1].x == 380);
+    still(); down(1, 240, 240, 100); run(20); redraws(100); run(1000); redraws(300); check("a long press with redraws in it: one", lands == 1 && !lifts && touch_fingers() == 1); fingers = 0; run(700);
+    check("  no tap when it ends, or later", lands == 1 && lifts == 1 && !sent(CMD_TAP));
+    still(); for (int i = 0; i < 12; i++) { down(1, 40 * i, 240, 20); down(0, 0, 0, 20); } run(1000); check("12 taps in one redraw: the first four, and nothing stays down", lands == 4 && lifts == 4 && !touch_fingers()); screens_command("auto");
+    // a finger that hasn't been read counts already, a second one that was there briefly is seen with its touch
+    still(); down(1, 240, 240, 30); down(0, 0, 0, 10); bool one = touch_fingers() == 1; run(100); check("a tap not read yet is a finger on her, then no more", one && !touch_fingers());
+    SCREEN_DRIVE.open(); still(); down(1, 240, 180, 15); down(2, 240, 180, 20); down(1, 240, 180, 15); down(0, 0, 0, 20); run(300); check("two fingers on an arrow in one redraw: no tap, as ever", lands == 1 && tips == 2 && !says("10"));
+    still(); fingers = 1; run(25); down(2, 240, 180, 30); down(0, 0, 0, 20); run(300); check("  the second one only after the first was read", lands == 1 && !says("10")); sheet_close();
+    // three fingers for 2 s
+    still(); fingers = 3; run(1000); redraws(1100); run(60); check("three fingers for 2 s, half of it she draws: debug", says("debug")); fingers = 0; run(200); screens_command("auto");
+    still(); fingers = 3; run(1000); redraws(400); down(0, 0, 0, 40); down(3, 240, 240, 700); run(100); check("  lifted for a moment while she draws: not yet", !says("debug")); run(1400); check("    2 s after that", says("debug")); fingers = 0; run(200); screens_command("auto");
+    still(); fingers = 3; run(1000); fingers = 2; run(15); fingers = 3; run(1100); check("  the chip loses one for a moment: still", says("debug")); fingers = 0; run(200); screens_command("auto");
+    still(); fingers = 3; run(1000); fingers = 2; run(300); fingers = 3; run(1100); check("  one lifted for longer: not", !says("debug")); fingers = 0; run(200); screens_command("auto");
+    // the chip itself: no news for 250 ms
+    latch_t l = {0}; latch_seen(&l, 1, 50, 60, 1000); latch_read(&l); latch_quiet(&l, 1250); bool yet = latch_read(&l).down; latch_quiet(&l, 1251); finger_t f = latch_read(&l); latch_read(&l);
+    check("no news of a finger for 250 ms: gone, where it was", yet && !f.down && f.x == 50 && f.y == 60 && !latch_fingers(&l));
+    latch_seen(&l, 1, 70, 80, 2000); latch_quiet(&l, 2300); f = latch_read(&l); check("  lost before it was read: still a touch", f.down && f.x == 70 && !latch_read(&l).down);
+    lv_obj_remove_event_cb(lv_screen_active(), count); screens_command("auto"); body = (body_t){0}; run(2500);
+}
 static void pages(void)
 {
     static const char *const MINE[8] = {"Mine 1", "C\xC4\x83p\xC8\x99un\xC4\x83", "WWWWWWWWWWWWWWWW", "Mine 4", "Mine 5", "Mine 6", "Mine 7", "Mine 8"};
@@ -699,6 +746,7 @@ int main(int c, char **v)
     sim_drive();
     sim_send();
     sim_hotspot();
+    gaps();
     pages();
     wears();
     sim_drive_themes();

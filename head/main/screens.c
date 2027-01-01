@@ -720,7 +720,6 @@ void screens_redraw(void)
 static void tick(lv_timer_t *t)
 {
     static uint8_t last = 255;
-    static int64_t three;
     static bool held;
     static int n;
     themes_draw_tick();
@@ -753,10 +752,9 @@ static void tick(lv_timer_t *t)
     face_battery(b.online && b.mv > 3000 ? battery_percent() : -1);
     trip_tick(now);
 
-    if (touch_fingers() >= 3) {
-        if (!three) three = now;
-        if (now - three > 2000 && !held) { held = true; touched = now; if (open_ == S_DEBUG) sheet_close(); else { trip_end(); open_debug(); } }
-    } else { three = 0; held = false; }
+    if (touch_three()) {
+        if (touch_three() > 2000 && !held) { held = true; touched = now; if (open_ == S_DEBUG) sheet_close(); else { trip_end(); open_debug(); } }
+    } else held = false;
 
     if (open_ == S_DELIVERY) {
         int left = (int)((deliver_end - now + 999) / 1000);

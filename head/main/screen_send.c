@@ -159,6 +159,16 @@ static void mark(const pen_t *p, int k, uint32_t c)     // a start point: its le
     lv_area_t b = {m.x - 16, m.y - h / 2, m.x + 15, m.y - h / 2 + h - 1};
     lv_draw_label(p->l, &d, &b);
 }
+static void ring(const pen_t *p, int k, uint32_t c)
+{
+    spot_t s = place(k);
+    lv_point_t m = at(p, s.x, s.y);
+    lv_draw_rect_dsc_t d;
+    lv_draw_rect_dsc_init(&d);
+    d.radius = LV_RADIUS_CIRCLE; d.bg_opa = 0; d.border_width = 3; d.border_color = C(c);
+    lv_area_t a = {m.x - 22, m.y - 22, m.x + 21, m.y + 21};
+    lv_draw_rect(p->l, &d, &a);
+}
 static void line_at(int i, int *x, int *y)              // point i of the line, on the map
 {
     float a = key.h * (float)M_PI / 1800, n = sinf(a), o = cosf(a);
@@ -173,7 +183,9 @@ static void over(lv_event_t *e)
     spot_t her = {key.x, key.y, key.h};
     const uint32_t ok = view_seen(TH.ok), grey = view_seen(TH.muted), hole = theme_word(TH.surface, ok);
     if (now.lost && now.same) { map_info_t i = map_info(); shell(&p, (spot_t){i.x, i.y, i.h}, grey, true); }      // "Not moved" = here
-    for (int k = 0; k < STARTS; k++) if (has(k)) mark(&p, k, k == (now.lost ? pick : goal) ? ok : grey);
+    const int chosen = now.lost ? pick : goal;
+    for (int k = 0; k < STARTS; k++) if (has(k)) mark(&p, k, k == chosen ? ok : grey);
+    if (chosen >= 0 && chosen < STARTS && has(chosen) && view_alike(ok, grey)) ring(&p, chosen, ok);        // an own theme: the colour doesn't tell
     if (goal == DOCK) shell(&p, place(DOCK), ok, false);
     if (goal != NONE) {                                 // dots from her to it
         lv_point_t m = at(&p, her.x, her.y), g = at(&p, gx, gy);
@@ -192,7 +204,8 @@ static void over(lv_event_t *e)
     if (!now.lost || pick != NONE) shell(&p, her, view_seen(TH.on_bg), true);
 }
 
-// ---- the picture under that: from tick(), never in a tap, twice a second at most ----
+// ---- the picture under that: from tick(), never in a tap, twice a second at most. Other colours: at once, the
+// marks on it have them already, but while a finger drags one on a phone drawing it takes a fifth of the time at most ----
 static view_t widen(view_t v, int x0, int y0, int x1, int y1)       // so that this is on it too, mm
 {
     const float edge = 20, far = MAP_N / 2 * MAP_CELL;     // px round it; the grid ends there
@@ -205,7 +218,11 @@ static view_t widen(view_t v, int x0, int y0, int x1, int y1)       // so that t
 }
 static void picture(int64_t t)
 {
-    if (!mem || !img || t - pic_at < 500) return;
+    static int took;                                // ms, the last time it was drawn
+    if (!mem || !img) return;
+    bool anew = key.high && memcmp(&key.th, &TH, sizeof TH);
+    if (t - pic_at < (anew ? LV_MIN(500, 5 * took) : 500)) return;
+    int64_t since = ms();
     map_info_t i = map_info();
     drawn_t k;
     memset(&k, 0, sizeof k);
@@ -214,7 +231,7 @@ static void picture(int64_t t)
     else if (now.lost && !now.same) s = mem->d.n_rect ? (spot_t){(mem->d.rect[0].x0 + mem->d.rect[0].x1) / 2, (mem->d.rect[0].y0 + mem->d.rect[0].y1) / 2, 0} : (spot_t){0};     // nowhere: not drawn
     k.ver = i.ver; k.rev = now.rev; k.cur = now.cur; k.x = s.x; k.y = s.y; k.h = s.h; k.high = now.lost ? LOST_H : MAP_H; k.line = line_n ? line_no : 0; k.th = TH;
     if (!memcmp(&k, &key, sizeof k)) return;
-    bool other = k.ver != key.ver || k.rev != key.rev || k.cur != key.cur || !key.high, anew = memcmp(&k.th, &key.th, sizeof k.th);
+    bool other = k.ver != key.ver || k.rev != key.rev || k.cur != key.cur || !key.high;
     key = k;
     if (other) map_pack(mem->cells);
     view_t v = view_fit(&mem->d, mem->cells, s, MAP_W, k.high);
@@ -222,7 +239,7 @@ static void picture(int64_t t)
     if (now.lost && now.same) { x0 = LV_MIN(x0, i.x - 80); y0 = LV_MIN(y0, i.y - 80); x1 = LV_MAX(x1, i.x + 80); y1 = LV_MAX(y1, i.y + 80); }
     for (int n = 0, x, y; n < line_n; n++) { line_at(n, &x, &y); x0 = LV_MIN(x0, x); y0 = LV_MIN(y0, y); x1 = LV_MAX(x1, x); y1 = LV_MAX(y1, y); }
     v = widen(v, x0, y0, x1, y1);
-    if (other || anew || memcmp(&v, &view, sizeof v)) { view = v; view_draw(v, &mem->d, mem->cells, mem->px); }
+    if (other || anew || memcmp(&v, &view, sizeof v)) { view = v; view_draw(v, &mem->d, mem->cells, mem->px); took = ms() - since; }
     pic.header = (lv_image_header_t){.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565, .w = MAP_W, .h = k.high, .stride = MAP_W * 2};
     pic.data = (const uint8_t *)mem->px;
     pic.data_size = MAP_W * 2 * k.high;

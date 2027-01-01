@@ -245,7 +245,7 @@ static void lights(void)                                // a finger on the switc
 static void land(int x, int y)
 {
     body.state = ST_ROUTE; cmds = 0;
-    pt.x = x; pt.y = y; fingers = 1;
+    pt.x = x; pt.y = y; fingers = 1; redraws(5);
     lv_indev_read(lv_indev_get_next(NULL));
 }
 static void fingers_odd(void)
@@ -306,9 +306,13 @@ static bool in(const char *s, uint32_t c) { lv_obj_t *l = find(lv_screen_active(
 void sim_hotspot_themes(void)
 {
     idle(); wifi_is(W_SPOT, 0); menu(); tap(120, ROW_Y); run(300); ons = offs = 0;
+    lv_obj_t *q = code(lv_screen_active()); static int mine; lv_obj_set_user_data(q, &mine);
     for (int i = 0; i < 20; i++) { pick_colours(); run(60); }
+    q = code(lv_screen_active()); check("a phone picks colours: the code isn't made again", q && lv_obj_get_user_data(q) == &mine);
     check_code("a phone picks colours: the code stays black on white", JOIN); check("  the words in the new ones", in("Network: fifi", TH.on_bg) && TH.own && !ons && !offs);
     finger(440, 40, 60); pick_colours(); run(100); lift(); run(100); check("  the cross still closes it", face_now() == FACE_IDLE);
+    menu(); tap(120, ROW_Y); run(300); q = code(lv_screen_active()); check("  opened again: a new one", q && lv_obj_get_user_data(q) != &mine); pick_colours(); run(60);
+    wifi_is(W_SPOT, 1); run(300); pick_colours(); run(60); check_code("  another text, and colours: another code", PAGE); wifi_is(W_SPOT, 0); run(300); check_code("    and back", JOIN); tap(440, 40); run(300);
     wifi_is(W_SPOT_START, 0); menu(); tap(120, ROW_Y); run(300); wifi_is(W_SPOT_FAILED, 0); run(300); wifi_is(W_HOME, 0); run(300);
     uint16_t was = pix(470, 470); pick_colours(); run(60); pick_colours(); run(200);
     check("it didn't work, and she's home again: those words too", page() && in(FAILED, TH.on_bg) && pix(470, 470) != was); themes_end(); run(200); screens_command("auto");

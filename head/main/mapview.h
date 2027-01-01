@@ -12,6 +12,7 @@ view_t view_fit(const mapdef_t *d, const uint8_t *cells, spot_t her, int w, int 
 // Not her and not the start points: the screen puts those on top
 void view_draw(view_t v, const mapdef_t *d, const uint8_t *cells, uint16_t *px);
 uint32_t view_seen(uint32_t c);              // a colour on that picture: in an own theme one that can be seen on the desk and beside it
+bool view_alike(uint32_t a, uint32_t b);      // two of them that are hard to tell apart (never in a built-in theme): something else has to tell
 void view_px(view_t v, int x, int y, int *px, int *py);     // mm -> the pixel it's in, also outside the picture
 void view_mm(view_t v, int px, int py, int *x, int *y);     // the middle of a pixel -> mm
 void name_plain(const char *utf8, char *out, int max);      // letters her fonts have: accents taken off, anything else "?"
