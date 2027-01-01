@@ -40,15 +40,21 @@ check("  small letters in, capitals out", same(T.make(six("abcdef".repeat(6))), 
 // ---- the phone's own ones, and what can be read ----
 const Y = h => { const [R, G, B] = h.slice(1).match(/../g).map(v => parseInt(v, 16)); return (54 * R + 183 * G + 19 * B) >> 8; };
 const keys = ["bg", "surface", "ink", "muted", "chip", "accent", "primary", "onPrimary", "caution", "obstacle", "stop", "onStop", "ok", "onSurface", "onBg", "mutedS", "own"];
-const unread = sets.filter(h => { const m = T.make(six(h)); return ![["muted", "bg"], ["onBg", "bg"], ["mutedS", "surface"], ["onSurface", "surface"], ["onPrimary", "primary"], ["onStop", "stop"]].every(([w, on]) => Math.abs(Y(m[w]) - Y(m[on])) >= 70); });
+const unread = sets.filter(h => { const m = T.make(six(h)); return ![["muted", "bg"], ["onBg", "bg"], ["mutedS", "surface"], ["onSurface", "surface"], ["onSurface", "obstacle"], ["onPrimary", "primary"], ["onStop", "stop"]].every(([w, on]) => Math.abs(Y(m[w]) - Y(m[on])) >= 70); });
 check("every set: words on the background, menus, buttons and Stop can be read", unread.length === 0, unread.length, unread[0]);
 const m = T.make(six("000000" + "FFFFFF" + "640000" + "00FF00" + "0000FF" + "FFFF00"));
 check("all 16 colours, marked as an own one, Stop stays red", m.own === true && same(Object.keys(m).sort(), [...keys].sort()) && m.stop === "#C4251C" && m.onStop === "#FFFFFF", m);
 check("  chip = background 20, eyes 80; obstacle = menus 86, eyes 14", m.chip === "#CCCCCC" && m.obstacle === "#7A2424", m.chip, m.obstacle);
+// words also stand on a slider's fill: where they couldn't be read on the usual one, it goes the other way
+const fill = (surface, eye) => T.make(six("000000" + eye + surface + "000000" + "000000" + "000000")).obstacle;
+check("  eyes 75 above the menus: the fill goes darker, not towards them", fill("404040", "8B8B8B") === "#373737", fill("404040", "8B8B8B"));
+check("  eyes 75 below: lighter", fill("C0C0C0", "757575") === "#C9C9C9", fill("C0C0C0", "757575"));
 const g = (bg, eye) => { const h = v => "#" + v.toString(16).padStart(2, "0").repeat(3); return [h(bg), h(eye), h(0), h(0), h(0), h(0)]; };
 check("dimEyes: under 60 apart, darker or lighter", T.dimEyes(g(0, 59)) && !T.dimEyes(g(0, 60)) && T.dimEyes(g(200, 141)) && !T.dimEyes(g(200, 140)));
 const own = T.make(g(0, 255));
-check("coloured words, built in: as they are", T.word("#101010", "#101010", T.builtin.appy) === "#101010" && T.word("#101010", "#101010") === "#101010");
+check("coloured words, built in: as they are", T.word("#101010", "#101010", T.builtin.appy) === "#101010");
+let threw = false; try { T.word("#101010", "#101010"); } catch { threw = true; }
+check("  the theme forgotten: throws", threw);
 check("  own: 70 apart stays, 69 is white on dark, black on light", T.word("#464646", "#000000", own) === "#464646" && T.word("#454545", "#000000", own) === "#FFFFFF" && T.word("#C8C8C8", "#C8C8C8", own) === "#000000");
 const file = fs.readFileSync(path.join(here, "theme.js"), "utf8");
 check("goes into the page", !/<\/script|<!--/i.test(file));
