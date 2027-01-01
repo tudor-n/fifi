@@ -7,6 +7,7 @@
 #include "../main/screens.h"
 #include "../main/settings.h"
 #include "../main/sheets.h"
+#include "../main/themes.h"
 #include "../main/wifi.h"
 #include "lvgl_private.h"
 #include "src/libs/qrcode/qrcodegen.h"
@@ -93,6 +94,7 @@ static bool row(const char *name, int i)                // 448 x 76 at y = 140 +
 #define ROW_Y 430                                       // the Hotspot row's middle; the switch: track 370..439, knob left or right
 static bool sw_on(void) { return is_col(391, ROW_Y, TH.ok) && is_col(419, ROW_Y, TH.bg); }
 static bool sw_off(uint32_t knob) { return is_col(391, ROW_Y, knob) && !is_col(419, ROW_Y, TH.ok) && !is_col(419, ROW_Y, TH.bg) && !is_col(419, ROW_Y, TH.surface); }
+static bool sw_seen(void) { return gap(373, ROW_Y, 362, ROW_Y) >= READS && gap(391, ROW_Y, 419, ROW_Y) >= READS; }     // its track on the row, its knob on the track
 static bool note(const char *s)                         // the words beside the switch, "" = none
 {
     static const char *T[3] = {"On", "No WiFi", "After the update"};
@@ -273,15 +275,14 @@ static void fingers_odd(void)
 }
 static void themes(void)
 {
-    static const theme_t LIGHT = {0xF4F1EA, 0x1B1B1B, 0x6B6B70, 0x0A7A70, 0xB06000, 0xFFFFFF, 0x1B1B1B, 0xF4F1EA, 0x0A7A70};    // made up
     static const char *N[THEME_N + 1] = {"appy", "appy-mono", "fifi", "fifi-black", "system", "light"};
     for (int i = 0; i <= THEME_N; i++) {
         char f[60];
         screens_command("auto");
         if (i < THEME_N) { snprintf(f, sizeof f, "theme %s", N[i]); screens_command(f); }
-        else { TH = LIGHT; face_redraw(); }
+        else wear(THEME_N + 2);
         wifi_is(W_SPOT, 0); menu();
-        snprintf(f, sizeof f, "%s: the switch on, and off", N[i]); bool on = sw_on(); tap(420, ROW_Y); run(100); check(f, on && sw_off(TH.eye));
+        snprintf(f, sizeof f, "%s: the switch on, and off", N[i]); bool on = i == THEME_N ? sw_seen() && gap(419, ROW_Y, 391, ROW_Y) >= READS : sw_on(); tap(420, ROW_Y); run(100); check(f, on && (i == THEME_N ? sw_seen() : sw_off(TH.eye)));
         if (i == THEME_N) shot("hotspot-menu-off-light");
         wifi_is(W_SPOT, 0); run(700); if (i == THEME_N) shot("hotspot-menu-on-light");
         tap(120, ROW_Y); run(700);
@@ -290,7 +291,7 @@ static void themes(void)
         wifi_is(W_SPOT, 1); run(300); snprintf(f, sizeof f, "%s: the code for her page", N[i]); check_code(f, PAGE);
         if (i == THEME_N) shot("hotspot-code2-light");
     }
-    screens_command("auto"); screens_command("theme appy"); run(500);
+    wear(-1); screens_command("auto"); run(500);
     ons = offs = 0;
 }
 void sim_hotspot(void)
@@ -299,4 +300,28 @@ void sim_hotspot(void)
     ons = offs = 0;             // the random touches before this may have hit the switch
     rows(); codes(); failing(); on_trial(); no_wifi(); drives_off(); bright(); no_memory(); lights(); fingers_odd(); themes();
     wifi_is(W_HOME, 0); screens_command("auto"); body = (body_t){0}; run(2500);
+}
+
+static bool in(const char *s, uint32_t c) { lv_obj_t *l = find(lv_screen_active(), s); return l && lv_color_eq(lv_obj_get_style_text_color(l, 0), lv_color_hex(c)); }
+void sim_hotspot_themes(void)
+{
+    idle(); wifi_is(W_SPOT, 0); menu(); tap(120, ROW_Y); run(300); ons = offs = 0;
+    for (int i = 0; i < 20; i++) { pick_colours(); run(60); }
+    check_code("a phone picks colours: the code stays black on white", JOIN); check("  the words in the new ones", in("Network: fifi", TH.on_bg) && TH.own && !ons && !offs);
+    finger(440, 40, 60); pick_colours(); run(100); lift(); run(100); check("  the cross still closes it", face_now() == FACE_IDLE);
+    wifi_is(W_SPOT_START, 0); menu(); tap(120, ROW_Y); run(300); wifi_is(W_SPOT_FAILED, 0); run(300); wifi_is(W_HOME, 0); run(300);
+    uint16_t was = pix(470, 470); pick_colours(); run(60); pick_colours(); run(200);
+    check("it didn't work, and she's home again: those words too", page() && in(FAILED, TH.on_bg) && pix(470, 470) != was); themes_end(); run(200); screens_command("auto");
+    for (int i = WEAR_FROM; i < WEARS; i++) {
+        const char *n = wear(i);
+        char f[60];
+        wifi_is(W_HOME, 0); menu(); seen("menu-off", i); bool off = sw_seen();
+        trial = true; run(600); seen("menu-update", i); bool grey = sw_seen(); trial = false;
+        wifi_is(W_SPOT, 0); run(600); seen("menu-on", i); snprintf(f, sizeof f, "  %s: the switch off, not allowed, on", n); if (i >= THEME_N) check(f, off && grey && sw_seen());
+        wifi_is(W_HOME_SEARCH, 0); run(16500); menu(); seen("menu-nowifi", i);
+        wifi_is(W_SPOT, 0); menu(); tap(120, ROW_Y); run(600); seen("code1", i); snprintf(f, sizeof f, "  %s: the code can be scanned", n); check_code(f, JOIN);
+        wifi_is(W_SPOT, 1); run(300); seen("code2", i);
+        wifi_is(W_SPOT_FAILED, 0); run(300); seen("failed", i);
+    }
+    wear(-1); wifi_is(W_HOME, 0); screens_command("auto"); body = (body_t){0}; run(2500);
 }

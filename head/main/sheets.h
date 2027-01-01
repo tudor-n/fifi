@@ -5,9 +5,11 @@
 #include "lvgl.h"
 #include "face.h"
 
-// building blocks: on the sheet, in TH's colours
+// building blocks: on the sheet, in TH's colours (theme.h: on_bg / muted for words on the sheet itself, on_surface / muted_s on
+// TH.surface, theme_word() for a coloured word or sign)
 lv_obj_t *label(lv_obj_t *p, int x, int y, const char *s, const lv_font_t *f, uint32_t c, int space);
 lv_obj_t *box(lv_obj_t *p, int x, int y, int w, int h, int r, uint32_t c);
+lv_obj_t *cut(lv_obj_t *l, int w);                      // a label of one line, w px: "..." when it's longer
 void set_text(lv_obj_t *l, const char *s);              // redraws only when it says something else
 // a button = any object, found by position: it lights up under a finger and then goes back to colour c. set_btn(i, NULL, 0)
 // takes one away (a hidden one is still found). A new sheet starts with none

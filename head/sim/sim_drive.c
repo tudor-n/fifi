@@ -341,3 +341,31 @@ void sim_drive(void)
     }
     screens_command("theme appy"); screens_command("auto"); body = (body_t){0}; st = (step_t){0}; run(2500);
 }
+
+// a phone picks colours while the screen is open, 16 a second: what's counted, on and said stays, and she goes once
+static void picks(int ms) { for (; ms > 0; ms -= 60) { pick_colours(); run(60); } }
+void sim_drive_themes(void)
+{
+    fresh(); for (int i = 0; i < 3; i++) { tap(UP); pick_colours(); }
+    int64_t t = us / 1000;
+    picks(840); check("colours change while she counts: 30 cm stays, not before its second", sum("30", "cm") && line("Hands off") && !go.n && TH.own);
+    picks(240); check("  then she goes, once, 300 mm", went(STEP_FWD, 300) && go.at - t >= 900 && go.at - t <= 1060);
+    body.state = ST_DRIVE; body.speed = 100; cmds = 0; picks(3000); check("  on her way: not stopped, not again", go.n == 1 && !stops && !cmds && sum("30", "cm") && line("Touch her to stop"));
+    tap(UP); check("  a touch still stops her", st.what == STEP_TOUCHED && sent(CMD_PAUSE) == 1 && empty() && line("Stopped")); body.speed = 0; picks(1600); body.state = ST_IDLE; picks(3000); check("  and she stays so", go.n == 1 && line("Stopped"));
+    fresh(); pt.x = 240; pt.y = 180; fingers = 1; picks(240); fingers = 0; run(60); check("under a finger: one tap", sum("10", "cm") && !go.n);
+    fingers = 1; picks(2000); fingers = 0; picks(900); check("  held: she waits", !go.n && sum("10", "cm")); picks(240); check("  lifted for a second: goes", went(STEP_FWD, 100));
+    fresh(); for (int i = 0; i < 6; i++) tap(UP);
+    pick_colours(); run(60); check("the words that go with it stay", sum("50", "cm") && line("50 cm is the most"));
+    moving(); ends(STEP_BLOCKED, 2); left_alone(); picks(600); check("  why she stopped too", line(why_text(2)) && empty());
+    fresh(); body.state = ST_DRIVE; body.speed = 100; run(300); cmds = 0; picks(600); check("a phone drives her: the colours don't stop her", !cmds && is_open() && line("Touch her to stop"));
+    fresh(); int64_t from = us; while (held && us - from < 200000000) { if ((us - from) / 1000 < 100000) pick_colours(); run(60); } check("untouched for 2 minutes: closed, colours or not", !held && us - from < 125000000);
+    for (int i = WEAR_FROM; i < WEARS; i++) {
+        const char *n = wear(i);
+        fresh(); tap(UP); tap(UP); seen("drive", i);
+        char f[60]; snprintf(f, sizeof f, "  %s: arrows, cross", n);
+        bool arrows = gap(240, 170, 190, 140) >= READS && gap(52, 52, 24, 40) >= READS;
+        if (i >= THEME_N) check(f, arrows);
+        moving(); seen("drive-moving", i); ends(STEP_BLOCKED, 16); seen("drive-blocked", i); left_alone();
+    }
+    wear(-1); screens_command("auto"); body = (body_t){0}; st = (step_t){0}; run(2500);
+}

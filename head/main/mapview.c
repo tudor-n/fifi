@@ -149,10 +149,12 @@ static void stroke(view_t v, float ax, float ay, float bx, float by, float wide,
                 if ((x + 0.5f - cu) * (x + 0.5f - cu) + (y + 0.5f - cw) * (y + 0.5f - cw) <= r * r) px[y * v.w + x] = c;
     }
 }
+static uint32_t desk(void) { return mix(TH.bg, TH.on_bg, DESK_A); }
+uint32_t view_seen(uint32_t c) { return theme_word(theme_word(c, TH.bg), desk()); }
 // Per pixel, so nothing is blended twice. A pixel wider than a cell takes the strongest of the cells under it: none gets lost
-static void learned(view_t v, const cells_t *c, const theme_t *t, uint16_t *px)
+static void learned(view_t v, const cells_t *c, uint16_t *px)
 {
-    const uint32_t col[4] = {0, t->eye, t->muted, t->caution};
+    const uint32_t col[4] = {0, TH.on_bg, view_seen(TH.muted), view_seen(TH.caution)};
     float step = 1 / v.k, half = fmaxf(0, step - MAP_CELL) / 2;
     for (int y = 0; y < v.h; y++) {
         float x = v.x0 - (y + 0.5f) * step;
@@ -178,26 +180,27 @@ static void learned(view_t v, const cells_t *c, const theme_t *t, uint16_t *px)
         }
     }
 }
-void view_draw(view_t v, const mapdef_t *d, const uint8_t *cells, const theme_t *t, uint16_t *px)
+void view_draw(view_t v, const mapdef_t *d, const uint8_t *cells, uint16_t *px)
 {
-    for (int i = 0; i < v.w * v.h; i++) px[i] = rgb(t->bg);
+    const uint16_t edge = rgb(view_seen(TH.caution)), thing = rgb(view_seen(TH.muted));
+    for (int i = 0; i < v.w * v.h; i++) px[i] = rgb(TH.bg);
     // the edge goes round all desks together: every desk a bit bigger in its colour, then every desk itself over that
-    for (int i = 0; i < d->n_rect; i++) if (d->rect[i].kind == SHAPE_DESK) rect(v, &d->rect[i], EDGE_PX, rgb(t->caution), px);
-    for (int i = 0; i < d->n_rect; i++) if (d->rect[i].kind == SHAPE_DESK) rect(v, &d->rect[i], 0, rgb(mix(t->bg, t->eye, DESK_A)), px);
-    for (int i = 0; i < d->n_rect; i++) if (d->rect[i].kind == SHAPE_THING) rect(v, &d->rect[i], 0, rgb(t->muted), px);
+    for (int i = 0; i < d->n_rect; i++) if (d->rect[i].kind == SHAPE_DESK) rect(v, &d->rect[i], EDGE_PX, edge, px);
+    for (int i = 0; i < d->n_rect; i++) if (d->rect[i].kind == SHAPE_DESK) rect(v, &d->rect[i], 0, rgb(desk()), px);
+    for (int i = 0; i < d->n_rect; i++) if (d->rect[i].kind == SHAPE_THING) rect(v, &d->rect[i], 0, thing, px);
     for (int i = 0; i < d->n_line; i++) {
         const line_t *l = &d->line[i];
-        bool thing = l->kind == SHAPE_THING;
-        float wide = fmaxf(3, (thing ? 20 : 8) * v.k);          // the phone's widths
+        bool solid = l->kind == SHAPE_THING;
+        float wide = fmaxf(3, (solid ? 20 : 8) * v.k);          // the phone's widths
         for (int k = l->first; k < l->first + l->n - 1; k++)
-            stroke(v, d->pt[k][0], d->pt[k][1], d->pt[k + 1][0], d->pt[k + 1][1], wide, rgb(thing ? t->muted : t->caution), px);
+            stroke(v, d->pt[k][0], d->pt[k][1], d->pt[k + 1][0], d->pt[k + 1][1], wide, solid ? thing : edge, px);
     }
     cells_t c;
-    if (read_cells(cells, &c)) learned(v, &c, t, px);
+    if (read_cells(cells, &c)) learned(v, &c, px);
     if (d->has_dock) {                                          // where she stands in it
         float at[4][2];
         shell(d->dock, at);
-        for (int i = 0; i < 4; i++) stroke(v, at[i][0], at[i][1], at[(i + 1) % 4][0], at[(i + 1) % 4][1], 3, rgb(t->primary), px);
+        for (int i = 0; i < 4; i++) stroke(v, at[i][0], at[i][1], at[(i + 1) % 4][0], at[(i + 1) % 4][1], 3, rgb(view_seen(TH.primary)), px);
     }
 }
 

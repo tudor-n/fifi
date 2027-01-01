@@ -10,6 +10,7 @@
 #include "../main/screens.h"
 #include "../main/settings.h"
 #include "../main/sheets.h"
+#include "../main/themes.h"
 
 // ---- the fakes ----
 static mapdef_t map[MAPS];
@@ -482,6 +483,74 @@ void sim_send(void)
     printf("     sent off %d + %d times, %d on her way\n", went.n, line.n, twice);
     check("Send her: idle again after 1500 random touches", face_now() == FACE_IDLE);
     body = (body_t){0};
+}
+// ---- a phone picks colours, 16 a second, and every screen in every theme ----
+static bool seen_img = true;
+static bool whole(lv_obj_t *o)                      // the map's picture is there, not hidden
+{
+    if (lv_obj_check_type(o, &lv_image_class)) return !lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN);
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) if (whole(lv_obj_get_child(o, i))) return true;
+    return false;
+}
+static void picks(int ms) { for (; ms > 0; ms -= 60) { pick_colours(); run(60); seen_img &= whole(scr()); } }
+static void picking(void)
+{
+    reset(); open_it(); tap_mm(-100, 0, 0, 0); packs = 0; seen_img = true; picks(3000);
+    check("colours change: the chosen goal stays, the map never goes", reads("To A") && lit("Go") && seen_img && TH.own && packs <= 7);
+    run(600); int u, v; view_px(view(280), 380, 580, &u, &v); check("  and is drawn in the new ones", pix(18, 86) == rgb(TH.bg) && pix(16 + u, 84 + v) != rgb(TH.bg));
+    themes_end(); run(700); check("  over: in the old ones again", pix(18, 86) == rgb(TH.bg) && !TH.own && reads("To A"));
+    pick_colours(); run(60); tap(GO); check("  Go: to A, once", went.n == 1 && went.x == -100 && went.y == 0 && reads("Finding a way. Hands off"));
+    picks(1500); check("  while she thinks: not sent again, not stopped", went.n == 1 && mapi.nav == NAV_GOING && reads("Finding a way. Hands off") && !lit("Go"));
+    moves(); picks(600); check("  she sets off: her face", face()); ends(ST_STOPPED, 3, NAV_NEAR); check("  the trip's end still comes", reads("As close as she can get") && went.n == 1);
+    picks(600); check("    and the words stay", reads("As close as she can get") && reads("To A")); sheet_close(); run(300);
+    reset(); open_it(); pt.x = 216; pt.y = 250; fingers = 1; picks(240); fingers = 0; run(100); check("under a finger: one spot", lit("Go") && !went.n);
+    pt.x = 350; pt.y = 424; fingers = 1; picks(240); check("  on Go: not before it's lifted", !went.n); fingers = 0; run(100); check("  once", went.n == 1); mapi.nav = NAV_NONE; run(600);
+    reset(); mapi.lost = true; open_it(); tap(392, 332); picks(600); themes_end(); run(700); check("where is she: C stays picked", lit("C") && !lit("A") && !puts_);
+    reset(); for (int i = 1; i < 10; i++) { char t[20]; snprintf(t, sizeof t, "Desk number %d", i + 1); desk(i, t); }
+    open_it(); tap(NAME); run(300); tap(340, TOP); run(300); picks(600); check("the list stays on its second page", reads("Desk number 5") && !reads("Desk number 4") && used == -1);
+    tap(240, 220); picks(600); check("  a switch goes on waiting", used == 5 && reads("One moment")); used = -1; run(5000); check("  once", used == -1 && reads("Didn't work. Try again"));
+    reset(); strcpy(saved[0].name, "Square"); static const int16_t Q[3][2] = {{200, 0}, {200, 150}, {-50, 150}}; saved[0].n = 3; memcpy(saved[0].xy, Q, sizeof Q); st.lv++;
+    open_it(); tap(LEFT); run(300); picks(300); tap(240, 120); picks(600); check("a saved line stays picked", reads("60 cm, about 10 s") && lit("Go") && !line.n); themes_end(); run(700); check("  on the map too", greens() > 300);
+    tap(GO); picks(600); check("  sent once", line.n == 1 && line.points == 4 && !went.n); body.starting = false; screens_command("auto"); run(6000); themes_end(); run(200);
+}
+static int at_mm(int x, int y, int dx) { int u, v; view_px(view(280), x, y, &u, &v); return (84 + v) * 480 + 16 + u + dx; }        // the pixel of a place on the map
+static int apart(int a, int b) { return gap(a % 480, a / 480, b % 480, b / 480); }
+static bool drawn(int x, int y, int r, int back)    // something round there that can be seen against pixel `back`
+{
+    for (int k = at_mm(x, y, 0), v = -r; v <= r; v++) for (int u = -r; u <= r; u++) if (apart(k + 480 * v + u, back) >= READS) return true;
+    return false;
+}
+void sim_send_themes(void)
+{
+    picking();
+    for (int i = WEAR_FROM; i < WEARS; i++) {
+        const char *n = wear(i);
+        char f[80];
+        bool own = i >= THEME_N;
+#define OWN(what, ok) do { if (own) { snprintf(f, sizeof f, "  %s: %s", n, what); check(f, ok); } } while (0)
+        reset(); dock(0); open_it(); seen("send", i);
+        int desk_ = at_mm(300, 250, 0), a = at_mm(-100, 0, -12), edge = at_mm(300, 600, -2);
+        OWN("the edge, from the desk and from beside it", apart(edge, desk_) >= READS && apart(edge, edge - 8) >= READS);
+        OWN("an obstacle", apart(at_mm(300, -280, 0), desk_) >= READS);
+        OWN("a start point and its letter", apart(a, desk_) >= READS && drawn(-100, 0, 7, a));
+        OWN("the dock", drawn(-120, -500, 25, desk_)); OWN("she", drawn(0, 150, 20, desk_));
+        tap_mm(300, 300, 0, 0); run(600); seen("send-spot", i); OWN("the goal, its middle", apart(at_mm(300, 300, -10), desk_) >= READS && apart(at_mm(300, 300, -10), at_mm(300, 300, 0)) >= READS);
+        tap_mm(-120, -500, 0, 0); run(600); seen("send-to-dock", i); OWN("the dock as goal", drawn(-120, -500, 25, desk_));
+        deaf = true; tap(GO); run(300); seen("send-refused", i); deaf = false;
+        map[0].start[0] = (spot_t){390, 0, 0}; mapi.lost = true; st.rev++; run(900); tap(240, 262); run(600); seen("send-lost", i);
+        lv_area_t on, off; OWN("the place that's picked", area("Dock", &on) && area("B", &off) && gap(on.x1 + 12, 332, off.x1 + 12, 332) >= READS); tap(40, 332); run(600); seen("send-nofit", i);
+        reset(); map[0].n_rect = 0; map[0].n_line = 2; map[0].line[0] = (line_t){SHAPE_EDGE, 2, 0}; map[0].line[1] = (line_t){SHAPE_THING, 2, 2};
+        static const int16_t P[4][2] = {{-150, 500}, {520, 500}, {-150, -500}, {520, -500}}; memcpy(map[0].pt, P, sizeof P);
+        open_it(); seen("send-nodesk", i); int floor = at_mm(200, -60, 0);
+        int thing = at_mm(470, -60, 0), end = at_mm(490, -60, 0);
+        OWN("lines drawn by hand: edge, obstacle", drawn(200, 500, 4, at_mm(200, 400, 0)) && drawn(200, -500, 4, at_mm(200, -400, 0)));
+        OWN("what she learned: an obstacle, an edge", apart(thing, floor) >= READS && apart(end, floor) >= READS);
+        desk(1, "Two"); desk(2, "Three"); map[1].starts = 0; st.lv++; run(300); tap(NAME); run(300); seen("send-list", i); OWN("  that is the list", reads("Maps")); tap(CROSS); run(200);
+        strcpy(saved[0].name, "Square"); static const int16_t Q[3][2] = {{200, 0}, {200, 150}, {-50, 150}}; saved[0].n = 3; memcpy(saved[0].xy, Q, sizeof Q); st.lv++; run(300);
+        tap(LEFT); run(300); seen("send-routes", i); OWN("  that are the routes", reads("Routes") && !reads("Go")); tap(240, 120); run(900); seen("send-route", i); OWN("  that is one on the map", reads("Go"));
+    }
+#undef OWN
+    wear(-1); mapi = (map_info_t){0}; idle(); screens_command("auto"); run(2500); body = (body_t){0};
 }
 #undef heap_caps_malloc
 #define heap_caps_malloc(n, c) NULL

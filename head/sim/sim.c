@@ -274,6 +274,178 @@ static void free_checks(void)
     body = (body_t){.state = ST_LOWBATT}; run(300); check("  nor is an old state of a body that's gone", sheet_free());
     body = (body_t){0}; run(500);
 }
+// ---- own themes: every screen in hard ones, and her Theme tab with up to 13 ----
+static const struct { const char *name; six_t six; } HARD[WEARS - THEME_N] = {       // background, eyes, menus, buttons, accent, warnings
+    {"eyes",  {{{0x20, 0x28, 0x60}, {0x20, 0x28, 0x60}, {0x38, 0x40, 0x80}, {0xF0, 0xC0, 0x30}, {0x28, 0x30, 0x68}, {0x30, 0x20, 0x60}}}},     // eyes, accent and warnings (nearly) the background
+    {"menus", {{{0x00, 0x00, 0x00}, {0xFF, 0xFF, 0xFF}, {0x00, 0x00, 0x00}, {0x00, 0x00, 0x00}, {0x40, 0xE0, 0xC0}, {0xFF, 0xB0, 0x40}}}},     // menus and buttons = background
+    {"light", {{{0xF4, 0xF1, 0xEA}, {0x1B, 0x1B, 0x1B}, {0xFF, 0xFF, 0xFF}, {0x1B, 0x1B, 0x1B}, {0xFF, 0xE0, 0x40}, {0xF8, 0xD8, 0xB0}}}},     // and a light accent on it
+    {"red",   {{{0xC0, 0x10, 0x10}, {0xFF, 0xD0, 0xD0}, {0x80, 0x00, 0x00}, {0xFF, 0x50, 0x50}, {0xD0, 0x20, 0x20}, {0xE0, 0x30, 0x10}}}},
+    {"grey",  {{{0x80, 0x80, 0x80}, {0x80, 0x80, 0x80}, {0x80, 0x80, 0x80}, {0x80, 0x80, 0x80}, {0x80, 0x80, 0x80}, {0x80, 0x80, 0x80}}}}};
+const char *wear(int i)
+{
+    static const six_t *on;
+    theme_t t;
+    int k;
+    const char *id = theme_at(i < 0 ? 0 : i % THEME_N, &t);
+    if (on) { themes_delete(0); on = NULL; }
+    if (i >= THEME_N) { on = &HARD[i - THEME_N].six; if (themes_save(255, on, HARD[i - THEME_N].name, &k) != M_OK || k) check("the theme is there", false); id = "own0"; }
+    themes_use(id);
+    run(100);
+    return i >= THEME_N ? HARD[i - THEME_N].name : id;
+}
+void pick_colours(void)
+{
+    static uint8_t n;
+    n += 8;
+    six_t s = {{{n, 0x20, 0x40}, {0xFF, 0xFF, n}, {0x30, n, 0x60}, {0x80, 0x90, n}, {0x10, 0xC0, n}, {0xF0, n, 0x10}}};
+    themes_try(&s);
+}
+static int light_of(uint32_t c) { return (54 * (c >> 16 & 255) + 183 * (c >> 8 & 255) + 19 * (c & 255)) / 256; }
+static uint32_t shown(uint16_t p) { return lv_color_to_u32(lv_color_make((p >> 11) * 255 / 31, (p >> 5 & 63) * 255 / 63, (p & 31) * 255 / 31)) & 0xFFFFFF; }
+int gap(int x, int y, int u, int v) { return abs(light_of(shown(fb[y * 480 + x])) - light_of(shown(fb[v * 480 + u]))); }
+static uint16_t mostly(const lv_area_t *a)              // the colour there's most of: what the words stand on
+{
+    static int n[65536];
+    int best = 0;
+    memset(n, 0, sizeof n);
+    for (int y = LV_MAX(0, a->y1); y <= LV_MIN(479, a->y2); y++) for (int x = LV_MAX(0, a->x1); x <= LV_MIN(479, a->x2); x++) if (++n[fb[y * 480 + x]] > n[best]) best = fb[y * 480 + x];
+    return best;
+}
+static int lost_words(lv_obj_t *o)
+{
+    bool word = lv_obj_check_type(o, &lv_label_class), line = lv_obj_check_type(o, &lv_line_class);
+    int n = 0;
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return 0;
+    if (line || (word && *lv_label_get_text(o) && lv_obj_get_style_text_opa(o, 0))) {
+        lv_area_t a;
+        lv_obj_get_coords(line ? lv_obj_get_parent(o) : o, &a);      // (a small line is most of its own place)
+        uint32_t c = lv_color_to_u32(line ? lv_obj_get_style_line_color(o, 0) : lv_obj_get_style_text_color(o, 0)) & 0xFFFFFF, on = shown(mostly(&a));
+        if (abs(light_of(c) - light_of(on)) < READS) { printf("     %06X on %06X: %s\n", (unsigned)c, (unsigned)on, word ? lv_label_get_text(o) : "a line"); n++; }
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) n += lost_words(lv_obj_get_child(o, i));
+    return n;
+}
+void seen(const char *screen, int i)
+{
+    char f[60];
+    theme_t t;
+    const char *name = i < THEME_N ? theme_at(i, &t) : HARD[i - THEME_N].name;
+    lv_refr_now(NULL);
+#ifdef ALL_PICTURES
+    snprintf(f, sizeof f, "wear-%s-%s", name, screen); shot(f);
+#endif
+    snprintf(f, sizeof f, "%s, theme %s: every word can be read", screen, name);
+    if (i >= THEME_N) check(f, !lost_words(lv_screen_active()));
+}
+static bool any(int x0, int y0, int x1, int y1)         // something there that can be seen against its corner
+{
+    for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) if (gap(x0, y0, x, y) >= READS) return true;
+    return false;
+}
+static void wears(void)
+{
+    static const char *const SHEET[] = {"menu", "status", "settings", "themes", "debug", "delivery"};
+    char f[80];
+    for (int i = WEAR_FROM; i < WEARS; i++) {
+        const char *name = wear(i);
+        bool own = i >= THEME_N;
+#define OWN(what, ok) do { if (own) { snprintf(f, sizeof f, "  %s: %s", name, what); check(f, ok); } } while (0)
+        idle_body(); settings_volume(60, false); settings_light(30); settings_wait(8); screens_command("auto"); run(2500);
+        for (int k = 0; k < 6; k++) { screens_command(SHEET[k]); run(1500); seen(SHEET[k], i);
+            if (k == 1) OWN("the tab that's on, its dot", gap(40, 55, 40, 62) >= READS);
+            if (k == 2) {
+                OWN("volume and brightness: how far", gap(100, 190, 440, 190) >= READS && gap(100, 296, 440, 296) >= READS && gap(100, 430, 440, 430) >= READS);
+                OWN("sleep switched on: its track, its knob", gap(374, 366, 360, 366) >= READS && gap(421, 366, 395, 366) >= READS);
+                settings_sleep(false); run(600); seen("settings-off", i);
+                OWN("  off", gap(435, 366, 445, 366) >= READS && gap(391, 366, 419, 366) >= READS); settings_sleep(true);
+            }
+            if (k == 5) { run(8000); seen("delivery-later", i); OWN("the time that's left", gap(472, 300, 460, 300) >= READS && gap(472, 300, 7, 300) >= 40); }
+        }
+        settings_volume(0, false); screens_command("settings"); run(600); seen("settings-mute", i); OWN("volume off: its bar is still there", any(8, 158, 471, 222));
+        body = (body_t){0}; screens_command("status"); run(600); seen("status-offline", i);
+        screens_command("auto"); run(1000); screens_command("bubble"); run(700); seen("bubble", i); OWN("the bubble, its words", gap(100, 90, 20, 90) >= READS && any(90, 60, 390, 130));
+        screens_command("auto"); run(6000); screens_command("tour"); run(300); seen("tour", i);
+        screens_command("low"); run(1500); seen("low", i); OWN("the battery sign", any(370, 36, 446, 80));
+        screens_command("edge"); run(1500); seen("edge", i); OWN("the edge", any(76, 418, 404, 434));
+        screens_command("startled"); run(1500); seen("startled", i); OWN("?!", any(360, 30, 460, 110));
+        screens_command("arrived"); run(1500); seen("arrived", i); OWN("a star", any(20, 30, 110, 120));
+        idle_body(); body.state = ST_UPDATE; body.mv = 7600; run(4000); seen("asleep", i);
+        OWN("asleep: her battery's level", gap(150, 397, 150, 380) >= READS && gap(150, 397, 350, 397) >= 40 && gap(350, 397, 350, 380) >= 15);
+        idle_body(); screens_command("auto"); run(1000);
+    }
+#undef OWN
+    wear(-1); settings_light(100); settings_volume(100, false); settings_wait(3); run(300);
+}
+// her Theme tab. Slots 0..5: two in a row, from the top
+static lv_obj_t *tile_in(lv_obj_t *o, const char *name, int x, int y)
+{
+    lv_area_t a;
+    if (lv_obj_check_type(o, &lv_label_class) && !strcmp(lv_label_get_text(o), name)) {
+        lv_obj_get_coords(lv_obj_get_parent(o), &a);
+        return a.x1 == x && a.y1 == y && lv_area_get_width(&a) == 220 && lv_area_get_height(&a) == 104 ? lv_obj_get_parent(o) : NULL;
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) { lv_obj_t *f = tile_in(lv_obj_get_child(o, i), name, x, y); if (f) return f; }
+    return NULL;
+}
+static lv_obj_t *tile(const char *name, int slot) { return tile_in(lv_screen_active(), name, 16 + 228 * (slot % 2), 136 + 112 * (slot / 2)); }      // NULL = it isn't there
+static lv_obj_t *begins(lv_obj_t *o, const char *text)  // (a name that's cut is changed in its label)
+{
+    if (lv_obj_check_type(o, &lv_label_class) && !strncmp(lv_label_get_text(o), text, strlen(text))) return o;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) { lv_obj_t *f = begins(lv_obj_get_child(o, i), text); if (f) return f; }
+    return NULL;
+}
+static bool marked(const char *name, int slot) { lv_obj_t *b = tile(name, slot); return b && lv_obj_get_style_border_width(b, 0) == 4; }
+static int tiles(void) { int n = 0; for (int i = 0; i < 6; i++) n += hit((lv_point_t){120 + 228 * (i % 2), 190 + 112 * (i / 2)}) >= 0; return n; }
+static bool dots(void) { lv_area_t a = {180, 466, 300, 478}; uint16_t m = mostly(&a); for (int y = 466; y < 479; y++) for (int x = 180; x < 300; x++) if (fb[y * 480 + x] != m) return true; return false; }
+static void tap_tile(int slot) { tap(120 + 228 * (slot % 2), 190 + 112 * (slot / 2)); run(600); }
+static void left(void) { swipe(400, 110, -250, 0); run(500); }      // (between the tabs and the tiles or bars)
+static void right(void) { swipe(100, 110, 250, 0); run(500); }
+static bool in_settings(void) { return find(lv_screen_active(), "Volume"); }
+static int add(int n, const char *name)                 // another one of her own, no two alike
+{
+    int k = -1;
+    six_t s = {{{20 * n, 60, 90}, {250, 250, 20 * n}, {50, 40 + 20 * n, 60}, {200, 90, 20 * n}, {250 - 20 * n, 200, 30}, {250, 120, 20 * n}}};
+    return themes_save(255, &s, name, &k) == M_OK ? k : -1;
+}
+static void pages(void)
+{
+    static const char *const MINE[8] = {"Mine 1", "C\xC4\x83p\xC8\x99un\xC4\x83", "WWWWWWWWWWWWWWWW", "Mine 4", "Mine 5", "Mine 6", "Mine 7", "Mine 8"};
+    idle_body(); screens_command("auto"); themes_use("appy"); run(1000);
+    screens_command("themes"); run(600);
+    check("5 themes: one page, no dots", tiles() == 5 && !dots() && marked("appy", 0) && tile("appy mono", 1) && tile("fifi", 2) && tile("fifi black", 3) && tile("System", 4));
+    left(); check("  a swipe on goes nowhere", tile("appy", 0)); right(); check("  back: Settings", in_settings());
+    add(0, MINE[0]); left(); check("6: still one page", tiles() == 6 && !dots() && tile("Mine 1", 5)); tap_tile(5);
+    check("  hers is used", !strcmp(theme_name(), "own0") && TH.own && marked("Mine 1", 5)); tap_tile(0); check("  and appy again", !strcmp(theme_name(), "appy") && !TH.own && marked("appy", 0));
+    add(1, MINE[1]); run(600); check("a 7th, made on a phone while the tab is open: dots", tiles() == 6 && dots() && tile("appy", 0));
+    left(); check("  page 2: without its accents", tiles() == 1 && dots() && tile("Capsuna", 0) && !find(lv_screen_active(), "appy")); left(); check("  that's the last one", tile("Capsuna", 0));
+    tap_tile(3); check("  beside it: nothing", !strcmp(theme_name(), "appy")); tap_tile(0); check("  a tap uses that one, the page stays", !strcmp(theme_name(), "own1") && marked("Capsuna", 0) && tiles() == 1);
+    right(); check("  a swipe back: page 1", tiles() == 6 && tile("appy", 0) && !marked("appy", 0)); right(); check("  and then Settings", in_settings());
+    left(); check("  from there: the page with the one in use", marked("Capsuna", 0)); tap(60, 40); run(300); tap(280, 40); run(600); check("  by its tab as well", marked("Capsuna", 0));
+    for (int i = 2; i < 8; i++) add(i, MINE[i]);
+    themes_use("system"); run(600); check("13, another one in use from a phone: the page stays", tiles() == 6 && tile("Capsuna", 0) && !marked("Capsuna", 0)); shot("themes-13-page2");
+    lv_obj_t *l = tile("Mine 4", 2) ? begins(lv_screen_active(), "WWWW") : NULL;
+    check("  a long name ends in ...", l && strstr(lv_label_get_text(l), "...") && lv_obj_get_width(l) <= 176);
+    left(); check("  page 3", tiles() == 1 && tile("Mine 8", 0)); shot("themes-13-page3"); left(); check("  the last", tile("Mine 8", 0));
+    right(); right(); check("  two back: page 1", marked("System", 4) && tile("Mine 1", 5)); shot("themes-13-page1"); right(); check("  then Settings", in_settings()); left(); check("  the page with System", marked("System", 4));
+    static const char *const AT[13] = {"appy", "appy-mono", "fifi", "fifi-black", "system", "own0", "own1", "own2", "own3", "own4", "own5", "own6", "own7"};
+    bool all = true;
+    for (int i = 0; i < 13; i++) { themes_use("appy"); screens_command("themes"); run(300); for (int k = 0; k < i / 6; k++) left(); tap_tile(i % 6); all &= !strcmp(theme_name(), AT[i]); }
+    check("  a tap uses the right one on every page", all);
+    for (int i = THEME_N; i < 13; i++) { themes_use(AT[i]); run(200); screens_command("themes"); run(400); char f[40]; snprintf(f, sizeof f, "  13 tiles in %s: names can be read", AT[i]); check(f, !lost_words(lv_screen_active())); }
+    // a phone tries colours meanwhile
+    themes_use("own2"); run(200); screens_command("themes"); run(300); left(); for (int i = 0; i < 30; i++) { pick_colours(); run(60); }
+    check("a phone picks colours: the page stays", tile("Mine 8", 0) && TH.own); themes_end(); run(300); check("  and after", tile("Mine 8", 0) && !strcmp(theme_name(), "own2"));
+    pt.x = 120; pt.y = 190; fingers = 1; for (int i = 0; i < 5; i++) { pick_colours(); run(60); } fingers = 0; run(60); check("  a finger down meanwhile still taps", !strcmp(theme_name(), "own7"));
+    // one is deleted on a phone
+    themes_use("system"); run(300); themes_delete(7); run(700); check("the only one of page 3 deleted on a phone: page 2", tiles() == 6 && tile("Capsuna", 0) && tile("Mine 7", 5));
+    pt.x = 120; pt.y = 190; fingers = 1; run(40); themes_delete(1); run(20); fingers = 0; run(100); check("deleted under a finger, not seen yet: nothing is used", !strcmp(theme_name(), "system")); run(600); check("  the others move up", tile("Mine 7", 4) && tiles() == 5 && !find(lv_screen_active(), "Capsuna"));
+    pt.x = 348; pt.y = 190; fingers = 1; run(100); themes_delete(2); run(550); fingers = 0; run(100); check("  a finger held while they move: nothing either", !strcmp(theme_name(), "system") && tile("Mine 5", 1));
+    themes_use("own3"); run(300); pt.x = 120; pt.y = 190; fingers = 1; run(100); themes_delete(3); run(200); fingers = 0; run(100);
+    check("the one in use deleted under a finger: appy, and nothing else", !strcmp(theme_name(), "appy") && !TH.own && tile("Mine 5", 0)); tap_tile(0); check("  the next tap uses what's there", !strcmp(theme_name(), "own4"));
+    for (int i = 0; i < 8; i++) themes_delete(i);
+    run(700); check("all gone: page 1, appy", tiles() == 5 && !dots() && marked("appy", 0)); right(); check("  a swipe back: Settings", in_settings());
+    screens_command("auto"); body = (body_t){0}; run(500);
+}
 static void why_checks(void)                           // her screen and the phone page say the same
 {
     static char page[1 << 20];
@@ -525,5 +697,10 @@ int main(int c, char **v)
     sim_drive();
     sim_send();
     sim_hotspot();
+    pages();
+    wears();
+    sim_drive_themes();
+    sim_send_themes();
+    sim_hotspot_themes();
     return bad;
 }

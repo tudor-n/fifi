@@ -45,7 +45,7 @@ static void draw_mark(lv_event_t *e)        // an arrow's head, or the cross
     float x = (a.x1 + a.x2) / 2.0f, y = (a.y1 + a.y2) / 2.0f;
     lv_draw_line_dsc_t d;
     lv_draw_line_dsc_init(&d);
-    d.color = dim && i != CROSS ? lv_color_mix(lv_color_hex(TH.eye), lv_color_hex(TH.surface), 60) : lv_color_hex(TH.eye);
+    d.color = dim && i != CROSS ? lv_color_mix(lv_color_hex(TH.on_surface), lv_color_hex(TH.surface), 60) : lv_color_hex(TH.on_surface);
     d.width = i == CROSS ? 5 : 7;
     d.round_start = d.round_end = 1;
     for (int k = -1; k <= 1; k += 2) {
@@ -169,22 +169,15 @@ static void drive_closed(void)
     going = false;
     sum = 0;
 }
-static void drive_open(void)
+static void page(void)                      // also when TH has changed: what's tapped, on and said stays as it is
 {
     lv_obj_t *s = sheet_new(&SCREEN_DRIVE, FACE_MENU);
-    map_blind(false);
-    step_hold(true);
-    if (others(link_body(), now_ms())) { map_stop(); link_send(CMD_STOP, 0); }      // a phone sent her off while the finger was on the menu
-    going = dim = finger = many = false;
-    sum = 0;
-    note = low() ? why_text(6) : START;
-    last = now_ms();
     for (int i = 0; i < 5; i++) {
         v_btn[i] = i == CROSS ? box(s, 16, 16, 72, 72, 16, TH.surface) : box(s, A[i].x, A[i].y, 120, 96, 16, TH.surface);
         lv_obj_add_event_cb(v_btn[i], draw_mark, LV_EVENT_DRAW_MAIN_END, (void *)(intptr_t)i);
         set_btn(i, v_btn[i], TH.surface);
     }
-    v_num = label(s, 0, 0, "", &inter_sb_96, TH.eye, -4);
+    v_num = label(s, 0, 0, "", &inter_sb_96, TH.on_bg, -4);
     v_unit = label(s, 0, 0, "", &inter_20, TH.muted, 0);
     v_line = label(s, 0, 0, "", &inter_20, TH.muted, 0);
     lv_obj_set_width(v_line, 448);
@@ -192,4 +185,15 @@ static void drive_open(void)
     lv_obj_align(v_line, LV_ALIGN_CENTER, 0, 454 - 240);            // stays there with two lines
     show();
 }
-const screen_t SCREEN_DRIVE = {drive_open, drive_tap, drive_tick, drive_closed, drive_touch};
+static void drive_open(void)
+{
+    map_blind(false);
+    step_hold(true);
+    if (others(link_body(), now_ms())) { map_stop(); link_send(CMD_STOP, 0); }      // a phone sent her off while the finger was on the menu
+    going = dim = finger = many = false;
+    sum = 0;
+    note = low() ? why_text(6) : START;
+    last = now_ms();
+    page();
+}
+const screen_t SCREEN_DRIVE = {drive_open, drive_tap, drive_tick, drive_closed, drive_touch, page};

@@ -59,7 +59,7 @@ static void draw(void)
         lv_line_set_points(l, i ? B : A, 2);
         lv_obj_set_style_line_width(l, 4, 0);
         lv_obj_set_style_line_rounded(l, true, 0);
-        lv_obj_set_style_line_color(l, lv_color_hex(TH.eye), 0);
+        lv_obj_set_style_line_color(l, lv_color_hex(TH.on_surface), 0);
         lv_obj_remove_flag(l, LV_OBJ_FLAG_CLICKABLE);
     }
     set_btn(0, x, TH.surface);
@@ -68,15 +68,15 @@ static void draw(void)
         char t[64];
         snprintf(t, sizeof t, "WIFI:T:WPA;S:fifi;P:%s;;", wifi_password());        // none of its characters needs escaping
         code = qr(s, t);
-        words(s, 318, "Network: fifi", &inter_20, TH.eye);
+        words(s, 318, "Network: fifi", &inter_20, TH.on_bg);
         snprintf(t, sizeof t, "Password: %s", wifi_password());
-        words(s, 346, t, &inter_20, TH.eye);
+        words(s, 346, t, &inter_20, TH.on_bg);
         words(s, 390, "If your phone says there's no internet, stay connected.", &inter_20, TH.muted);
     } else if (view == V_PAGE) {
         code = qr(s, PAGE);
-        words(s, 326, "Now open her page", &inter_sb_30, TH.eye);
+        words(s, 326, "Now open her page", &inter_sb_30, TH.on_bg);
         words(s, 382, PAGE, &inter_20, TH.muted);
-    } else words(s, view == V_START ? 220 : 190, view == V_START ? "Opening her network" : "Didn't work. She's looking for the home WiFi again", &inter_sb_30, TH.eye);
+    } else words(s, view == V_START ? 220 : 190, view == V_START ? "Opening her network" : "Didn't work. She's looking for the home WiFi again", &inter_sb_30, TH.on_bg);
 }
 static void open(void) { if (wanted(&view)) draw(); }
 static void tap(int btn, lv_point_t p) { if (btn == 0) sheet_close(); }
@@ -88,4 +88,4 @@ static void tick(void)
     else if (v != view) { view = v; draw(); }
 }
 static bool lit(void) { return code; }
-const screen_t SCREEN_HOTSPOT = {.open = open, .tap = tap, .tick = tick, .lit = lit};
+const screen_t SCREEN_HOTSPOT = {.open = open, .tap = tap, .tick = tick, .draw = draw, .lit = lit};      // draw: the words of a failed start stay, open() wouldn't show them

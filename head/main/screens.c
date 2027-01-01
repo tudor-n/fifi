@@ -9,6 +9,7 @@
 #include "face.h"
 #include "link.h"
 #include "map.h"
+#include "mapview.h"               // name_plain()
 #include "settings.h"
 #include "sheets.h"
 #include "themes.h"
@@ -68,6 +69,12 @@ lv_obj_t *box(lv_obj_t *p, int x, int y, int w, int h, int r, uint32_t c)
     lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
     return o;
 }
+lv_obj_t *cut(lv_obj_t *l, int w)                   // one line, "..." when it's longer
+{
+    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_size(l, w, lv_obj_get_style_text_font(l, 0)->line_height);
+    return l;
+}
 // a touch target: the screen's own handler finds it by position
 static struct { lv_obj_t *o; uint32_t c; } btn[NBTN];
 void set_btn(int i, lv_obj_t *o, uint32_t c) { btn[i].o = o; btn[i].c = c; }
@@ -81,7 +88,7 @@ int hit(lv_point_t p)
     }
     return -1;
 }
-static lv_color_t pressed(lv_color_t c) { return lv_color_mix(C(TH.muted), c, 90); }
+static lv_color_t pressed(lv_color_t c) { return lv_color_mix(C(TH.muted_s), c, 90); }
 static void switch_held(int i);                     // the menu's switch: its track lights, not the place a thumb can hit
 static void press(int i)                            // -1 = none
 {
@@ -91,8 +98,8 @@ static void press(int i)                            // -1 = none
 }
 static void brand(const char *tag)
 {
-    label(sheet, 28, 24, "fifi", &inter_sb_22, TH.eye, 0);
-    if (tag) label(sheet, 74, 27, tag, &inter_20, TH.caution, 0);
+    label(sheet, 28, 24, "fifi", &inter_sb_22, TH.on_bg, 0);
+    if (tag) label(sheet, 74, 27, tag, &inter_20, theme_word(TH.caution, TH.bg), 0);
 }
 
 // ---- the sheets ----
@@ -131,42 +138,52 @@ const char *why_text(uint8_t why)                   // WHY in web/page.html: the
         "She couldn't get into the dock. Is it in its place, and nothing in front of it?"};
     return why < sizeof T / sizeof T[0] ? T[why] : "";
 }
+// a switch, 70 x 42. Off is the normal state: a neutral knob, no warning colour. grey: it can't be switched on now.
+// In an own theme track and knob are as far apart from what they're on as words
+typedef struct { lv_obj_t *track, *knob; } switch_t;
+static switch_t new_switch(lv_obj_t *row, int y)
+{
+    lv_obj_t *t = box(row, 354, y, 70, 42, 21, TH.surface);
+    return (switch_t){t, box(t, 4, 4, 34, 34, 17, TH.bg)};
+}
+static void paint_switch(switch_t s, bool on, bool grey, bool held)
+{
+    uint32_t ok = theme_word(TH.ok, TH.surface);
+    lv_color_t c = on ? C(ok) : TH.own ? C(TH.muted_s) : lv_color_mix(C(TH.muted), C(TH.surface), 55);
+    lv_obj_set_style_bg_color(s.track, held ? pressed(c) : c, 0);
+    lv_obj_set_x(s.knob, on ? 32 : 4);
+    lv_obj_set_style_bg_color(s.knob, C(on ? theme_word(TH.bg, ok) : grey ? TH.own ? TH.surface : TH.muted : theme_word(TH.eye, TH.own ? TH.muted_s : TH.surface)), 0);
+}
 // the menu's last row: her hotspot's switch, as on the phone page, and what goes with it
 #define B_SWITCH (SCREENS + PLACES)                 // before the row: its part of it wins in hit()
 #define B_SPOT (B_SWITCH + 1)
-static lv_obj_t *v_spot, *v_note, *v_track, *v_knob;
+static lv_obj_t *v_spot, *v_note;
+static switch_t v_switch;
 static int64_t lost_since;                          // looking for the home WiFi since, 0 = not
 static bool sw_held;                                // a finger on the switch
 static bool spot_on(void) { wifi_what w = wifi_state().what; return w == W_SPOT_START || w == W_SPOT; }
-static void paint_track(void)
-{
-    lv_color_t c = spot_on() ? C(TH.ok) : lv_color_mix(C(TH.muted), C(TH.surface), 55);
-    lv_obj_set_style_bg_color(v_track, sw_held ? pressed(c) : c, 0);
-}
+static void paint_spot(void) { bool on = spot_on(); paint_switch(v_switch, on, !on && !wifi_hotspot_ok(), sw_held); }
 static void switch_held(int i)
 {
     if (open_ != S_MENU) return;
     sw_held = i == B_SWITCH;
-    paint_track();
+    paint_spot();
 }
 static void fill_spot(void)
 {
     bool on = spot_on(), grey = !on && !wifi_hotspot_ok(), lost = !on && lost_since && now_ms() - lost_since > 15000;
     set_text(v_note, on ? "On" : grey ? "After the update" : lost ? "No WiFi" : "");
-    lv_obj_set_style_text_color(v_note, C(lost && !grey ? TH.caution : TH.muted), 0);
-    paint_track();
-    lv_obj_set_x(v_knob, on ? 32 : 4);
-    lv_obj_set_style_bg_color(v_knob, C(on ? TH.bg : grey ? TH.muted : TH.eye), 0);       // off is the normal state: no warning colour
+    lv_obj_set_style_text_color(v_note, C(lost && !grey ? theme_word(TH.caution, TH.surface) : TH.muted_s), 0);
+    paint_spot();
     set_btn(B_SPOT, on ? v_spot : NULL, TH.surface);      // off: the row does nothing
 }
 static void spot_row(int y)
 {
     v_spot = box(sheet, 16, y, 448, 76, 16, TH.surface);
-    lv_obj_align(label(v_spot, 0, 0, "Hotspot", &inter_sb_30, TH.eye, -1), LV_ALIGN_LEFT_MID, 28, 0);
-    v_note = label(v_spot, 0, 0, "", &inter_20, TH.muted, 0);
+    lv_obj_align(label(v_spot, 0, 0, "Hotspot", &inter_sb_30, TH.on_surface, -1), LV_ALIGN_LEFT_MID, 28, 0);
+    v_note = label(v_spot, 0, 0, "", &inter_20, TH.muted_s, 0);
     lv_obj_align(v_note, LV_ALIGN_RIGHT_MID, -110, 0);
-    v_track = box(v_spot, 354, 17, 70, 42, 21, TH.surface);
-    v_knob = box(v_track, 4, 4, 34, 34, 17, TH.bg);
+    v_switch = new_switch(v_spot, 17);
     lv_obj_t *t = box(v_spot, 318, 0, 130, 76, 0, TH.surface);      // what a thumb can hit
     lv_obj_set_style_bg_opa(t, LV_OPA_TRANSP, 0);
     set_btn(B_SWITCH, t, TH.surface);
@@ -184,8 +201,8 @@ static void open_menu(void)
     brand(NULL);
     for (int i = 0; i < SCREENS + PLACES; i++) {    // the new screens first, then the fixed routes
         lv_obj_t *b = box(sheet, 16, 140 + 84 * i, 448, 76, 16, TH.surface);
-        lv_obj_align(label(b, 0, 0, i < SCREENS ? NEW[i].name : PLACE[i - SCREENS].name, &inter_sb_30, TH.eye, -1), LV_ALIGN_LEFT_MID, 28, 0);
-        if (i >= SCREENS) lv_obj_align(label(b, 0, 0, PLACE[i - SCREENS].note, &inter_20, TH.muted, 0), LV_ALIGN_RIGHT_MID, -28, 0);
+        lv_obj_align(label(b, 0, 0, i < SCREENS ? NEW[i].name : PLACE[i - SCREENS].name, &inter_sb_30, TH.on_surface, -1), LV_ALIGN_LEFT_MID, 28, 0);
+        if (i >= SCREENS) lv_obj_align(label(b, 0, 0, PLACE[i - SCREENS].note, &inter_20, TH.muted_s, 0), LV_ALIGN_RIGHT_MID, -28, 0);
         set_btn(i, b, TH.surface);
     }
     spot_row(140 + 84 * (SCREENS + PLACES));
@@ -201,13 +218,13 @@ static void bubble_draw(lv_event_t *e)
     if (k < 0.05f) return;
     lv_draw_rect_dsc_t r;
     lv_draw_rect_dsc_init(&r);
-    r.bg_color = C(TH.eye);
+    r.bg_color = C(TH.on_bg);
     r.radius = (int)(44 * k);
     lv_area_t a = {(int)(cx - 160 * k), (int)(by - 146 * k), (int)(cx + 160 * k), (int)(by - 30 * k)};
     lv_draw_rect(l, &r, &a);
     lv_draw_triangle_dsc_t t;
     lv_draw_triangle_dsc_init(&t);
-    t.color = C(TH.eye);
+    t.color = C(TH.on_bg);
     t.p[0].x = cx - 34 * k; t.p[0].y = by - 32 * k;
     t.p[1].x = cx + 6 * k;  t.p[1].y = by - 32 * k;
     t.p[2].x = cx;          t.p[2].y = by;
@@ -246,10 +263,10 @@ static void ring_draw(lv_event_t *e)                // time left, clockwise from
     lv_layer_t *l = lv_event_get_layer(e);
     lv_draw_rect_dsc_t d;
     lv_draw_rect_dsc_init(&d);
-    d.bg_opa = 0; d.radius = 12; d.border_width = 6; d.border_color = C(TH.surface);
+    d.bg_opa = 0; d.radius = 12; d.border_width = 6; d.border_color = TH.own ? lv_color_mix(C(TH.on_bg), C(TH.bg), LV_OPA_30) : C(TH.surface);
     lv_area_t all = {4, 4, 475, 475}, was = l->_clip_area, c;
     lv_draw_rect(l, &d, &all);
-    d.border_color = C(TH.eye);
+    d.border_color = C(TH.on_bg);
     float left = (deliver_end - now_ms()) / (float)DELIVER_MS * 4;
     for (int i = 0; i < 4; i++) {
         int n = (int)(472 * LV_CLAMP(0, left - i, 1));
@@ -269,14 +286,14 @@ static void open_delivery(bool demo)
     lv_obj_set_style_bg_opa(v_ring, LV_OPA_TRANSP, 0);
     lv_obj_add_event_cb(v_ring, ring_draw, LV_EVENT_DRAW_MAIN, NULL);
     if (demo) brand("demo");
-    v_time = label(sheet, 0, 0, "0:30", &inter_sb_96, TH.eye, -4);
+    v_time = label(sheet, 0, 0, "0:30", &inter_sb_96, TH.on_bg, -4);
     lv_obj_align(v_time, LV_ALIGN_TOP_MID, 0, 188 - inter_sb_96.line_height / 2);
     lv_obj_align(label(sheet, 0, 0, "Your bottle's here. Then she heads home.", &inter_20, TH.muted, 0), LV_ALIGN_TOP_MID, 0, 256);
     static const char *T[2] = {"Stay", "Send back"};
     for (int i = 0; i < 2; i++) {
         uint32_t c = i ? TH.primary : TH.surface;
         lv_obj_t *b = box(sheet, 28 + 218 * i, 340, 206, 104, 52, c);
-        lv_obj_center(label(b, 0, 0, T[i], &inter_sb_26, i ? TH.on_primary : TH.eye, -1));
+        lv_obj_center(label(b, 0, 0, T[i], &inter_sb_26, i ? TH.on_primary : TH.on_surface, -1));
         set_btn(i, b, c);
     }
 }
@@ -293,15 +310,15 @@ static void fill_status(void)
     lv_obj_align_to(v_sign, v_pct, LV_ALIGN_OUT_RIGHT_BOTTOM, 0, -(inter_sb_136.base_line - inter_sb_52.base_line));
     bool low = b.state == ST_LOWBATT;
     set_text(v_state, !b.online ? "Body offline" : b.state == ST_UPDATE ? "Updating" : low ? "Low battery" : "On battery");
-    lv_obj_set_style_text_color(v_state, C(!b.online || low ? TH.caution : TH.ok), 0);
+    lv_obj_set_style_text_color(v_state, C(theme_word(!b.online || low ? TH.caution : TH.ok, TH.bg)), 0);
     const char *t[3] = {"No sensor yet", "Not built yet", !b.online ? "Offline" : b.state == ST_STOPPED ? "Stopped" : "Link OK"};
     for (int i = 0; i < 3; i++) {
         bool live = i == 2 && b.online;
         set_text(v_val[i], t[i]);
-        lv_obj_set_style_text_color(v_val[i], C(live ? TH.eye : TH.muted), 0);
+        lv_obj_set_style_text_color(v_val[i], C(live ? TH.on_surface : TH.muted_s), 0);
         lv_obj_align(v_val[i], LV_ALIGN_TOP_RIGHT, -24, 64 * i + 32 - inter_20.line_height / 2);
         lv_obj_set_style_bg_opa(v_dot[i], live ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
-        lv_obj_set_style_bg_color(v_dot[i], C(b.state == ST_STOPPED ? TH.caution : TH.ok), 0);
+        lv_obj_set_style_bg_color(v_dot[i], C(theme_word(b.state == ST_STOPPED ? TH.caution : TH.ok, TH.surface)), 0);
         lv_obj_align_to(v_dot[i], v_val[i], LV_ALIGN_OUT_LEFT_MID, -10, 0);
     }
 }
@@ -312,9 +329,9 @@ static void tabs(int on)
 {
     static const char *T[3] = {"Status", "Settings", "Theme"};
     for (int i = 0, x = 28; i < 3; i++) {
-        lv_obj_t *l = v_tab[i] = label(sheet, x, 24, T[i], &inter_sb_22, i == on ? TH.eye : TH.muted, 0);
+        lv_obj_t *l = v_tab[i] = label(sheet, x, 24, T[i], &inter_sb_22, i == on ? TH.on_bg : TH.muted, 0);
         lv_obj_update_layout(l);
-        if (i == on) box(sheet, x, 54, lv_obj_get_width(l), 3, 1, TH.accent);
+        if (i == on) box(sheet, x, 54, lv_obj_get_width(l), 3, 1, theme_word(TH.accent, TH.bg));
         x += lv_obj_get_width(l) + 24;
     }
 }
@@ -327,39 +344,65 @@ static int tab_at(int x)                            // -1 = past the last one
     }
     return -1;
 }
-static void open_theme(void)
+// Theme: six tiles a page, her own ones after the built-in five. Swipes go through the pages first, then to Settings
+static int leaf, leaves;
+static const char *t_id[6];                         // the tiles' themes
+static const char *t_cur;                           // as drawn: the one in use,
+static unsigned t_tv;                               // and the list
+static void theme_page(void)
 {
-    static const char *T[THEME_N] = {"appy", "appy mono", "fifi", "fifi black", "System"};
     new_sheet(S_THEME, FACE_STATUS);
+    themes_state_t st = themes_state();
+    // the list has changed under a finger: it was aimed at a tile that may be somewhere else now
+    if (st.tv != t_tv && touch_fingers()) eaten = true;
+    t_tv = st.tv; t_cur = st.id;
+    leaves = (themes_count() + 5) / 6;
+    leaf = LV_CLAMP(0, leaf, leaves - 1);
     tabs(2);
-    for (int i = 0; i < THEME_N; i++) {             // every tile in its own colours
+    for (int i = 0; i < 6; i++) {                   // every tile in its own colours
         theme_t t;
-        bool on = !strcmp(theme_at(i, &t), theme_name());
+        char name[49], s[49];
+        t_id[i] = themes_at(6 * leaf + i, &t, name);
+        if (!t_id[i]) break;
+        bool on = t_id[i] == t_cur;
         lv_obj_t *b = box(sheet, 16 + 228 * (i % 2), 136 + 112 * (i / 2), 220, 104, 16, t.bg);
         lv_obj_set_style_border_width(b, on ? 4 : 2, 0);
-        lv_obj_set_style_border_color(b, C(on ? TH.accent : TH.surface), 0);
+        lv_obj_set_style_border_color(b, C(on ? theme_word(TH.accent, TH.bg) : TH.surface), 0);
         // children are placed inside the border: take it off again
         int o = on ? 4 : 2;
         for (int k = 0; k < 2; k++) box(b, 22 + 26 * k - o, 20 - o, 20, 30, LV_RADIUS_CIRCLE, t.eye);
         box(b, 160 - o, 28 - o, 14, 14, 7, t.accent);
         box(b, 182 - o, 28 - o, 14, 14, 7, t.caution);
-        label(b, 22 - o, 64 - o, T[i], &inter_sb_20, t.eye, 0);
+        name_plain(name, s, sizeof s);
+        cut(label(b, 22 - o, 64 - o, s, &inter_sb_20, t.on_bg, 0), 176);
         set_btn(i, b, t.bg);
     }
+    for (int i = 0, x = 240 - (14 * leaves + 6) / 2; leaves > 1 && i < leaves; i++) {       // which page: the long one
+        box(sheet, x, 469, i == leaf ? 20 : 8, 6, 3, i == leaf ? TH.on_bg : TH.muted);
+        x += i == leaf ? 26 : 14;
+    }
+}
+static void open_theme(void)                        // on the page with the one in use
+{
+    const char *id = themes_state().id, *k;
+    theme_t t;
+    char name[49];
+    for (int i = leaf = 0; (k = themes_at(i, &t, name)); i++) if (k == id) leaf = i / 6;
+    theme_page();
 }
 static void open_status(void)
 {
     static const char *T[3] = {"Bottle", "Lift", "Safety"};
     new_sheet(S_STATUS, FACE_STATUS);
     tabs(0);
-    v_pct = label(sheet, 24, 146 - inter_sb_136.line_height / 2, "", &inter_sb_136, TH.eye, -5);
+    v_pct = label(sheet, 24, 146 - inter_sb_136.line_height / 2, "", &inter_sb_136, TH.on_bg, -5);
     v_sign = label(sheet, 0, 0, "%", &inter_sb_52, TH.muted, 0);
-    v_state = label(sheet, 30, 214, "", &inter_sb_20, TH.ok, 0);
+    v_state = label(sheet, 30, 214, "", &inter_sb_20, TH.on_bg, 0);
     lv_obj_t *c = box(sheet, 16, 268, 448, 194, 16, TH.surface);
     for (int i = 0; i < 3; i++) {
         if (i) lv_obj_set_style_bg_opa(box(c, 0, 64 * i, 448, 1, 0, 0xFFFFFF), 15, 0);
-        label(c, 24, 64 * i + 32 - inter_20.line_height / 2, T[i], &inter_20, TH.muted, 0);
-        v_val[i] = label(c, 0, 0, "", &inter_20, TH.eye, 0);
+        label(c, 24, 64 * i + 32 - inter_20.line_height / 2, T[i], &inter_20, TH.muted_s, 0);
+        v_val[i] = label(c, 0, 0, "", &inter_20, TH.on_surface, 0);
         v_dot[i] = box(c, 0, 0, 10, 10, 5, TH.ok);
     }
     fill_status();
@@ -372,7 +415,8 @@ static void open_status(void)
 #define BAR_Y(i) ((int[]){160, 266, 400}[i])        // volume, brightness, minutes until she sleeps
 #define NAP_Y 342                                   // over the last one, a row to tap: sleep when left alone
 #define NAP_H 48
-static lv_obj_t *v_bar[3], *v_num[2], *v_nap, *v_wait;
+static lv_obj_t *v_bar[3], *v_num[2], *v_wait;
+static switch_t v_nap;
 static int drag = -1;                               // the bar under the finger: it keeps the press until the finger lifts
 static int64_t told;                                // when the body last heard of this finger
 static void fill_settings(void)
@@ -391,8 +435,16 @@ static void fill_settings(void)
     set_text(v_wait, s.sleep ? w : "Sleep when alone");
     lv_obj_set_width(v_bar[2], LV_MAX(32, BAR_W * s.wait / WAIT_MAX));
     lv_obj_set_style_bg_opa(v_bar[2], s.sleep ? LV_OPA_COVER : LV_OPA_30, 0);
-    set_text(v_nap, s.sleep ? "On" : "Off");
-    lv_obj_set_style_text_color(v_nap, C(s.sleep ? TH.ok : TH.muted), 0);
+    paint_switch(v_nap, s.sleep, false, false);
+}
+static void bar(int i)
+{
+    lv_obj_t *b = box(sheet, BAR_X, BAR_Y(i), BAR_W, BAR_H, 16, TH.surface);
+    if (theme_word(TH.surface, TH.bg) != TH.surface) {      // an own theme, menus like the background: an edge, or there's nothing to grab when it's off
+        lv_obj_set_style_border_width(b, 2, 0);
+        lv_obj_set_style_border_color(b, C(TH.muted), 0);
+    }
+    v_bar[i] = box(sheet, BAR_X, BAR_Y(i), BAR_W, BAR_H, 16, TH.muted_s);
 }
 static void open_settings(void)
 {
@@ -401,18 +453,15 @@ static void open_settings(void)
     tabs(1);
     for (int i = 0; i < 2; i++) {
         label(sheet, 24, BAR_Y(i) - 34, T[i], &inter_20, TH.muted, 0);
-        v_num[i] = label(sheet, 0, 0, "", &inter_20, TH.eye, 0);
+        v_num[i] = label(sheet, 0, 0, "", &inter_20, TH.on_bg, 0);
         lv_obj_align(v_num[i], LV_ALIGN_TOP_RIGHT, -24, BAR_Y(i) - 34);
-        box(sheet, BAR_X, BAR_Y(i), BAR_W, BAR_H, 16, TH.surface);
-        v_bar[i] = box(sheet, BAR_X, BAR_Y(i), BAR_W, BAR_H, 16, TH.muted);
+        bar(i);
     }
     lv_obj_t *r = box(sheet, BAR_X, NAP_Y, BAR_W, NAP_H, 16, TH.surface);
-    v_wait = label(r, 0, 0, "", &inter_20, TH.eye, 0);
+    v_wait = label(r, 0, 0, "", &inter_20, TH.on_surface, 0);
     lv_obj_align(v_wait, LV_ALIGN_LEFT_MID, 20, 0);
-    box(sheet, BAR_X, BAR_Y(2), BAR_W, BAR_H, 16, TH.surface);
-    v_bar[2] = box(sheet, BAR_X, BAR_Y(2), BAR_W, BAR_H, 16, TH.muted);
-    v_nap = label(r, 0, 0, "", &inter_sb_20, TH.ok, 0);
-    lv_obj_align(v_nap, LV_ALIGN_RIGHT_MID, -20, 0);
+    bar(2);
+    v_nap = new_switch(r, 3);
     fill_settings();
 }
 static int bar_at(lv_point_t p)
@@ -448,7 +497,7 @@ static void fill_debug(void)
     snprintf(s[7], 40, "%s", h);
     for (int i = 0; i < 8; i++) {
         set_text(v_dbg[i], s[i]);
-        lv_obj_set_style_text_color(v_dbg[i], C(i == 1 ? (b.online ? TH.ok : TH.caution) : TH.eye), 0);
+        lv_obj_set_style_text_color(v_dbg[i], C(i == 1 ? theme_word(b.online ? TH.ok : TH.caution, TH.bg) : TH.on_bg), 0);
     }
 }
 static void open_debug(void)
@@ -459,7 +508,7 @@ static void open_debug(void)
     lv_obj_align(label(sheet, 0, 0, "I2C 20 Hz", &inter_15, TH.muted, 0), LV_ALIGN_TOP_RIGHT, -28, 31);
     for (int i = 0; i < 8; i++) {
         label(sheet, 28, 84 + 35 * i, T[i], &mono_17, TH.muted, 0);
-        v_dbg[i] = label(sheet, 124, 84 + 35 * i, "", &mono_17, TH.eye, 0);
+        v_dbg[i] = label(sheet, 124, 84 + 35 * i, "", &mono_17, TH.on_bg, 0);
     }
     label(sheet, 28, 437, "Hold three fingers to close", &inter_15, TH.muted, 0);
     fill_debug();
@@ -473,8 +522,8 @@ static int64_t show_t0;
 static bool tour;
 static void badge_colours(void)
 {
-    lv_obj_set_style_text_color(lv_obj_get_child(badge, 0), C(TH.eye), 0);
-    lv_obj_set_style_text_color(lv_obj_get_child(badge, 1), C(TH.caution), 0);
+    lv_obj_set_style_text_color(lv_obj_get_child(badge, 0), C(TH.on_bg), 0);
+    lv_obj_set_style_text_color(lv_obj_get_child(badge, 1), C(theme_word(TH.caution, TH.bg)), 0);
 }
 static void badge_show(bool on) { if (on) lv_obj_remove_flag(badge, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(badge, LV_OBJ_FLAG_HIDDEN); }
 static void trip_end(void) { trip_n = 0; tour = false; badge_show(false); face_set(FACE_IDLE); }
@@ -561,7 +610,7 @@ static void on_tap(lv_point_t p, bool twice)
         if (i >= 0) { if (i != open_ - S_STATUS) open_tab(i); return; }
     }
     if (open_ == S_SETTINGS && p.y >= NAP_Y && p.y < NAP_Y + NAP_H) { settings_sleep(!settings_get().sleep); fill_settings(); return; }
-    if (open_ == S_THEME && h >= 0) { theme_t t; themes_use(theme_at(h, &t)); open_theme(); return; }
+    if (open_ == S_THEME && h >= 0) { if (themes_state().tv == t_tv) themes_use(t_id[h]); theme_page(); return; }     // another list by now: it only gets drawn
     if (open_ != S_NONE) return;
     tap_at = 0;
     if (twice) { if (link_body().online) open_menu(); else open_bubble(); return; }
@@ -636,8 +685,9 @@ static void on_touch(lv_event_t *e)
             if (dy < 0 && open_ == S_NONE) open_status();
             else if (dy > 0 && ((open_ >= S_STATUS && open_ <= S_THEME) || open_ == S_MENU || (open_ == S_SCREEN && screen == &SCREEN_HOTSPOT))) sheet_close();
         } else if (ax > 100 && ax > ay * 3 / 2) {
-            int i = open_ - S_STATUS + (dx < 0 ? 1 : -1);
-            if (open_ >= S_STATUS && open_ <= S_THEME && i >= 0 && i < 3) open_tab(i);
+            int i = open_ - S_STATUS + (dx < 0 ? 1 : -1), to = leaf + (dx < 0 ? 1 : -1);
+            if (open_ == S_THEME && to >= 0 && to < leaves) { leaf = to; theme_page(); }
+            else if (open_ >= S_STATUS && open_ <= S_THEME && i >= 0 && i < 3) open_tab(i);
         }
         break; }
     default: break;
@@ -650,7 +700,8 @@ void screens_redraw(void)
     face_redraw();                                  // all 480 x 480, so the bubble, which is drawn with TH, too
     badge_colours();
     if (open_ == S_MENU) open_menu();
-    else if (open_ >= S_STATUS && open_ <= S_THEME) open_tab(open_ - S_STATUS);
+    else if (open_ == S_THEME) theme_page();
+    else if (open_ == S_STATUS || open_ == S_SETTINGS) open_tab(open_ - S_STATUS);
     else if (open_ == S_DEBUG) open_debug();
     else if (open_ == S_DELIVERY) { open_delivery(true); deliver_end = end; }
     else if (open_ == S_SCREEN) { if (screen->draw) screen->draw(); else screen->open(); }
@@ -716,6 +767,7 @@ static void tick(lv_timer_t *t)
         if (open_ == S_STATUS) fill_status();
         else if (open_ == S_SETTINGS && drag < 0) fill_settings();     // a phone may have changed them
         else if (open_ == S_DEBUG) fill_debug();
+        else if (open_ == S_THEME) { themes_state_t s = themes_state(); if (s.tv != t_tv || s.id != t_cur) theme_page(); }     // on a phone
         else if (open_ == S_MENU) fill_spot();
     }
 
@@ -747,7 +799,7 @@ void screens_create(lv_obj_t *scr)
     lv_obj_add_event_cb(scr, on_touch, LV_EVENT_ALL, NULL);
     badge = box(scr, 28, 16, 120, 34, 0, TH.bg);
     lv_obj_set_style_bg_opa(badge, LV_OPA_TRANSP, 0);
-    label(badge, 0, 8, "fifi", &inter_sb_22, TH.eye, 0);
+    label(badge, 0, 8, "fifi", &inter_sb_22, TH.on_bg, 0);
     label(badge, 46, 11, "demo", &inter_20, TH.caution, 0);
     badge_show(false);
     lv_timer_create(tick, 60, NULL);

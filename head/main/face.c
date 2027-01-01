@@ -211,39 +211,40 @@ static void on_draw(lv_event_t *ev)
     blit(l, &eye_m[0], c);
     blit(l, &eye_m[1], c);
     if (acc < 0.02f) return;
+    const uint32_t accent = theme_word(TH.accent, TH.bg), caution = theme_word(TH.caution, TH.bg);      // the signs are words too. Only her eyes keep a colour that can't be seen
     switch (shown) {
     case FACE_ARRIVED:
-        for (int i = 0; i < 3; i++) blit(l, &star_m[i], mix(TH.accent, acc));
+        for (int i = 0; i < 3; i++) blit(l, &star_m[i], mix(accent, acc));
         break;
     case FACE_EDGE:
-        for (int i = 0; i < 15; i++) box(l, 80 + 22 * i, 424, 12, 6, 0, mix(TH.caution, acc), 0);
+        for (int i = 0; i < 15; i++) box(l, 80 + 22 * i, 424, 12, 6, 0, mix(caution, acc), 0);
         break;
     case FACE_LIFT: {
         float p = 0.5f - 0.5f * cosf(phase(now, 1100) * 2 * (float)M_PI), y = 318 + 6 - 12 * p, o = acc * (0.35f + 0.65f * p);
         for (int i = 1; i >= 0; i--) {
-            lv_color_t k = mix(TH.accent, o * (i ? 0.45f : 1));
+            lv_color_t k = mix(accent, o * (i ? 0.45f : 1));
             line(l, 212, y + 52 + 28 * i, 240, y + 24 + 28 * i, 10, k);
             line(l, 240, y + 24 + 28 * i, 268, y + 52 + 28 * i, 10, k);
         }
         break; }
     case FACE_STARTLED:
-        text(l, 364, 34, "?!", &grotesk_60, mix(TH.caution, acc));
-        box(l, 60, 200, 8, 64, 4, mix(TH.caution, 0.7f * acc), 0);
-        box(l, 412, 200, 8, 64, 4, mix(TH.caution, 0.7f * acc), 0);
+        text(l, 364, 34, "?!", &grotesk_60, mix(caution, acc));
+        box(l, 60, 200, 8, 64, 4, mix(caution, 0.7f * acc), 0);
+        box(l, 412, 200, 8, 64, 4, mix(caution, 0.7f * acc), 0);
         break;
     case FACE_LOW:
-        box(l, 380, 44, 56, 28, 6, mix(TH.caution, acc), 3);
-        box(l, 386, 50, 10, 16, 2, mix(TH.caution, acc), 0);
-        box(l, 437, 52, 5, 12, 2, mix(TH.caution, acc), 0);
+        box(l, 380, 44, 56, 28, 6, mix(caution, acc), 3);
+        box(l, 386, 50, 10, 16, 2, mix(caution, acc), 0);
+        box(l, 437, 52, 5, 12, 2, mix(caution, acc), 0);
         break;
     case FACE_ASLEEP:
         for (int i = 0; i < 2; i++) {
             float t = phase(now + 1500 * i, 3000), o = t < 0.3f ? t / 0.3f : 1 - (t - 0.3f) / 0.7f;
-            text(l, (i ? 384 : 352) + 14 * t, (i ? 56 : 96) + 10 - 36 * t, "z", i ? &grotesk_28 : &grotesk_40, mix(TH.accent, acc * o * (i ? 0.6f : 1)));
+            text(l, (i ? 384 : 352) + 14 * t, (i ? 56 : 96) + 10 - 36 * t, "z", i ? &grotesk_28 : &grotesk_40, mix(accent, acc * o * (i ? 0.6f : 1)));
         }
         if (batt >= 0) {
-            box(l, 120, 392, 240, 10, 5, mix(TH.surface, acc), 0);
-            box(l, 120, 392, LV_MAX(10, 240 * batt / 100), 10, 5, mix(TH.accent, acc), 0);
+            box(l, 120, 392, 240, 10, 5, TH.own ? mix(accent, 0.3f * acc) : mix(TH.surface, acc), 0);
+            box(l, 120, 392, LV_MAX(10, 240 * batt / 100), 10, 5, mix(accent, acc), 0);
         }
         break;
     default: break;

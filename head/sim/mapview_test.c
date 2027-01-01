@@ -9,7 +9,7 @@
 static int bad;
 static void check(const char *what, bool ok) { printf("%s %s\n", ok ? "ok  " : "FAIL", what); bad += !ok; }
 
-static const theme_t T = {0x181816, 0xE8E6E6, 0x8E8E93, 0x2EC4B6, 0xFFB547, 0x242626, 0x4080FF, 0x181816, 0x2EC4B6};    // primary unlike eye
+static const theme_t T = {0x181816, 0xE8E6E6, 0x8E8E93, 0x2EC4B6, 0xFFB547, 0x242626, 0x4080FF, 0x181816, 0x2EC4B6, 0xE8E6E6, 0xE8E6E6, 0x8E8E93, 0};    // primary unlike eye
 
 // ---- colours: 0xRRGGBB, and what the picture has (RGB565, so a step of it either way is the same) ----
 static uint32_t mix(uint32_t under, uint32_t over, int a)
@@ -50,7 +50,7 @@ static void draw(view_t v, const mapdef_t *d, const uint8_t *c)     // into a bu
     free(pic);
     pic = malloc(sizeof *pic * v.w * v.h);
     V = v;
-    view_draw(v, d, c, &T, pic);
+    view_draw(v, d, c, pic);
 }
 static uint16_t at(int x, int y)                // the pixel at x, y mm
 {
@@ -396,14 +396,43 @@ static void thinning(void)
     check("there and back to the same spot keeps the far end", line_thin(loop, 3, 51) == 3);
 }
 
+// ---- own themes: what tells where she may drive is always seen ----
+static int light(uint16_t p) { return (54 * ((p >> 11) * 255 / 31) + 183 * ((p >> 5 & 63) * 255 / 63) + 19 * ((p & 31) * 255 / 31)) / 256; }
+static int gap(uint16_t a, uint16_t b) { return abs(light(a) - light(b)); }
+static void own_themes(void)
+{
+    mapdef_t d = {.n_rect = 2, .rect = {{SHAPE_DESK, 0, 0, 1000, 1000}, {SHAPE_THING, 400, 400, 600, 600}}};
+    no_cells(0, 0);
+    for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) { learned(100 + 20 * i, 100 + 20 * j, 3, false); learned(100 + 20 * i, 300 + 20 * j, 3, true); learned(300 + 20 * i, 100 + 20 * j, 2, true); }
+    view_t v = view_fit(&d, cells, (spot_t){500, 500, 0}, 120, 120);
+    int least = 255, half = 255;
+    for (int n = 0; n < 3000; n++) {
+        six_t s;
+        for (int k = 0; k < 18; k++) s.c[k / 3][k % 3] = n < 8 ? n * 36 : rand();       // also all six the same
+        if (n % 3 == 1) memcpy(s.c[1], s.c[0], 3);      // eyes, warnings = background
+        if (n % 3 == 2) memcpy(s.c[5], s.c[0], 3);
+        TH = theme_make(&s); theme_panel(&TH);
+        draw(v, &d, cells);
+        uint16_t desk = at(800, 800), out = at(-40, 500), edge = at(-12, 500), q[] = {at(500, 500), at(140, 140), edge};
+        for (int k = 0; k < 3; k++) { int g = gap(q[k], desk); if (g < least) least = g; }
+        if (gap(edge, out) < least) least = gap(edge, out);
+        for (int k = 0; k < 2; k++) { int g = gap(k ? at(140, 340) : at(340, 140), desk); if (g < half) half = g; }
+    }
+    printf("     (least apart: %d, only for this trip: %d)\n", least, half);
+    check("3000 own themes: edges and obstacles, drawn or learned, as far apart from the desk as words", least >= 65);
+    check("  those only for this trip half as far", half >= 30);
+    TH = T;
+}
 int main(int argc, char **argv)
 {
+    TH = T;
     fit();
     drawing(argc > 1 ? argv[1] : ".");
     odd_blocks();
     lines();
     names();
     thinning();
+    own_themes();
     free(pic);
     printf(bad ? "%d FAILED\n" : "all ok\n", bad);
     return bad != 0;
