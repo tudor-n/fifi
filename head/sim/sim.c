@@ -80,13 +80,13 @@ lv_obj_t *find(lv_obj_t *o, const char *text)    // the label that says it
     for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) { lv_obj_t *f = find(lv_obj_get_child(o, i), text); if (f) return f; }
     return NULL;
 }
-static bool row(const char *name, int i)                // a menu row: 448 x 88 at y = 144 + 98 i
+static bool row(const char *name, int i)                // a menu row: 448 x 76 at y = 140 + 84 i
 {
     lv_obj_t *l = find(lv_screen_active(), name);
     if (!l) return false;
     lv_area_t a;
     lv_obj_get_coords(lv_obj_get_parent(l), &a);
-    return a.x1 == 16 && a.x2 == 463 && a.y1 == 144 + 98 * i && a.y2 == 231 + 98 * i;
+    return a.x1 == 16 && a.x2 == 463 && a.y1 == 140 + 84 * i && a.y2 == 215 + 84 * i;
 }
 static void menu_checks(void)
 {
@@ -95,13 +95,13 @@ static void menu_checks(void)
     check("menu: Drive, Send her, Keyboard route", row("Drive", 0) && row("Send her", 1) && row("Keyboard route", 2));
     lv_obj_t *note = find(lv_screen_active(), "from her corner");
     check("  with today's note on the keyboard route", note && lv_obj_get_parent(note) == lv_obj_get_parent(find(lv_screen_active(), "Keyboard route")));
-    cmds = 0; tap(240, 236); run(500); tap(240, 334); run(500); tap(8, 190); run(500);
+    cmds = 0; tap(240, 220); run(500); tap(240, 304); run(500); tap(8, 190); run(500);
     check("  between and beside the rows: nothing", face_now() == FACE_MENU && row("Drive", 0) && !sent(CMD_GO));
-    tap(240, 188); run(21000); check("Drive opens its screen (no 20 s limit of the menu)", face_now() == FACE_MENU && !find(lv_screen_active(), "Send her") && !sent(CMD_GO));
+    tap(240, 178); run(21000); check("Drive opens its screen (no 20 s limit of the menu)", face_now() == FACE_MENU && !find(lv_screen_active(), "Send her") && !sent(CMD_GO));
     screens_command("auto"); run(500); screens_command("menu"); run(500);
-    tap(240, 286); run(500); check("Send her opens its screen, no eyes", face_now() == FACE_NONE && !sent(CMD_GO));
+    tap(240, 262); run(500); check("Send her opens its screen, no eyes", face_now() == FACE_NONE && !sent(CMD_GO));
     screens_command("auto"); run(500); screens_command("menu"); run(500);
-    tap(240, 384); run(300); check("Keyboard route = go 1", sent(CMD_GO) == 1 && cmd[cmds - 1][1] == 1 && face_now() == FACE_IDLE);
+    tap(240, 346); run(300); check("Keyboard route = go 1", sent(CMD_GO) == 1 && cmd[cmds - 1][1] == 1 && face_now() == FACE_IDLE);
     body = (body_t){0}; run(500);
 }
 // a screen of the sim's own: what screens.c does with the new kind, whatever the real ones become
@@ -429,8 +429,8 @@ int main(int c, char **v)
     body.starting = false; screens_command("auto"); settings_volume(100, false); settings_light(100); run(2500);
     cmds = 0; tap(100, 240); check("finger down is told to the body at once", sent(CMD_TOUCH) == 1 && !sent(CMD_TAP)); run(700); check("one tap = one emote", sent(CMD_TAP) == 1);
     cmds = 0; tap(200, 240); tap(200, 240); run(900); check("double tap = menu, no emote", !sent(CMD_TAP) && face_now() == FACE_MENU); shot("menu");
-    tap(240, 450); run(300); check("below the rows: nothing", !sent(CMD_GO) && face_now() == FACE_MENU);
-    tap(240, 384); run(300); check("Keyboard route = go 1, menu closes", sent(CMD_GO) == 1 && cmd[cmds - 1][1] == 1 && face_now() == FACE_IDLE && !sent(CMD_TAP));
+    tap(240, 474); run(300); check("below the rows: nothing", !sent(CMD_GO) && face_now() == FACE_MENU);
+    tap(240, 346); run(300); check("Keyboard route = go 1, menu closes", sent(CMD_GO) == 1 && cmd[cmds - 1][1] == 1 && face_now() == FACE_IDLE && !sent(CMD_TAP));
     BODY(.state = ST_ROUTE, .mood = FACE_DRIVING); run(600); check("driving", face_now() == FACE_DRIVING); shot("route");
     cmds = 0; tap(240, 240); check("touch while moving = pause", sent(CMD_PAUSE) == 1 && cmds == 1); body.mood = FACE_IDLE; run(700); check("looks at you", face_now() == FACE_IDLE && cmds == 1);
     tap(240, 240); run(600); check("touch again = carry on", sent(CMD_PAUSE) == 2 && cmds == 2); body.mood = FACE_TURN_R; run(300); check("turning, as the body says", face_now() == FACE_TURN_R);
@@ -524,5 +524,6 @@ int main(int c, char **v)
     screens_command("auto"); body = (body_t){0}; run(2500);
     sim_drive();
     sim_send();
+    sim_hotspot();
     return bad;
 }

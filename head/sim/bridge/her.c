@@ -15,6 +15,7 @@
 #include "settings.h"
 #include "step.h"
 #include "themes.h"
+#include "wifi.h"
 
 // ---- what her code needs around it: a clock, memory, one task
 int64_t esp_timer_get_time(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000000LL + t.tv_nsec / 1000; }
@@ -105,7 +106,9 @@ bool step_held(void) { return false; }          // her own screen isn't in it
 void step_stop(void) {}
 static int face_now(void) { return 0; }
 static int battery_percent(void) { return 55; }
-static const char *TAG = "net", *ip = "";
+void wifi_awake(void) {}
+wifi_state_t wifi_state(void) { return (wifi_state_t){W_HOME, 0, "192.168.1.5"}; }
+static const char *TAG = "net";
 #include "net_ws.inc"
 
 // ---- the test: "at x y h" = lifted and set down there, "desk x0 y0 x1 y1", "off" = the power goes. Always answered with how it is

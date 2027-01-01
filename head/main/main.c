@@ -16,6 +16,7 @@
 #include "store.h"
 #include "themes.h"
 #include "touch.h"
+#include "wifi.h"
 
 static const char *TAG = "fifi";
 
@@ -24,7 +25,10 @@ static void map_task(void *arg)                 // plans her ways; keeps the map
     while (1) {
         vTaskDelay(pdMS_TO_TICKS(100));
         map_tick();
-        if (!link_moving(link_body()) && map_info().nav != NAV_GOING) settings_tick();     // writing flash stalls the chip: not while she drives, it waits
+        if (!link_moving(link_body()) && map_info().nav != NAV_GOING) {     // writing flash stalls the chip: not while she drives, it waits
+            settings_tick();
+            wifi_tick();
+        }
         maps_tick();
         themes_tick();
     }

@@ -15,7 +15,7 @@ void set_text(lv_obj_t *l, const char *s);              // redraws only when it 
 void set_btn(int i, lv_obj_t *o, uint32_t c);          // i: 0 .. NBTN - 1
 int hit(lv_point_t p);                                  // -> i, -1 = none
 
-// open: the menu calls it. The others may be NULL. Swipes do nothing on such a screen: close it with a button
+// open: the menu calls it. The others may be NULL. Swipes do nothing on such a screen: close it with a button (a swipe down also closes the hotspot's)
 typedef struct {
     void (*open)(void);                 // draws into sheet_new()
     void (*tap)(int btn, lv_point_t p); // a tap, btn -1 = beside the buttons
@@ -24,8 +24,9 @@ typedef struct {
     bool (*touch)(void);                // finger down, before anything else. true = dealt with, that finger does nothing more
     void (*draw)(void);                 // TH has changed (also under a finger, up to 16 x a second): a page with sheet_new() again, what was
                                         // picked on it stays. NULL = open() does it
+    bool (*lit)(void);                  // true = the screen isn't dimmed meanwhile
 } screen_t;
-extern const screen_t SCREEN_DRIVE, SCREEN_SEND;
+extern const screen_t SCREEN_DRIVE, SCREEN_SEND, SCREEN_HOTSPOT;
 
 // A clean see-through page for screen s over her face, eyes = FACE_MENU (small on top) or FACE_NONE. Whatever was open closes;
 // called again by the screen that is open, only the page is new (no closed(), and a finger that's down stays). Fine from a timer

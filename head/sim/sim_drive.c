@@ -319,7 +319,7 @@ static void with_the_real_step(void)
     for (int a = 850; a < 3600; a += 15) {          // from before she sets off to after she's there
         rfresh(); rtap(UP); rtap(UP); both(a); float w = P.way; bool on = step_info().what == STEP_ON, off = !go.n;
         pt.x = 240; pt.y = 180; fingers = 1; both(700); n++; before += off;
-        most = LV_MAX(most, P.way - w); if (off) after &= P.way == w; if (on) after &= step_info().what == STEP_TOUCHED;
+        most = LV_MAX(most, P.way - w); if (off) after &= P.way == w; if (on) after &= step_info().what == STEP_TOUCHED || (step_info().what == STEP_DONE && P.way - w < 1);      // or she was there already, a hair before the finger
         fingers = 0; w = P.way; both(6000); after &= off || P.way - w < 1;
     }
     printf("     (%d moments, %d before she set off: %.1f mm at most under the finger)\n", n, before, most);

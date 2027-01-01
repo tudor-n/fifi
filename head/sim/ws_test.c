@@ -12,6 +12,7 @@
 #include "settings.h"
 #include "step.h"
 #include "themes.h"
+#include "wifi.h"
 
 // ---- what they need from ESP-IDF
 typedef int esp_err_t;
@@ -20,10 +21,6 @@ typedef int esp_err_t;
 #define ESP_LOGW(tag, ...) (void)(tag)
 #define MALLOC_CAP_SPIRAM 0
 #define heap_caps_malloc(n, c) malloc(n)
-#define WIFI_PS_NONE 0
-#define esp_wifi_set_ps(x) (void)0
-#define esp_timer_stop(t) (void)0
-#define esp_timer_start_once(t, us) (void)0
 #define HTTP_GET 1
 typedef enum { HTTPD_WS_TYPE_CONTINUE, HTTPD_WS_TYPE_TEXT, HTTPD_WS_TYPE_BINARY } httpd_ws_type_t;
 typedef struct { bool final, fragmented; httpd_ws_type_t type; uint8_t *payload; size_t len; } httpd_ws_frame_t;
@@ -106,16 +103,39 @@ static int face_now(void) { return 1; }
 static int battery_percent(void) { return 50; }
 static themes_state_t ts = {"appy", 0, ""};
 themes_state_t themes_state(void) { return ts; }
-static const char *hex(const six_t *c) { static char h[37]; for (int i = 0; i < 18; i++) sprintf(h + 2 * i, "%02x", c->c[i / 3][i % 3]); return h; }
+const char *theme_name(void) { return ts.id; }
+static const char *hex6(const six_t *c) { static char h[37]; for (int i = 0; i < 18; i++) sprintf(h + 2 * i, "%02x", c->c[i / 3][i % 3]); return h; }
 maps_r themes_use(const char *id) { note("t_use%s ", id); return say; }
-maps_r themes_try(const six_t *c) { note("try%s ", hex(c)); return say; }
+maps_r themes_try(const six_t *c) { note("try%s ", hex6(c)); return say; }
 void themes_end(void) { note("end "); }
-maps_r themes_save(int i, const six_t *c, const char *name, int *to) { note("t_save%d,%s,%s ", i, hex(c), name); if (say == M_OK) *to = 5; return say; }
+maps_r themes_save(int i, const six_t *c, const char *name, int *to) { note("t_save%d,%s,%s ", i, hex6(c), name); if (say == M_OK) *to = 5; return say; }
 maps_r themes_delete(int i) { note("t_delete%d ", i); return say; }
 int themes_list(char *o, int max) { memset(o, 't', max - 1); o[max - 1] = 0; return max - 1; }
-static const char *TAG = "net", *ip = "192.168.1.5";
-static bool log_unused(void) { return TAG && ip; }
+void wifi_awake(void) { }
+static wifi_state_t net = {W_HOME, 0, "192.168.1.5"};
+wifi_state_t wifi_state(void) { return net; }
+const char *wifi_password(void) { return "Secr3tPass"; }     // made up
+static const char *TAG = "net";
+static bool log_unused(void) { return TAG; }
 
+// what h_status() needs
+typedef struct { uint8_t app_elf_sha256[32]; } esp_app_desc_t;
+typedef struct { const char *label; } esp_partition_t;
+typedef struct { int8_t rssi; } wifi_ap_record_t;
+static const esp_app_desc_t *esp_app_get_description(void) { static esp_app_desc_t d; return &d; }
+static const esp_partition_t *esp_ota_get_running_partition(void) { static esp_partition_t p = {"ota_0"}; return &p; }
+static void esp_wifi_sta_get_ap_info(wifi_ap_record_t *a) { a->rssi = -50; }
+static int esp_reset_reason(void) { return 1; }
+static uint32_t esp_get_free_internal_heap_size(void) { return 58000; }
+static void hex(const uint8_t *in, int n, char *o) { for (int i = 0; i < n; i++) sprintf(o + 2 * i, "%02x", in[i]); }
+static bool pending;
+static esp_err_t httpd_resp_set_type(httpd_req_t *r, const char *t) { return ESP_OK; }
+static esp_err_t httpd_resp_sendstr(httpd_req_t *r, const char *s) { snprintf(out, sizeof out, "%s", s); return ESP_OK; }
+
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat"   // int64_t is "long" here, "long long" on her
+#include "net_status.inc"
+#pragma GCC diagnostic pop
 #include "net_ws.inc"
 
 static int bad;
@@ -149,6 +169,29 @@ int main(void)
     check("another website's page, or none: refused", !opens("192.168.1.5", "http://evil.example") && !opens("evil.example", "http://evil.example") && !opens("192.168.1.5", NULL) && !opens(NULL, NULL) && patience() == 5000);
     check("her own page may open it", opens("192.168.1.5", "http://192.168.1.5") && opens("fifi.local", "http://fifi.local"));
     check("  a phone that's gone in the middle of a message holds up the others for 1 s, not 5", patience() == 1000);
+    check("at home her own network's address is refused", !opens("192.168.4.1", "http://192.168.4.1"));
+    net = (wifi_state_t){W_SPOT, 1, "192.168.4.1"};                  // the address is looked up at each new connection
+    check("hotspot: 192.168.4.1 and fifi.local", opens("192.168.4.1", "http://192.168.4.1") && opens("fifi.local", "http://fifi.local"));
+    check("  the home address, another website, no or an empty header: refused", !opens("192.168.1.5", "http://192.168.1.5") && !opens("192.168.4.1", "http://evil.example") &&
+          !opens("evil.example", "http://evil.example") && !opens("192.168.4.2", "http://192.168.4.2") && !opens("192.168.4.1", NULL) && !opens(NULL, "http://192.168.4.1") &&
+          !opens("192.168.4.1", "") && !opens("", "http://") && !opens("", ""));
+    check("  Host and Origin have to be the same of the two, and exactly", !opens("192.168.4.1", "http://fifi.local") && !opens("fifi.local", "http://192.168.4.1") &&
+          !opens("192.168.4.1", "https://192.168.4.1") && !opens("192.168.4.1", "http://192.168.4.1.evil.example") && !opens("192.168.4.10", "http://192.168.4.10"));
+    net = (wifi_state_t){W_HOME_SEARCH, 0, "-"};
+    check("no address: \"-\" and \"\" are nobody's", !opens("-", "http://-") && !opens("", "http://") && !opens("", "") && !opens(NULL, NULL) && !opens("192.168.4.1", "http://192.168.4.1"));
+    static const struct { wifi_what what; const char *ip, *net; } S[] = {{W_HOME_SEARCH, "-", "home"}, {W_HOME, "192.168.1.5", "home"},
+        {W_SPOT_START, "-", "hotspot"}, {W_SPOT, "192.168.4.1", "hotspot"}, {W_SPOT_FAILED, "-", "home"}};
+    bool told = true;
+    for (int i = 0; i < 5; i++) {
+        char want[64];
+        net = (wifi_state_t){.what = S[i].what}; strcpy(net.ip, S[i].ip);
+        snprintf(want, sizeof want, "\"ip\":\"%s\",\"net\":\"%s\",\"rssi\":-50,", S[i].ip, S[i].net);
+        httpd_req_t r = {.method = HTTP_GET};
+        out[0] = 0;
+        told = told && h_status(&r) == ESP_OK && strstr(out, want) && !strstr(out, wifi_password()) && out[strlen(out) - 1] == '}';
+    }
+    check("/status: home or hotspot (starting too), never the password", told);
+    net = (wifi_state_t){W_HOME, 0, "192.168.1.5"};
     httpd_req_t hello = {.method = HTTP_GET};
     check("just connected: no answer", h_ws(&hello) == ESP_OK && !answers);
 
@@ -238,7 +281,7 @@ int main(void)
     held = false; now_us += 5000000;
     check("  closed: a stick that was pushed all the time has to be let go first", state("d,50,0,1", "") && strstr(out, "\"scr\":0}") && state("d,50,0,1", "") && state("d,0,0,1", "drive0,0,1 ") && state("d,50,0,1", "drive50,0,1 "));
     now_us += 5000000; held = true; text("d,50,0,1"); text("d,0,0,1"); held = false; check("  let go while they were open: goes at once", state("d,50,0,1", "drive50,0,1 "));
-    now_us += 5000000; held = true; text("d,50,0,1"); held = false; int was = sock[0]; sock[0] = sock[1]; no = state("d,50,0,1", "drive50,0,1 "); sock[0] = was; check("  another phone may", no);
+    now_us += 5000000; held = true; text("d,50,0,1"); held = false; int first = sock[0]; sock[0] = sock[1]; no = state("d,50,0,1", "drive50,0,1 "); sock[0] = first; check("  another phone may", no);
     check("  that stick doesn't keep r, g and h away", (now_us += 5000000, state("g,1,100,-50", "go100,-50 ")));
     printf(bad ? "%d FAILED\n" : "all ok\n", bad);
     return bad != 0;
