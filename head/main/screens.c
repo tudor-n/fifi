@@ -10,6 +10,7 @@
 #include "link.h"
 #include "map.h"
 #include "settings.h"
+#include "sheets.h"
 #include "store.h"
 #include "touch.h"
 #include "lvgl_private.h"          // clip area, for the countdown ring
@@ -25,18 +26,24 @@ LV_FONT_DECLARE(inter_20)
 LV_FONT_DECLARE(inter_15)
 LV_FONT_DECLARE(mono_17)
 
-typedef enum { S_NONE, S_MENU, S_STATUS, S_SETTINGS, S_THEME, S_BUBBLE, S_DELIVERY, S_DEBUG } sheet_t;
+typedef enum { S_NONE, S_MENU, S_STATUS, S_SETTINGS, S_THEME, S_BUBBLE, S_DELIVERY, S_DEBUG, S_SCREEN } sheet_t;    // S_SCREEN: one of sheets.h, kept in its own file
 static const struct { const char *name, *note; uint8_t route; } PLACE[] = {{"Keyboard route", "from her corner", 1}};    // CMD_GO number
 #define PLACES (int)(sizeof PLACE / sizeof PLACE[0])
+static const struct { const char *name; const screen_t *s; } NEW[] = {{"Drive", &SCREEN_DRIVE}, {"Send her", &SCREEN_SEND}};
+#define SCREENS (int)(sizeof NEW / sizeof NEW[0])
 
 static lv_obj_t *root, *sheet, *badge;
 static sheet_t open_;
+static const screen_t *screen;                      // which one, while open_ == S_SCREEN
+static bool eaten;                                  // the finger down now has done its job: no tap, swipe or slide from it
+static int64_t tap_at;                              // one tap so far: it goes to the body when no second one follows
 static int64_t opened, touched;
+static int64_t arrived;                             // when `screen` took over: drawing itself anew doesn't count
 static int64_t now_ms(void) { return esp_timer_get_time() / 1000; }
 static lv_color_t C(uint32_t c) { return lv_color_hex(c); }
 
 // ---- building blocks ----
-static lv_obj_t *label(lv_obj_t *p, int x, int y, const char *s, const lv_font_t *f, uint32_t c, int space)
+lv_obj_t *label(lv_obj_t *p, int x, int y, const char *s, const lv_font_t *f, uint32_t c, int space)
 {
     lv_obj_t *l = lv_label_create(p);
     lv_label_set_text(l, s);
@@ -46,7 +53,7 @@ static lv_obj_t *label(lv_obj_t *p, int x, int y, const char *s, const lv_font_t
     lv_obj_set_pos(l, x, y);
     return l;
 }
-static lv_obj_t *box(lv_obj_t *p, int x, int y, int w, int h, int r, uint32_t c)
+lv_obj_t *box(lv_obj_t *p, int x, int y, int w, int h, int r, uint32_t c)
 {
     lv_obj_t *o = lv_obj_create(p);
     lv_obj_remove_style_all(o);
@@ -59,10 +66,9 @@ static lv_obj_t *box(lv_obj_t *p, int x, int y, int w, int h, int r, uint32_t c)
     return o;
 }
 // a touch target: the screen's own handler finds it by position
-#define NBTN THEME_N
 static struct { lv_obj_t *o; uint32_t c; } btn[NBTN];
-static void set_btn(int i, lv_obj_t *o, uint32_t c) { btn[i].o = o; btn[i].c = c; }
-static int hit(lv_point_t p)
+void set_btn(int i, lv_obj_t *o, uint32_t c) { btn[i].o = o; btn[i].c = c; }
+int hit(lv_point_t p)
 {
     for (int i = 0; i < NBTN; i++) {
         if (!btn[i].o) continue;
@@ -88,31 +94,45 @@ static lv_obj_t *v_time, *v_ring, *v_pct, *v_sign, *v_state, *v_val[3], *v_dot[3
 static int64_t deliver_end;
 #define DELIVER_MS 30000
 
-static void close_sheet(void)
+void sheet_close(void)
 {
+    const screen_t *was = open_ == S_SCREEN ? screen : NULL;
     if (sheet) lv_obj_delete(sheet);
     sheet = NULL;
     memset(btn, 0, sizeof btn);
     open_ = S_NONE;
     face_place(FACE_IDLE);
+    if (was) eaten = true;                          // a finger still down was the screen's: nothing of it for her face
+    if (was && was->closed) was->closed();
 }
 static void new_sheet(sheet_t s, face_t eyes)
 {
-    close_sheet();
+    sheet_close();
     open_ = s;
     opened = now_ms();
     face_place(eyes);
     sheet = box(root, 0, 0, 480, 480, 0, TH.bg);
     lv_obj_set_style_bg_opa(sheet, LV_OPA_TRANSP, 0);
 }
+const char *why_text(uint8_t why)                   // WHY in web/page.html: the same words
+{
+    static const char *T[] = {"", "The desk ends under her left corner", "The desk ends under her right corner", "Something's in front of her",
+        "Her wheels are stuck", "She's been lifted or isn't standing level", "Her battery is low", "One of her sensors isn't answering",
+        "You touched her", "Stopped from the phone", "", "Something went wrong", "She's stuck at an edge. Pull her back a little",
+        "Something's at her left corner", "Something's at her right corner",
+        "Her left corner sensor reads oddly. Is she at an edge, or has it moved?",
+        "Her right corner sensor reads oddly. Is she at an edge, or has it moved?",
+        "She couldn't get into the dock. Is it in its place, and nothing in front of it?"};
+    return why < sizeof T / sizeof T[0] ? T[why] : "";
+}
 static void open_menu(void)
 {
     new_sheet(S_MENU, FACE_MENU);
     brand(NULL);
-    for (int i = 0; i < PLACES; i++) {
-        lv_obj_t *b = box(sheet, 16, 144 + 104 * i, 448, 96, 16, TH.surface);
-        lv_obj_align(label(b, 0, 0, PLACE[i].name, &inter_sb_30, TH.eye, -1), LV_ALIGN_LEFT_MID, 28, 0);
-        lv_obj_align(label(b, 0, 0, PLACE[i].note, &inter_20, TH.muted, 0), LV_ALIGN_RIGHT_MID, -28, 0);
+    for (int i = 0; i < SCREENS + PLACES; i++) {    // the new screens first, then the fixed routes
+        lv_obj_t *b = box(sheet, 16, 144 + 98 * i, 448, 88, 16, TH.surface);
+        lv_obj_align(label(b, 0, 0, i < SCREENS ? NEW[i].name : PLACE[i - SCREENS].name, &inter_sb_30, TH.eye, -1), LV_ALIGN_LEFT_MID, 28, 0);
+        if (i >= SCREENS) lv_obj_align(label(b, 0, 0, PLACE[i - SCREENS].note, &inter_20, TH.muted, 0), LV_ALIGN_RIGHT_MID, -28, 0);
         set_btn(i, b, TH.surface);
     }
 }
@@ -165,7 +185,7 @@ static void open_bubble(void)
     lv_anim_start(&a);
     face_play(FACE_HAPPY, BUBBLE_MS);
 }
-static void close_bubble(void) { close_sheet(); face_play(FACE_IDLE, 0); }
+static void close_bubble(void) { sheet_close(); face_play(FACE_IDLE, 0); }
 
 static void ring_draw(lv_event_t *e)                // time left, clockwise from the top left corner
 {
@@ -207,7 +227,7 @@ static void open_delivery(bool demo)
     }
 }
 
-static void set_text(lv_obj_t *l, const char *s) { if (strcmp(lv_label_get_text(l), s)) lv_label_set_text(l, s); }
+void set_text(lv_obj_t *l, const char *s) { if (strcmp(lv_label_get_text(l), s)) lv_label_set_text(l, s); }
 static void fill_status(void)
 {
     body_t b = link_body();
@@ -381,18 +401,18 @@ static void open_debug(void)
 }
 
 // ---- the tour: every face in turn (from the PC) ----
-typedef struct { face_t f; int ms; } step_t;
-static step_t trip[10];
+typedef struct { face_t f; int ms; } show_t;
+static show_t trip[10];
 static int trip_n, trip_i;
-static int64_t step_t0;
+static int64_t show_t0;
 static bool tour;
 static void badge_show(bool on) { if (on) lv_obj_remove_flag(badge, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(badge, LV_OBJ_FLAG_HIDDEN); }
 static void trip_end(void) { trip_n = 0; tour = false; badge_show(false); face_set(FACE_IDLE); }
-static void trip_begin(const step_t *s, int n)
+static void trip_begin(const show_t *s, int n)
 {
-    close_sheet();
+    sheet_close();
     memcpy(trip, s, n * sizeof *s);
-    trip_n = n; trip_i = 0; step_t0 = now_ms(); tour = false;
+    trip_n = n; trip_i = 0; show_t0 = now_ms(); tour = false;
     lv_obj_set_style_text_color(lv_obj_get_child(badge, 0), C(TH.eye), 0);
     lv_obj_set_style_text_color(lv_obj_get_child(badge, 1), C(TH.caution), 0);
     badge_show(true);
@@ -401,18 +421,42 @@ static void trip_begin(const step_t *s, int n)
 static void trip_tick(int64_t now)
 {
     if (!trip_n) return;
-    if (trip[trip_i].ms == 0 || now - step_t0 < trip[trip_i].ms) return;
+    if (trip[trip_i].ms == 0 || now - show_t0 < trip[trip_i].ms) return;
     if (++trip_i >= trip_n) { trip_end(); return; }
-    step_t0 = now;
+    show_t0 = now;
     face_set(trip[trip_i].f);
 }
 static void start_tour(void)
 {
     static const face_t F[] = {FACE_HAPPY, FACE_DRIVING, FACE_TURN_L, FACE_TURN_R, FACE_EDGE, FACE_LIFT, FACE_ARRIVED, FACE_LOVE, FACE_STARTLED, FACE_LOW};
-    step_t s[10];
-    for (int i = 0; i < 10; i++) s[i] = (step_t){F[i], 3500};
+    show_t s[10];
+    for (int i = 0; i < 10; i++) s[i] = (show_t){F[i], 3500};
     trip_begin(s, 10);
     tour = true;
+}
+
+// ---- a screen of its own (sheets.h) ----
+lv_obj_t *sheet_new(const screen_t *s, face_t eyes)
+{
+    if (trip_n) trip_end();
+    bool anew = open_ == S_SCREEN && screen == s;   // the same one drawing itself again: it isn't gone, its finger stays
+    bool was = eaten;
+    if (anew) open_ = S_NONE;
+    new_sheet(S_SCREEN, eyes);
+    screen = s;
+    touched = now_ms();                             // one that comes by itself wakes a dimmed screen
+    if (anew) eaten = was;
+    else {
+        arrived = touched;
+        eaten = true;                               // opened from a timer under a finger: it was aimed at something else
+        tap_at = 0;                                 // nor does an emote go off under it
+    }
+    return sheet;
+}
+bool sheet_free(void)
+{
+    body_t b = link_body();
+    return open_ == S_NONE && !trip_n && !(b.online && b.state == ST_LOWBATT);
 }
 
 // ---- touch ----
@@ -425,12 +469,20 @@ static void still_touching(int64_t now)
     told = now;
 }
 static void open_tab(int i) { if (i == 0) open_status(); else if (i == 1) open_settings(); else open_theme(); }
-static void delivery_choice(int i) { close_sheet(); if (i == 0) face_play(FACE_LOVE, 2400); }
-static int64_t tap_at;                              // one tap so far: it goes to the body when no second one follows
+static void delivery_choice(int i) { sheet_close(); if (i == 0) face_play(FACE_LOVE, 2400); }
 static void on_tap(lv_point_t p, bool twice)
 {
     int h = hit(p);
-    if (open_ == S_MENU) { if (h >= 0) { close_sheet(); map_stop(); map_blind(true); link_send(CMD_GO, PLACE[h].route); } else if (p.y < 140) close_sheet(); return; }
+    if (open_ == S_SCREEN) {    // the second of a double tap that opened it (a menu row) isn't for it: on Drive that's a step
+        if (screen->tap && !(twice && now_ms() - arrived < 400)) screen->tap(h, p);
+        return;
+    }
+    if (open_ == S_MENU) {
+        if (h >= SCREENS) { sheet_close(); map_stop(); map_blind(true); link_send(CMD_GO, PLACE[h - SCREENS].route); }
+        else if (h >= 0) NEW[h].s->open();
+        else if (p.y < 140) sheet_close();
+        return;
+    }
     if (open_ == S_DELIVERY) { if (h >= 0) delivery_choice(h); return; }
     if (open_ >= S_STATUS && open_ <= S_THEME && p.y < TAB_H) {
         int i = tab_at(p.x);
@@ -447,7 +499,6 @@ static void on_touch(lv_event_t *e)
 {
     static int64_t t0, last_tap;
     static lv_point_t p0;
-    static bool eaten;
     lv_point_t p;
     lv_indev_get_point(lv_indev_active(), &p);
     int64_t now = now_ms();
@@ -457,6 +508,8 @@ static void on_touch(lv_event_t *e)
     switch (code) {
     case LV_EVENT_PRESSED:
         t0 = now; p0 = p; eaten = false; drag = -1;
+        // a new screen hears of the finger first. Not dealt with: everything below holds for it too
+        if (open_ == S_SCREEN && screen->touch && screen->touch()) { eaten = true; tap_at = 0; break; }
         if (link_moving(link_body())) {             // any touch while moving: she stops and looks at you, again = carry on
             eaten = true;
             tap_at = 0;
@@ -504,7 +557,7 @@ static void on_touch(lv_event_t *e)
             on_tap(p, twice);
         } else if (ay > 80 && ay > ax * 3 / 2) {
             if (dy < 0 && open_ == S_NONE) open_status();
-            else if (dy > 0 && ((open_ >= S_STATUS && open_ <= S_THEME) || open_ == S_MENU)) close_sheet();
+            else if (dy > 0 && ((open_ >= S_STATUS && open_ <= S_THEME) || open_ == S_MENU)) sheet_close();
         } else if (ax > 100 && ax > ay * 3 / 2) {
             int i = open_ - S_STATUS + (dx < 0 ? 1 : -1);
             if (open_ >= S_STATUS && open_ <= S_THEME && i >= 0 && i < 3) open_tab(i);
@@ -536,7 +589,7 @@ static void tick(lv_timer_t *t)
                  st == ST_LOWBATT ? FACE_LOW : st == ST_UPDATE ? FACE_ASLEEP : FACE_IDLE);
         if (brief && !again) face_play(want, want == FACE_ARRIVED ? 4000 : 2000);
         else if (last != 255 && want != mood && want != 255) face_play(FACE_IDLE, 0);
-        if (last != 255 && st != last && (link_moving(b) || st == ST_STOPPED || st == ST_LOWBATT)) { touched = now; if (open_ != S_NONE) close_sheet(); }
+        if (last != 255 && st != last && (link_moving(b) || st == ST_STOPPED || st == ST_LOWBATT)) { touched = now; if (open_ != S_NONE && (open_ != S_SCREEN || st == ST_LOWBATT)) sheet_close(); }
         last = st;
         mood = want;
     }
@@ -548,7 +601,7 @@ static void tick(lv_timer_t *t)
 
     if (touch_fingers() >= 3) {
         if (!three) three = now;
-        if (now - three > 2000 && !held) { held = true; touched = now; if (open_ == S_DEBUG) close_sheet(); else { trip_end(); open_debug(); } }
+        if (now - three > 2000 && !held) { held = true; touched = now; if (open_ == S_DEBUG) sheet_close(); else { trip_end(); open_debug(); } }
     } else { three = 0; held = false; }
 
     if (open_ == S_DELIVERY) {
@@ -562,7 +615,8 @@ static void tick(lv_timer_t *t)
         if (side < 3) lv_obj_invalidate_area(v_ring, &R[side + 1]);
         if (now > deliver_end) delivery_choice(1);
     } else if (open_ == S_BUBBLE && now - opened > BUBBLE_MS) close_bubble();
-    else if (open_ == S_MENU && now - LV_MAX(opened, touched) > 20000) close_sheet();
+    else if (open_ == S_MENU && now - LV_MAX(opened, touched) > 20000) sheet_close();
+    else if (open_ == S_SCREEN && screen->tick) screen->tick();
     if (++n % 8 == 0) {
         if (open_ == S_STATUS) fill_status();
         else if (open_ == S_SETTINGS && drag < 0) fill_settings();     // a phone may have changed them
@@ -601,11 +655,11 @@ bool screens_command(const char *c)
         int i = 0;
         while (i < THEME_N && strcmp(c + 6, theme_at(i, &t))) i++;
         if (i == THEME_N) return false;
-        trip_end(); close_sheet(); pick_theme(c + 6);
+        trip_end(); sheet_close(); pick_theme(c + 6);
         return true;
     }
-    if (f >= 0) { trip_end(); close_sheet(); face_set(f); return true; }
-    if (!strcmp(c, "auto") || !strcmp(c, "close")) { trip_end(); close_sheet(); }
+    if (f >= 0) { trip_end(); sheet_close(); face_set(f); return true; }
+    if (!strcmp(c, "auto") || !strcmp(c, "close")) { trip_end(); sheet_close(); }
     else if (!strcmp(c, "tour")) start_tour();
     else if (!strcmp(c, "menu")) { trip_end(); open_menu(); }
     else if (!strcmp(c, "status")) { trip_end(); open_status(); }

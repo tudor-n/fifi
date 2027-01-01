@@ -514,6 +514,28 @@ int maps_get(int i, uint8_t *out)
     unlock();
     return n;
 }
+maps_row_t maps_row(int i)
+{
+    maps_row_t r = {0};
+    if (!ready) return r;
+    LOCK();
+    if (is(i)) {
+        const mapdef_t *d = &map[i].def;
+        r = (maps_row_t){.starts = d->starts, .learn = d->learn, .there = true, .dock = d->has_dock};
+        strcpy(r.name, d->name);
+    }
+    unlock();
+    return r;
+}
+bool maps_def(int i, mapdef_t *d)
+{
+    if (!ready) return false;
+    LOCK();
+    bool ok = is(i);
+    if (ok) *d = map[i].def;
+    unlock();
+    return ok;
+}
 static int add(char *out, int max, int n, const char *fmt, ...)
 {
     va_list a;
@@ -587,6 +609,22 @@ maps_r maps_line_delete(int slot)
     if (ok) { saved[slot].there = false; saved[slot].save = true; lv++; }
     unlock();
     return ok ? M_OK : M_BAD;
+}
+int maps_line(int slot, char name[49], int16_t (*xy)[2])
+{
+    if (!ready || slot < 0 || slot >= SAVED) return 0;
+    LOCK();
+    int points = 0;
+    if (saved[slot].there) {                        // "R": 'R', 1, slot, k, name, n, the points. line_len() has checked it
+        const uint8_t *b = saved[slot].b;
+        int k = b[3];
+        points = b[4 + k];
+        memcpy(name, b + 4, k);
+        name[k] = 0;
+        memcpy(xy, b + 5 + k, 4 * points);
+    }
+    unlock();
+    return points;
 }
 int maps_lines(uint8_t *out)
 {
