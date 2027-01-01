@@ -87,6 +87,7 @@ static void menu_checks(void)
     body = (body_t){.online = true, .state = ST_IDLE, .mv = 8000, .mood = 255}; run(2500);
     screens_command("menu"); run(500);
     check("menu: Drive, Send her, Keyboard route", row("Drive", 0) && row("Send her", 1) && row("Keyboard route", 2));
+    check("menu: her version in the corner", find(lv_screen_active(), "fi2.5.7"));
     lv_obj_t *note = find(lv_screen_active(), "from her corner");
     check("  with today's note on the keyboard route", note && lv_obj_get_parent(note) == lv_obj_get_parent(find(lv_screen_active(), "Keyboard route")));
     cmds = 0; tap(240, 236); run(500); tap(240, 334); run(500); tap(8, 190); run(500);

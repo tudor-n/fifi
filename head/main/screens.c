@@ -130,6 +130,9 @@ static void open_menu(void)
 {
     new_sheet(S_MENU, FACE_MENU);
     brand(NULL);
+    lv_obj_t *v = label(sheet, 0, 0, esp_app_get_description()->version, &inter_20, TH.muted, 0);       // from the git tags: version.sh
+    lv_obj_set_style_text_opa(v, LV_OPA_60, 0);
+    lv_obj_align(v, LV_ALIGN_TOP_RIGHT, -28, 27);
     for (int i = 0; i < SCREENS + PLACES; i++) {    // the new screens first, then the fixed routes
         lv_obj_t *b = box(sheet, 16, 144 + 98 * i, 448, 88, 16, TH.surface);
         lv_obj_align(label(b, 0, 0, i < SCREENS ? NEW[i].name : PLACE[i - SCREENS].name, &inter_sb_30, TH.eye, -1), LV_ALIGN_LEFT_MID, 28, 0);

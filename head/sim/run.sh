@@ -42,6 +42,8 @@ typedef int portMUX_TYPE;
 echo '#pragma once
 #define ESP_LOGI(...) (void)TAG' > "$B/inc/esp_log.h"
 echo '#pragma once
+typedef struct { char version[32]; } esp_app_desc_t;
+static inline const esp_app_desc_t *esp_app_get_description(void) { static const esp_app_desc_t d = {"fi2.5.7"}; return &d; }
 #define esp_app_get_elf_sha256(b, n) snprintf(b, n, "a1b2c3d4")' > "$B/inc/esp_app_desc.h"
 # the body link alone: the real link.c, its ESP-IDF headers empty (link_test.c has what they'd give)
 mkdir -p "$B/link/bsp" "$B/link/freertos"

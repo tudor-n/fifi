@@ -6,7 +6,7 @@ Each version is a git tag of the same name. Dates come from git.
 Versions up to fi2.5.7 were numbered afterwards, on 1 Jan 2027.
 
 ## Next: fi2.6.0, works without the phone (not finished, not tagged)
-Control from her own screen, own themes, hotspot.
+Control from her own screen, own themes, hotspot. Her version shows in the corner of her menu.
 
 ## fi2.5: phone driving and the map
 - **fi2.5.7** (1 Jan 2027): sleeps when left alone, better battery % with a bright screen.
