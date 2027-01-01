@@ -598,10 +598,11 @@ static void tick(lv_timer_t *t)
     light = set;
     wait = now_set.wait;
     bool calm = st == ST_IDLE || st == ST_STOPPED || st == ST_DOCKED;
-    bool nap = now_set.sleep && calm && want == 255 && !busy && now - touched > now_set.wait * 60000;
+    bool shown = want == 255 || want == FACE_IDLE || want == FACE_STARTLED || want == FACE_ARRIVED;     // the Pico keeps asking for the face of her last stop
+    bool nap = now_set.sleep && calm && shown && !busy && now - touched > now_set.wait * 60000;
     if (nap && !asleep && open_ != S_NONE) close_sheet();
     if (nap) face_set(FACE_ASLEEP);                 // every time: a change of state above may have set another
-    else if (asleep && calm && !trip_n) face_set(FACE_IDLE);
+    else if (asleep && calm && !trip_n && face_now() == FACE_ASLEEP) face_set(FACE_IDLE);     // not over the face that woke her
     asleep = nap;
     int p = asleep ? 10 : now - touched > 60000 ? LV_MIN(30, set) : set;
     touch_backlight(p);
