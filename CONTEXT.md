@@ -4,7 +4,7 @@ _Last updated: 28 Nov 2026 (Pico bring-up: MicroPython, IMU, battery ADC, both m
 
 ## 0. START HERE — state on 27 Nov 2026
 
-**1 Jan 2027: WHAT'S IN HER (branch `in-her`). NOT on her yet, tried only on the PC.** Only the display (`head`) changed, nothing in `firmware/`.
+**1 Jan 2027: WHAT'S IN HER (fi2.7.0). NOT on her yet, tried only on the PC.** She has fi2.6.0; try that first. Only the display (`head`) changed, nothing in `firmware/`.
 - **Two fingers held on her face** = "In me": tap a preset to put one in, tap a thing to take it out. Presets Drink, Tool, Snack to begin with. Status has "Carrying". Names, and adding or removing presets: on the phone, row "In her" on its home screen.
 - **Appy** reads it at `GET /appy/state` and changes it with `POST /appy/load` (`docs/APPY_LINK.md`). Appy's own side isn't made yet.
 - She can't feel any of it, she knows what she's told. At most 8 things, 6 presets, names of 16 letters. Kept in flash (NVS "load"), saved only while she stands; the last 20 changes are gone when she's switched off.

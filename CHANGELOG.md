@@ -5,11 +5,11 @@ The middle number goes up for a large feature, the last one for smaller changes 
 Each version is a git tag of the same name. Dates come from git.
 Versions up to fi2.5.7 were numbered afterwards, on 1 Jan 2027.
 
+## fi2.7: knows what's in her
+- **fi2.7.0** (1 Jan 2027): two fingers held on her face open a list of what's in her: put in and take out. Names and presets on the phone. Appy can read and change the list (his own side isn't made yet).
+
 ## fi2.6: works without the phone
 - **fi2.6.0** (1 Jan 2027): Drive and Send her on her own screen, up to 8 own themes, hotspot with a switch in her menu, her dock can be moved in the map editor. Her version shows in her menu and on Status. Double taps on the phone and updates can't start her any more. She also falls asleep after a stop.
-
-## After that: fi2.7.0, she knows what's in her (built, not merged, not tagged)
-Two fingers held on her face: put in and take out. Names and presets on the phone. Appy can read and change the list.
 
 ## fi2.5: phone driving and the map
 - **fi2.5.7** (1 Jan 2027): sleeps when left alone, better battery % with a bright screen.

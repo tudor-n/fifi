@@ -1,6 +1,6 @@
 // The phone page's "In her" in a real (headless) Chrome, against mock.mjs:  node web/load_page_test.mjs OUTDIR
 import { start } from "./harness.mjs";
-const { her, got, asked, set, load, js, size, shot, tap, txt, cdp, sleep, check, errors, end } = await start(8134, 9344);
+const { her, got, asked, set, load, js, size, shot, tap, txt, cdp, sleep, check, errors, end } = await start(8138, 9348);
 const things = () => js(`[...document.querySelectorAll("#lthings .row")].map(r=>r.querySelector("span").textContent+"|"+(r.querySelector("small")?.textContent??"")).join()`);
 const click = async (text, where = "#load") => { got.length = 0; const ok = await js(`(()=>{const b=[...document.querySelectorAll(${JSON.stringify(where + " button")})].find(b=>b.textContent===${JSON.stringify(text)}&&!b.disabled);if(!b)return false;b.click();return true})()`); await sleep(400); return ok; };
 const row = i => `#lthings .row:nth-child(${i})`, type = async s => { await cdp("Input.insertText", { text: s }); await sleep(100); };
