@@ -8,6 +8,12 @@
 #include "../main/theme.h"
 
 void run(int ms);                           // time passes, in steps of 5 ms
+typedef struct { int at, n, x, y; } finger_at;  // at ms: n fingers, there
+extern const int TS[8];
+void play(int T, int phase, const finger_at *f, int n, int ms, void (*w)(int t));       // for so long, every redraw taking T. w: every 5 ms, what she does
+extern int starts;                          // orders that start her or make her carry on, whoever gave them
+void sim_drive_late(void);
+void sim_send_late(void);
 void redraws(int ms);                       // the same, while she draws: only the touch task runs
 void tap(int x, int y);                     // 60 ms down, 60 ms after
 void swipe(int x, int y, int dx, int dy);

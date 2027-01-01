@@ -61,7 +61,7 @@ static void count(void) { twice += link_moving(body) || mapi.nav == NAV_GOING; }
 static bool sets_off(int x, int y, int mode, bool dock)
 {
     count();
-    went.n++; went.x = x; went.y = y; went.mode = mode; went.dock += dock; went.blind = blind;
+    went.n++; starts += !deaf; went.x = x; went.y = y; went.mode = mode; went.dock += dock; went.blind = blind;
     if (deaf) return false;
     mapi.nav = NAV_GOING; mapi.bx = x; mapi.by = y; mapi.to_dock = dock; mapi.ver++;
     return true;
@@ -84,7 +84,7 @@ int map_pack(uint8_t *o)
 bool link_path(const int16_t (*xy)[2], int n, uint8_t mode)
 {
     count();
-    line.n++; line.points = n; line.mode = mode; line.blind = blind;
+    line.n++; starts += !deaf; line.points = n; line.mode = mode; line.blind = blind;
     if (n <= ROUTE_MAX) memcpy(line.xy, xy, 4 * n);
     if (deaf) return false;
     body.starting = true;
@@ -471,7 +471,7 @@ void sim_send(void)
         mapi.lost = true; run(700); snprintf(f, sizeof f, "send-lost-%s", N[i]); shot(f);
     }
     srand(5); reset(); memcpy(saved[0].xy, map[0].start, 12); twice = 0;      // (any three points)
-    for (int i = 0; i < 1500; i++) {                // random fingers while everything changes: no crash, no second trip while one is on
+    for (int i = 0; i < 3000; i++) {                // random fingers while everything changes: no crash, no second trip while one is on
         if (i % 20 == 0) { SCREEN_SEND.open(); run(450); }
         int k = rand() % 40;
         if (k == 0) mapi.lost = !mapi.lost;
@@ -481,12 +481,12 @@ void sim_send(void)
         else if (k == 4) { says = rand() % 6; deaf = rand() % 2; }
         else if (k == 5) { saved[0].n = rand() % 2 * 3; st.rev++; }
         tap(rand() % 480, rand() % 480);
-        if (k > 30) tap(GO);
+        if (k > 30) { run(60); tap(GO); }        // (Go has to be seen first)
     }
     mapi = (map_info_t){0}; idle(); screens_command("auto"); run(6000);
     check("random touches: she was sent off, never while on her way", went.n + line.n > 20 && !twice);
     printf("     sent off %d + %d times, %d on her way\n", went.n, line.n, twice);
-    check("Send her: idle again after 1500 random touches", face_now() == FACE_IDLE);
+    check("Send her: idle again after 3000 random touches", face_now() == FACE_IDLE);
     body = (body_t){0};
 }
 // ---- a phone picks colours, 16 a second, and every screen in every theme ----
@@ -567,6 +567,33 @@ void sim_send_themes(void)
     }
 #undef OWN
     wear(-1); mapi = (map_info_t){0}; idle(); screens_command("auto"); run(2500); body = (body_t){0};
+}
+// ---- every redraw slow: a finger from before the page could be seen ----
+static int came;                                    // when Go was there first
+static void comes_back(int t)                       // her trip ends badly; one tap while the page is drawn for the first time
+{
+    if (t == 100) { body.state = ST_STOPPED; body.why = 5; mapi.nav = NAV_STOPPED; mapi.ver++; }
+    if (came < 0 && reads("She stopped")) { came = t; pt.x = 350; pt.y = 424; }
+    fingers = came >= 0 && t >= came + 5 && t < came + 65;
+}
+void sim_send_late(void)
+{
+    static const finger_at ROW4[] = {{0, 1, GO}, {60, 0, GO}, {120, 1, GO}, {180, 0, GO}}, SPOT_GO[] = {{0, 1, 216, 250}, {60, 0, 216, 250}, {500, 1, GO}, {560, 0, GO}};
+    for (int i = 0; i < 8; i++) {
+        int T = TS[i], n = 0, back = 0, row4 = 0, go_ = 0;
+        char f[90];
+        for (int ph = 0; ph < T; ph += 10) {
+            n++;
+            reset(); to_a(); moves(); came = -1; play(T, ph, NULL, 0, 3000, comes_back); back += came >= 0 && !starts && reads("Go");
+            reset(); for (int k = 0; k < 4; k++) { snprintf(saved[k].name, sizeof saved[k].name, "Line %d", k); static const int16_t Q[3][2] = {{200, 0}, {200, 150}, {-50, 150}}; saved[k].n = 3; memcpy(saved[k].xy, Q, sizeof Q); }
+            st.lv++; open_it(); tap(LEFT); run(500); play(T, ph, ROW4, 4, 3000, NULL); row4 += !starts && reads("60 cm, about 10 s") && lit("Go");
+            reset(); open_it(); play(T, ph, SPOT_GO, 4, 1500, NULL); go_ += starts == 1 && went.n == 1;
+        }
+        snprintf(f, sizeof f, "  T %3d: a tap as Send her comes back: not on Go", T); check(f, back == n);
+        snprintf(f, sizeof f, "  T %3d: a double tap on the fourth line: not on Go", T); check(f, row4 == n);
+        if (T <= 110) { snprintf(f, sizeof f, "  T %3d: a spot, then Go: she goes", T); check(f, go_ == n); }
+    }
+    mapi = (map_info_t){0}; idle(); screens_command("auto"); run(2500); body = (body_t){0};
 }
 #undef heap_caps_malloc
 #define heap_caps_malloc(n, c) NULL

@@ -386,6 +386,12 @@ static void draw(void)
         return;
     }
     if (page == P_MAP) map_page(s); else list_page(s);
+    struct { int page, leaf, go; now_t now; } is;   // what its buttons do
+    static __typeof__(is) was;
+    memset(&is, 0, sizeof is);
+    is.page = page; is.leaf = leaf; is.go = goal != NONE || line_n || pick != NONE; is.now = now;
+    if (memcmp(&is, &was, sizeof is)) sheet_changed(is.page != was.page || is.now.lost != was.now.lost);
+    was = is;
     if (!said) return;
     panel = box(s, 24, 0, 432, 10, 16, TH.surface);     // over the end of the map or the list
     lv_obj_set_style_border_width(panel, 2, 0);

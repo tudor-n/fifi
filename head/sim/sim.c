@@ -29,15 +29,18 @@ int64_t esp_timer_get_time(void) { return us; }
 uint32_t esp_random(void) { return rand(); }
 body_t link_body(void) { return body; }
 uint8_t cmd[64][2]; int cmds;
-void link_send(uint8_t c, uint8_t a) { if (cmds < 64) { cmd[cmds][0] = c; cmd[cmds++][1] = a; } }
+int starts;
+void link_send(uint8_t c, uint8_t a) { starts += c == CMD_GO || c == CMD_TAP || c == CMD_PATH || (c == CMD_PAUSE && a); if (cmds < 64) { cmd[cmds][0] = c; cmd[cmds++][1] = a; } }
 static int steer;
-void link_pause(void) { link_send(CMD_PAUSE, link_pause_arg(body)); }   // (link.c: the same line)
+void link_pause(int64_t landed) { link_send(CMD_PAUSE, link_pause_arg(body, landed)); }   // (link.c: the same line)
 void link_touch(void) { link_send(CMD_TOUCH, 0); }        // (link.c: only into an empty queue)
 int link_steer(void) { return steer; }
 int sent(uint8_t c) { int n = 0; for (int i = 0; i < cmds; i++) n += cmd[i][0] == c; return n; }
 static latch_t chip;                                // the real one, fed every 5 ms
 int touch_fingers(void) { return latch_fingers(&chip); }
 int touch_three(void) { return latch_three(&chip); }
+int64_t touch_at(void) { return chip.told.at; }
+bool touch_behind(void) { return chip.told.behind; }
 unsigned touch_errors(void) { return 0; }
 int light; static int vol_p, vol_n, saves; static bool vol_say;
 void touch_backlight(int p) { light = p; }
@@ -52,9 +55,10 @@ int rec_read(int id, uint8_t *out, int max) { return 0; }       // themes_test.c
 bool rec_write(int id, const uint8_t *data, int len) { return true; }
 static uint32_t ms(void) { return us / 1000; }
 static uint16_t fb[480 * 480];
-static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *p) { lv_display_flush_ready(d); }
-static void rd(lv_indev_t *i, lv_indev_data_t *d) { finger_t f = latch_read(&chip); d->point.x = f.x; d->point.y = f.y; d->state = f.down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED; }
-static void step5(void) { us += 5000; latch_seen(&chip, fingers, LV_CLAMP(0, pt.x, 479), LV_CLAMP(0, pt.y, 479), us / 1000); }
+static int drawing; static void (*acts)(void);          // play(): a redraw takes so long, and what goes on meanwhile
+static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *p) { if (drawing && lv_display_flush_is_last(d)) redraws(drawing); lv_display_flush_ready(d); }
+static void rd(lv_indev_t *i, lv_indev_data_t *d) { finger_t f = latch_read(&chip, us / 1000); d->point.x = f.x; d->point.y = f.y; d->state = f.down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED; }
+static void step5(void) { us += 5000; if (acts) acts(); latch_seen(&chip, fingers, LV_CLAMP(0, pt.x, 479), LV_CLAMP(0, pt.y, 479), us / 1000); }
 void redraws(int t) { for (; t > 0; t -= 5) step5(); }      // she's drawing: only the touch task runs
 void run(int t)
 {
@@ -431,7 +435,7 @@ static void gaps(void)
     idle_body(); body.state = ST_ROUTE; still(); down(1, 300, 200, 40); down(0, 0, 0, 60); run(30);
     check("a tap while she's drawing, and driving: she stops, once", sent(CMD_PAUSE) == 1 && lands == 1 && where[0].x == 300 && where[0].y == 200);
     run(100); check("  lifted after that", lifts == 1 && lands == 1 && sent(CMD_PAUSE) == 1);
-    idle_body(); run(2000); SCREEN_DRIVE.open(); still(); down(1, 240, 180, 30); down(0, 0, 0, 30); down(1, 240, 180, 30); down(0, 0, 0, 30); run(200);
+    idle_body(); run(2000); SCREEN_DRIVE.open(); still(); down(1, 240, 180, 30); down(0, 0, 0, 40); down(1, 240, 180, 30); down(0, 0, 0, 30); run(200);
     check("two taps in one redraw: both count", lands == 2 && lifts == 2 && says("20")); sheet_close();
     still(); down(1, 100, 300, 30); down(0, 0, 0, 30); down(1, 380, 100, 30); down(0, 0, 0, 30); run(200);
     check("  each at its own place", lands == 2 && where[0].x == 100 && where[0].y == 300 && where[1].x == 380 && where[1].y == 100); screens_command("auto");
@@ -439,7 +443,7 @@ static void gaps(void)
     check("lifted and landed again between two reads: two touches, not a long one", split && lands == 2 && lifts == 2 && where[1].x == 380);
     still(); down(1, 240, 240, 100); run(20); redraws(100); run(1000); redraws(300); check("a long press with redraws in it: one", lands == 1 && !lifts && touch_fingers() == 1); fingers = 0; run(700);
     check("  no tap when it ends, or later", lands == 1 && lifts == 1 && !sent(CMD_TAP));
-    still(); for (int i = 0; i < 12; i++) { down(1, 40 * i, 240, 20); down(0, 0, 0, 20); } run(1000); check("12 taps in one redraw: the first four, and nothing stays down", lands == 4 && lifts == 4 && !touch_fingers()); screens_command("auto");
+    still(); for (int i = 0; i < 12; i++) { down(1, 40 * i, 240, 20); down(0, 0, 0, 20); } run(1000); check("12 taps in one redraw: the first two, and nothing stays down", lands == 2 && lifts == 2 && !touch_fingers()); screens_command("auto");
     // a finger that hasn't been read counts already, a second one that was there briefly is seen with its touch
     still(); down(1, 240, 240, 30); down(0, 0, 0, 10); bool one = touch_fingers() == 1; run(100); check("a tap not read yet is a finger on her, then no more", one && !touch_fingers());
     SCREEN_DRIVE.open(); still(); down(1, 240, 180, 15); down(2, 240, 180, 20); down(1, 240, 180, 15); down(0, 0, 0, 20); run(300); check("two fingers on an arrow in one redraw: no tap, as ever", lands == 1 && tips == 2 && !says("10"));
@@ -450,10 +454,73 @@ static void gaps(void)
     still(); fingers = 3; run(1000); fingers = 2; run(15); fingers = 3; run(1100); check("  the chip loses one for a moment: still", says("debug")); fingers = 0; run(200); screens_command("auto");
     still(); fingers = 3; run(1000); fingers = 2; run(300); fingers = 3; run(1100); check("  one lifted for longer: not", !says("debug")); fingers = 0; run(200); screens_command("auto");
     // the chip itself: no news for 250 ms
-    latch_t l = {0}; latch_seen(&l, 1, 50, 60, 1000); latch_read(&l); latch_quiet(&l, 1250); bool yet = latch_read(&l).down; latch_quiet(&l, 1251); finger_t f = latch_read(&l); latch_read(&l);
+    latch_t l = {0}; latch_seen(&l, 1, 50, 60, 1000); latch_read(&l, 1000); latch_quiet(&l, 1250); bool yet = latch_read(&l, 1250).down; latch_quiet(&l, 1251); finger_t f = latch_read(&l, 1290); latch_read(&l, 1300);
     check("no news of a finger for 250 ms: gone, where it was", yet && !f.down && f.x == 50 && f.y == 60 && !latch_fingers(&l));
-    latch_seen(&l, 1, 70, 80, 2000); latch_quiet(&l, 2300); f = latch_read(&l); check("  lost before it was read: still a touch", f.down && f.x == 70 && !latch_read(&l).down);
+    latch_seen(&l, 1, 70, 80, 2000); latch_quiet(&l, 2300); f = latch_read(&l, 2310); check("  lost before it was read: still a touch", f.down && f.x == 70 && !latch_read(&l, 2340).down);
     lv_obj_remove_event_cb(lv_screen_active(), count); screens_command("auto"); body = (body_t){0}; run(2500);
+}
+// ---- old touches: every turn of LVGL's comes T ms after the last, she draws all of it in between, and the touch task goes on. Nothing she's
+// sent may start her, or make her carry on, for a finger that couldn't know ----
+const int TS[8] = {20, 50, 80, 110, 140, 170, 200, 300};
+static const finger_at *script; static int script_n; static int64_t script_us; static void (*world)(int t);
+static void stage(void)                                 // every 5 ms: the fingers of the script, and what she does
+{
+    int t = (us - script_us) / 1000 - 5;                // (the first step counts as 0)
+    for (int i = 0; i < script_n; i++) if (t >= script[i].at && t < script[i].at + 5) { fingers = script[i].n; pt.x = script[i].x; pt.y = script[i].y; }
+    if (world) world(t);
+}
+void play(int T, int phase, const finger_at *f, int n, int ms, void (*w)(int t))
+{
+    starts = cmds = 0; script = f; script_n = n; world = w; script_us = us; acts = stage;
+    redraws(phase);
+    for (drawing = T; us - script_us < ms * 1000LL;) { int64_t t = us; lv_obj_invalidate(lv_screen_active()); lv_timer_handler(); if (us == t) redraws(T); }
+    drawing = 0; acts = NULL; fingers = 0; run(600);
+}
+static int pause_at;                                    // when her first PAUSE went out, -1 = not yet
+static void asks(int t) { if (t >= 450 && !body.waiting) { body.waiting = true; body.asked = us / 1000; } }
+static void asks_early(int t) { if (t >= 250 && !body.waiting) { body.waiting = true; body.asked = us / 1000; } }
+static void halts(int t) { if (pause_at < 0 && sent(CMD_PAUSE)) pause_at = t; if (pause_at >= 0 && t >= pause_at + 100) body.state = ST_IDLE; }
+static void drags(int t) { if (t % 60 < 5) pick_colours(); }
+static int stops_(void) { int n = 0; for (int i = 0; i < cmds; i++) n += cmd[i][0] == CMD_PAUSE && !cmd[i][1]; return n; }
+#define TAP(at, x, y) {at, 1, x, y}, {(at) + 60, 0, x, y}
+#define PLAY(f, ms, w) play(T, ph, f, sizeof f / sizeof *f, ms, w)
+static void late(void)
+{
+    static const finger_at ONE[] = {TAP(0, 240, 180)}, THREE[] = {TAP(0, 240, 180), TAP(200, 240, 180), TAP(400, 240, 180)}, LATER[] = {TAP(0, 240, 180), TAP(1500, 240, 180)},
+        LOST[] = {{0, 1, 240, 180}, {300, 0, 240, 180}, {310, 1, 242, 181}, {900, 0, 240, 180}}, TWO[] = {TAP(0, 240, 180), TAP(120, 240, 180)}, QUICK[] = {{0, 1, 240, 180}, {50, 0}, {90, 1, 240, 180}, {140, 0}},
+        HALT[] = {TAP(0, 240, 180), TAP(100, 240, 180)}, MENU[] = {TAP(0, 240, 346), TAP(120, 240, 346), TAP(240, 240, 346)};
+    for (int i = 0; i < 8; i++) {
+        int T = TS[i], n = 0, one = 0, three = 0, later = 0, lost = 0, menu = 0, quick = 0, row_ = 0, halt = 0, third = 0, tapped = 0, up = 0, upup = 0, colours = 0;
+        char f[120];
+        for (int ph = 0; ph < T; ph += 10) {
+            n++;
+#define ROUTE() do { screens_command("auto"); idle_body(); body.state = ST_ROUTE; body.speed = 100; run(700); } while (0)
+#define STANDS() do { screens_command("auto"); idle_body(); run(3600); } while (0)
+            ROUTE(); PLAY(ONE, 1000, NULL); one += stops_() == 1 && !starts;
+            ROUTE(); PLAY(THREE, 2500, asks); three += stops_() >= 1 && !starts;
+            ROUTE(); PLAY(LATER, 3500, asks); later += stops_() == 1 && starts == 1 && cmd[1][0] == CMD_PAUSE && cmd[1][1] == 1;
+            ROUTE(); PLAY(LOST, 2000, asks_early); lost += stops_() == 1 && !starts;
+            STANDS(); PLAY(TWO, 2000, NULL); menu += says("Keyboard route") && !starts;
+            STANDS(); PLAY(QUICK, 2000, NULL); quick += says("Keyboard route") && !starts;
+            STANDS(); PLAY(ONE, 2500, NULL); tapped += sent(CMD_TAP) == 1 && starts == 1;
+            STANDS(); screens_command("menu"); run(600); PLAY(TWO, 4000, NULL); row_ += !starts && says("Tap, then hands off");
+            STANDS(); PLAY(MENU, 3000, NULL); third += !starts;
+            STANDS(); SCREEN_DRIVE.open(); body.state = ST_ROUTE; body.speed = 100; run(700); pause_at = -1; PLAY(HALT, 5000, halts); halt += stops_() >= 1 && !starts;
+            STANDS(); SCREEN_DRIVE.open(); run(600); play(T, ph, ONE, 2, 900, NULL); bool ten = says("10"); run(2500); up += ten && starts == 1;
+            STANDS(); SCREEN_DRIVE.open(); run(600); play(T, ph, TWO, 4, 900, NULL); ten = says("20"); run(2500); upup += ten && starts == 1;
+            STANDS(); SCREEN_DRIVE.open(); run(600); play(T, ph, TWO, 4, 900, drags); ten = says("20"); run(2500); colours += ten && starts == 1; themes_end();
+        }
+#define CHECK(what, ok) do { snprintf(f, sizeof f, "  T %3d: %s", T, what); check(f, (ok) == n); } while (0)
+        CHECK("one tap stops her", one); CHECK("three taps, \"fi?\" after the third: she stays", three); CHECK("a tap after \"fi?\": she carries on", later); CHECK("the chip loses a finger for 10 ms: one touch", lost);
+        CHECK("a double tap on \"Drive\" taps no arrow", row_); CHECK("a second tap that was still meant to stop her taps no arrow", halt); if (T >= 50) CHECK("a third tap as the menu comes: no route", third);
+        if (T <= 110) { CHECK("a double tap on her face: the menu", menu); CHECK("  a quick one", quick); CHECK("one tap on her face", tapped); CHECK("one on an arrow: 10 cm, she goes", up); CHECK("two: 20 cm", upup); CHECK("  also while a phone picks colours", colours); }
+    }
+    latch_t l = {0}; latch_seen(&l, 1, 9, 9, 100); latch_seen(&l, 0, 0, 0, 160); latch_seen(&l, 1, 9, 9, 260); bool a = !latch_read(&l, 300).behind; latch_read(&l, 320); finger_t b = latch_read(&l, 340); check("a landing behind one that wasn't read yet is known as that", a && b.down && b.behind && b.at == 260);
+    l = (latch_t){0}; latch_seen(&l, 1, 9, 9, 100); latch_read(&l, 105); latch_seen(&l, 0, 0, 0, 200); a = latch_read(&l, 215).down; latch_seen(&l, 1, 20, 9, 224); b = latch_read(&l, 300); check("gone for 24 ms: the same touch, since it landed", a && b.down && b.at == 100 && !l.waits);
+    latch_seen(&l, 0, 0, 0, 400); latch_seen(&l, 1, 90, 9, 424); a = !latch_read(&l, 425).down; b = latch_read(&l, 430); check("  back somewhere else: another one", a && b.down && b.at == 424);
+    latch_seen(&l, 0, 0, 0, 500); latch_seen(&l, 1, 90, 9, 536); a = !latch_read(&l, 540).down; b = latch_read(&l, 545); check("  gone for 36 ms: another one", a && b.down && b.at == 536);
+    screens_command("auto"); body = (body_t){0}; run(2500);
+    sim_drive_late(); sim_send_late();
 }
 static void pages(void)
 {
@@ -625,9 +692,9 @@ int main(int c, char **v)
     body = (body_t){0}; run(500);
     // a held bar: the body hears of the finger again and again, or a later knock reads as a tap on her
     body = (body_t){.online = true, .state = ST_IDLE, .mv = 8000, .mood = 255}; screens_command("settings"); run(500);
-    cmds = 0; pt.x = 240; pt.y = 216; fingers = 1; run(3000);
-    int told = sent(CMD_TOUCH); check("bar held 3 s, finger still: told 1 + 5-6 times", told >= 6 && told <= 7 && cmds == told);
-    fingers = 0; run(60); check("  and once on lift", sent(CMD_TOUCH) == told + 1 && cmds == told + 1);
+    cmds = 0; pt.x = 240; pt.y = 216; fingers = 1; run(2900);
+    int told = sent(CMD_TOUCH); check("bar held 2.9 s, finger still: told 1 + 5-6 times", told >= 6 && told <= 7 && cmds == told);
+    fingers = 0; run(100); check("  and once on lift", sent(CMD_TOUCH) == told + 1 && cmds == told + 1);
     cmds = 0; pt.y = 290; fingers = 1; run(1200); check("brightness bar too", sent(CMD_TOUCH) == 3); fingers = 0; run(60);
     pt.y = 216; fingers = 1; run(100); body.state = ST_ROUTE; run(100); cmds = 0; run(1500); fingers = 0; run(100);
     check("she moves off under a held bar: not told any more", !cmds);
@@ -747,6 +814,7 @@ int main(int c, char **v)
     sim_send();
     sim_hotspot();
     gaps();
+    late();
     pages();
     wears();
     sim_drive_themes();

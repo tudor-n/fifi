@@ -18,6 +18,7 @@ bool step_go(int dir, int amount, unsigned stops);      // mm or degrees. false 
                                         // or a step_stop() since step_stops() said `stops` (ask at the last tap): a phone's Stop also ends what only waits to start
 void step_stop(void);                   // touched, the screen closed, or a phone's Stop. Counts also with nothing on
 unsigned step_stops(void);              // how often that was called
+int64_t step_stopped(void);             // and when last, ms: a finger from before that starts nothing
 step_t step_info(void);                 // the last one's end stays until the next step_go()
 void step_feed(const body_t *b);        // link task: every new heartbeat, and NULL every 50 ms without one. NULL is how a step notices that
                                         // she's gone silent: never pass the old body again instead

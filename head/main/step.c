@@ -30,6 +30,7 @@ static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
 static step_t info;
 static volatile bool hold;
 static int64_t ended = -OURS;
+static int64_t halted = -1;         // the last step_stop()
 static unsigned halts;          // step_stop() so far
 // the step that's on. Everything under mux, link_drive() too: whatever step_feed() was about to send, a stop comes after it
 static struct {
@@ -139,6 +140,7 @@ void step_stop(void)
 {
     portENTER_CRITICAL(&mux);
     halts++;
+    halted = esp_timer_get_time();
     if (info.what == STEP_ON) over(STEP_TOUCHED, W_NONE);
     portEXIT_CRITICAL(&mux);
 }
@@ -148,6 +150,13 @@ unsigned step_stops(void)
     unsigned n = halts;
     portEXIT_CRITICAL(&mux);
     return n;
+}
+int64_t step_stopped(void)
+{
+    portENTER_CRITICAL(&mux);
+    int64_t t = halted;
+    portEXIT_CRITICAL(&mux);
+    return t < 0 ? -1 : t / 1000;
 }
 step_t step_info(void)
 {

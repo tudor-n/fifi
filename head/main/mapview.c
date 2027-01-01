@@ -167,7 +167,7 @@ static void learned(view_t v, const cells_t *c, uint16_t *px)
 {
     const uint32_t col[4] = {0, TH.on_bg, view_seen(TH.muted), view_seen(TH.caution)};
     const int tint = desk_a();
-    const bool striped = view_alike(col[2], col[3]);        // edges: things are solid
+    const bool striped = view_alike(col[2], col[3]) && MAP_CELL * v.k >= 4;        // edges: things are solid. A smaller cell could fall into a gap
     float step = 1 / v.k, half = fmaxf(0, step - MAP_CELL) / 2;
     for (int y = 0; y < v.h; y++) {
         float x = v.x0 - (y + 0.5f) * step;

@@ -27,7 +27,7 @@ class Her:
     def open(s, on=True): s.c.t_open() if on else s.c.step_hold(False)      # as drive_open() / drive_closed()
     def tap(s): s.seen = s.c.step_stops()      # the last tap before go()
     def go(s, d, n): s.ok.append(s.c.step_go(d, n, getattr(s, "seen", s.c.step_stops()))); s.__dict__.pop("seen", None)
-    def finger(s): s.c.step_stop(); s.c.link_pause()      # as drive_touch() while a step is on
+    def finger(s): s.c.step_stop(); s.c.link_pause(ctypes.c_int64(0))      # as drive_touch() while a step is on
 def run(script, secs, each=None, **k):      # script: [(s after S, what(her))]
     h = Her()
     def e(): h.each(); each and each(h)

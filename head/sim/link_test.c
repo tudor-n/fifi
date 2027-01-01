@@ -169,20 +169,22 @@ int main(void)
     settle(); start_of(CMD_TAP); run(100); dead = true; run(2500); dead = false; run(200); check("  also when the link was gone as it was dropped", mem[16] == CMD_NONE);
     settle(); start_of(CMD_TAP); run(100); dead = true; run(2500); link_send(CMD_STOP, 0); dead = false; run(200); check("  and never over the command after it", mem[16] == CMD_STOP);
     // what a PAUSE means is said as it's pressed: 1 = carry on, only when she's seen waiting and nothing is about to start her
-    settle(); mem[3] = ST_ROUTE; run(200); sent_n = 0; link_pause(); run(100); take(); run(100); check("not waiting: PAUSE says stop", sent_n == 1 && sent_arg[0] == 0 && !link_body().waiting);
+    settle(); mem[3] = ST_ROUTE; run(200); sent_n = 0; link_pause(1e9); run(100); take(); run(100); check("not waiting: PAUSE says stop", sent_n == 1 && sent_arg[0] == 0 && !link_body().waiting);
     mem[1] = 129; run(100); check("her \"waiting\" is read", link_body().waiting);
-    sent_n = 0; link_pause(); run(100); take(); run(100); check("  PAUSE says carry on", sent_n == 1 && sent_cmd[0] == CMD_PAUSE && sent_arg[0] == 1);
-    dead = true; run(200); sent_n = 0; link_pause(); dead = false; run(100); check("  also after a bad read: the last good one counts", sent_n == 1 && sent_arg[0] == 1);
+    sent_n = 0; link_pause(1e9); run(100); take(); run(100); check("  PAUSE says carry on", sent_n == 1 && sent_cmd[0] == CMD_PAUSE && sent_arg[0] == 1);
+    int64_t asked = link_body().asked;
+    sent_n = 0; link_pause(asked); run(100); take(); run(100); link_pause(asked + 1); run(100); take(); run(100); check("  by a finger that landed before it was seen: stop. After: carry on", sent_n == 2 && !sent_arg[0] && sent_arg[1] == 1 && asked > 0 && asked <= now / 1000);
+    dead = true; run(200); sent_n = 0; link_pause(1e9); dead = false; run(100); check("  also after a bad read: the last good one counts", sent_n == 1 && sent_arg[0] == 1);
     for (int i = 0; i < 3; i++) {
         char f[80];
-        settle(); sent_n = 0; link_pause(); run(100); start_of(S[i].c); mem[1] = 129; run(100); link_pause(); run(100);
+        settle(); sent_n = 0; link_pause(1e9); run(100); start_of(S[i].c); mem[1] = 129; run(100); link_pause(1e9); run(100);
         take(); run(100); take(); run(100); take(); run(100);
         snprintf(f, 80, "a PAUSE unread, %s behind it, a PAUSE: all three go, both \"stop\"", S[i].n);
         check(f, sent_n == 3 && sent_cmd[0] == CMD_PAUSE && sent_cmd[1] == S[i].c && sent_cmd[2] == CMD_PAUSE && !sent_arg[0] && !sent_arg[2]);
-        settle(); mem[1] = 129; run(100); start_of(S[i].c); run(100); take(); run(100); sent_n = 0; link_pause(); run(100);
+        settle(); mem[1] = 129; run(100); start_of(S[i].c); run(100); take(); run(100); sent_n = 0; link_pause(1e9); run(100);
         snprintf(f, 80, "  waiting seen, but %s was just taken: stop", S[i].n); check(f, sent_n == 1 && !sent_arg[0]);
     }
-    settle(); mem[3] = ST_ROUTE; mem[1] = 129; run(200); sent_n = 0; link_pause(); run(100); take(); dead = true; run(100); mem[1] = 1; link_pause(); run(100); dead = false; run(200); take(); run(100);
+    settle(); mem[3] = ST_ROUTE; mem[1] = 129; run(200); sent_n = 0; link_pause(1e9); run(100); take(); dead = true; run(100); mem[1] = 1; link_pause(1e9); run(100); dead = false; run(200); take(); run(100);
     check("taken but the ack unread: the next press still goes", sent_n == 2 && sent_cmd[1] == CMD_PAUSE);
     // the sticks: an old one is never passed on, a stop (255) waits until it's written
     settle(); link_drive(60, -20, 1); run(60); check("a stick is passed on", stick(60, -20, 1));

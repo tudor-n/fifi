@@ -11,6 +11,7 @@
 #define step_go real_go
 #define step_stop real_stop
 #define step_stops real_stops
+#define step_stopped real_stopped
 #define step_info real_info
 #define step_hold real_hold
 #define step_held real_held
@@ -18,6 +19,7 @@
 #undef step_go
 #undef step_stop
 #undef step_stops
+#undef step_stopped
 #undef step_info
 #undef step_hold
 #undef step_held
@@ -28,7 +30,8 @@ void link_drive(int8_t t, int8_t s, uint8_t m) { wire.t = t; wire.s = s; wire.m 
 static step_t st;
 static bool held, refuse, deaf;
 static struct { int n, dir, amount, fingers; int64_t at; } go;      // step_go(): how often, the last one, fingers on her just then
-static int stops; static int64_t stop_at;
+static int stops; static int64_t stop_at, last_stop;
+int64_t step_stopped(void) { return real ? real_stopped() : last_stop; }
 static unsigned count; static bool stop_in_go;      // stop_in_go: a phone's Stop lands after the screen looked, before the start
 unsigned step_stops(void) { return real ? real_stops() : count; }
 bool step_go(int dir, int amount, unsigned seen)
@@ -37,10 +40,10 @@ bool step_go(int dir, int amount, unsigned seen)
     if (real) { go.n++; return real_go(dir, amount, seen); }
     if (seen != count) return false;
     go.n++; go.dir = dir; go.amount = amount; go.at = us / 1000; go.fingers += fingers;
-    if (!refuse) st = (step_t){STEP_ON, 0, 0};
+    if (!refuse) { st = (step_t){STEP_ON, 0, 0}; starts++; }
     return !refuse;
 }
-void step_stop(void) { if (real) { real_stop(); return; } stops++; count++; if (st.what == STEP_ON) { st.what = STEP_TOUCHED; stop_at = us / 1000; } }
+void step_stop(void) { if (real) { real_stop(); return; } stops++; count++; last_stop = us / 1000; if (st.what == STEP_ON) { st.what = STEP_TOUCHED; stop_at = us / 1000; } }
 step_t step_info(void) { return real ? real_info() : st; }
 void step_hold(bool on) { held = on; real_hold(on); }
 bool step_held(void) { return held; }
@@ -103,7 +106,7 @@ static void the_second(void)
     tap(CROSS); run(100); check("  again: closed", face_now() == FACE_IDLE && !held);
     fresh(); tap(UP); run(900); tap(UP); int64_t t = us / 1000;
     check("a tap just before the second is over counts", sum("20", "cm") && !go.n);
-    run(880); check("  and starts it again", !go.n); run(200); check("  20 cm", went(STEP_FWD, 200) && go.at - t >= 900);
+    run(880); check("  and starts it again", !go.n); run(240); check("  20 cm", went(STEP_FWD, 200) && go.at - t >= 900);
     int bx[2] = {240, 470};                 // on an arrow, beside all
     for (int i = 0; i < 2; i++) {
         fresh(); tap(UP); run(500); pt.x = bx[i]; pt.y = i ? 200 : 180; fingers = 1; run(4000);
@@ -375,7 +378,7 @@ void sim_drive_themes(void)
     fresh(); for (int i = 0; i < 3; i++) { tap(UP); pick_colours(); }
     int64_t t = us / 1000;
     picks(840); check("colours change while she counts: 30 cm stays, not before its second", sum("30", "cm") && line("Hands off") && !go.n && TH.own);
-    picks(240); check("  then she goes, once, 300 mm", went(STEP_FWD, 300) && go.at - t >= 900 && go.at - t <= 1060);
+    picks(300); check("  then she goes, once, 300 mm", went(STEP_FWD, 300) && go.at - t >= 900 && go.at - t <= 1100);
     body.state = ST_DRIVE; body.speed = 100; cmds = 0; picks(3000); check("  on her way: not stopped, not again", go.n == 1 && !stops && !cmds && sum("30", "cm") && line("Touch her to stop"));
     tap(UP); check("  a touch still stops her", st.what == STEP_TOUCHED && sent(CMD_PAUSE) == 1 && empty() && line("Stopped")); body.speed = 0; picks(1600); body.state = ST_IDLE; picks(3000); check("  and she stays so", go.n == 1 && line("Stopped"));
     fresh(); pt.x = 240; pt.y = 180; fingers = 1; picks(240); fingers = 0; run(60); check("under a finger: one tap", sum("10", "cm") && !go.n);
@@ -394,4 +397,23 @@ void sim_drive_themes(void)
         moving(); seen("drive-moving", i); ends(STEP_BLOCKED, 16); seen("drive-blocked", i); left_alone();
     }
     wear(-1); screens_command("auto"); body = (body_t){0}; st = (step_t){0}; run(2500);
+}
+
+// a finger to stop a step, and another one before she stands, every redraw slow
+void sim_drive_late(void)
+{
+    static const finger_at TWO[] = {{0, 1, UP}, {60, 0, UP}, {200, 1, UP}, {260, 0, UP}};
+    for (int i = 0; i < 8; i++) {
+        int n = 0, ok = 0, stop = 0;
+        for (int ph = 0; ph < TS[i]; ph += 10) {
+            moving(); play(TS[i], ph, TWO, 4, 1500, NULL); body.speed = 0; left_alone(); run(3000); n++; ok += !starts; stop += stops >= 1 && sent(CMD_PAUSE) >= 1;
+        }
+        char f[90]; snprintf(f, sizeof f, "  T %3d: two taps to stop a step: it stops, nothing starts", TS[i]); check(f, ok == n && stop == n);
+    }
+    for (int k = 0; k < 2; k++) {
+        fresh(); starts = 0; if (k) step_stop();
+        fingers = 1; pt.x = 240; pt.y = 180; redraws(40); fingers = 0; redraws(40); if (!k) step_stop();
+        run(3000); check(k ? "  after the Stop: she goes" : "a tap, a phone's Stop, and only then it's read: nothing starts", starts == k && empty() == !k);
+    }
+    screens_command("auto"); body = (body_t){0}; run(2500);
 }

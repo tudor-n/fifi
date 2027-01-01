@@ -80,7 +80,8 @@ static void task(void *arg)
         body.answers = good;
         body.ok = ok;
         body.bad = bad;
-        if (good) { body.waiting = m[1] >> 7; body.state = m[3]; body.mood = m[4]; body.mv = m[5] | m[6] << 8; body.flags = m[7]; body.why = m[9];
+        if (good) { if (m[1] >> 7 && !body.waiting) body.asked = now / 1000;
+            body.waiting = m[1] >> 7; body.state = m[3]; body.mood = m[4]; body.mv = m[5] | m[6] << 8; body.flags = m[7]; body.why = m[9];
             body.x = m[10] | m[11] << 8; body.y = m[12] | m[13] << 8; body.h = m[14] | m[15] << 8;
             body.speed = (int8_t)m[19] * 4; body.front = m[29]; body.left = m[30]; body.right = m[31]; }
         bool stop = drv.mode == 255;                    // waits until it's written, however long: a lost one and she goes on
@@ -169,7 +170,7 @@ void link_send(uint8_t cmd, uint8_t arg)
     }
 }
 
-void link_pause(void) { link_send(CMD_PAUSE, link_pause_arg(link_body())); }
+void link_pause(int64_t landed) { link_send(CMD_PAUSE, link_pause_arg(link_body(), landed)); }
 
 // repeats never pile up while the Pico is busy: they'd fill the 8 places, and a Stop would be lost or wait behind them
 void link_touch(void) { if (!uxQueueMessagesWaiting(q)) link_send(CMD_TOUCH, 0); }

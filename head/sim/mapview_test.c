@@ -427,6 +427,18 @@ static void own_themes(void)
     check("  the desk itself, drawn, learned, or both: to be seen", tint >= 8);
     check("  an obstacle on a desk that is both: as far as words", mark >= 65);
     check("  those only for this trip half as far", half >= 30);
+    // edges hard to tell from things are striped: not so that a lone one is gone
+    do { six_t s; for (int k = 0; k < 18; k++) s.c[k / 3][k % 3] = rand(); TH = theme_make(&s); theme_panel(&TH); } while (!view_alike(view_seen(TH.muted), view_seen(TH.caution)));
+    bool all = true, some = false;
+    for (int wide = 1000; wide <= 6000; wide += 500) for (int i = 0; i < 12; i++) {
+        d = (mapdef_t){.n_rect = 1, .rect = {{SHAPE_DESK, 0, 0, wide, wide}}};
+        no_cells(0, 0); v = view_fit(&d, cells, (spot_t){500, 500, 0}, 448, 280); draw(v, &d, cells);
+        size_t size = sizeof *pic * v.w * v.h; uint16_t *bare = malloc(size); memcpy(bare, pic, size);
+        learned(200 + 20 * i, 200 + 20 * (i * 5 % 12), 3, false); draw(v, &d, cells);
+        int px = 0, full = 20 * v.k * 20 * v.k; for (int k = 0; k < v.w * v.h; k++) px += pic[k] != bare[k];
+        all &= px > 0; some |= px && px < full * 3 / 4; free(bare);
+    }
+    check("a lone edge she learned: to be seen at every size, striped where there's room", all && some);
     TH = T;
 }
 int main(int argc, char **argv)

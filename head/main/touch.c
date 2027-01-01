@@ -68,7 +68,7 @@ static void task(void *arg)
 static void read_cb(lv_indev_t *i, lv_indev_data_t *d)
 {
     portENTER_CRITICAL(&mux);
-    finger_t f = latch_read(&L);
+    finger_t f = latch_read(&L, now_ms());
     portEXIT_CRITICAL(&mux);
     d->point.x = f.x; d->point.y = f.y;
     d->state = f.down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
@@ -93,6 +93,15 @@ int touch_three(void)
     portEXIT_CRITICAL(&mux);
     return t;
 }
+static finger_t told(void)
+{
+    portENTER_CRITICAL(&mux);
+    finger_t f = L.told;
+    portEXIT_CRITICAL(&mux);
+    return f;
+}
+int64_t touch_at(void) { return told().at; }
+bool touch_behind(void) { return told().behind; }
 unsigned touch_errors(void) { return errors; }
 bool touch_alive(void)
 {

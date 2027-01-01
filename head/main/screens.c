@@ -41,7 +41,12 @@ static bool eaten;                                  // the finger down now has d
 static bool taps;                                   // dealt with by the screen's touch(), but a tap of it counts
 static int64_t tap_at;                              // one tap so far: it goes to the body when no second one follows
 static int64_t opened, touched;
-static int64_t arrived;                             // when `screen` took over: drawing itself anew doesn't count
+static int64_t arrived;                             // when `screen` took over, or its page: drawing itself anew doesn't count
+static bool same;                                   // what gets made is the page that's there, in other colours
+static bool unseen;                                 // another page, not drawn yet,
+static int64_t seen;                                // or drawn since: a finger from before that was aimed at something else
+static bool moved;                                  // she did, as last looked,
+static int64_t stood;                               // and stands since: a finger from before that was meant to stop her
 static bool asleep;                         // left alone for as long as the settings say: sleeping face, lowest brightness. A touch or any move wakes her
 static int64_t now_ms(void) { return esp_timer_get_time() / 1000; }
 static lv_color_t C(uint32_t c) { return lv_color_hex(c); }
@@ -116,6 +121,7 @@ static int64_t deliver_end;
 void sheet_close(void)
 {
     const screen_t *was = open_ == S_SCREEN ? screen : NULL;
+    if (sheet && !same) unseen = true;
     if (sheet) lv_obj_delete(sheet);
     sheet = NULL;
     memset(btn, 0, sizeof btn);
@@ -129,6 +135,7 @@ static void new_sheet(sheet_t s, face_t eyes)
     sheet_close();
     open_ = s;
     opened = now_ms();
+    if (!same) unseen = true;
     face_place(eyes);
     sheet = box(root, 0, 0, 480, 480, 0, TH.bg);
     lv_obj_set_style_bg_opa(sheet, LV_OPA_TRANSP, 0);
@@ -567,8 +574,10 @@ lv_obj_t *sheet_new(const screen_t *s, face_t eyes)
     if (trip_n) trip_end();
     bool anew = open_ == S_SCREEN && screen == s;   // the same one drawing itself again: it isn't gone, its finger stays
     bool was = eaten;
-    if (anew) open_ = S_NONE;
+    bool colours = same;
+    if (anew) { open_ = S_NONE; same = true; }
     new_sheet(S_SCREEN, eyes);
+    same = colours;
     screen = s;
     touched = now_ms();                             // one that comes by itself wakes a dimmed screen
     if (anew) eaten = was;
@@ -580,6 +589,8 @@ lv_obj_t *sheet_new(const screen_t *s, face_t eyes)
     return sheet;
 }
 void touch_taps(void) { taps = true; }
+void touch_pause(void) { link_pause(touch_behind() ? 0 : touch_at()); }
+void sheet_changed(bool page) { unseen = true; if (page) arrived = now_ms(); }
 bool sheet_free(void)
 {
     body_t b = link_body();
@@ -587,6 +598,13 @@ bool sheet_free(void)
 }
 
 // ---- touch ----
+static void on_drawn(lv_event_t *e) { if (unseen) { unseen = false; seen = now_ms(); } }
+static bool early(int64_t t) { return unseen || t <= seen; }
+static void watch_her(int64_t now)
+{
+    if (link_moving(link_body()) || map_info().nav == NAV_GOING) moved = true;
+    else if (moved) { moved = false; stood = now; }
+}
 // a finger held on a bar knocks on her body long after the press: said again in time, or that's a tap on her (emote, motors on)
 static void still_touching(int64_t now)
 {
@@ -597,11 +615,11 @@ static void still_touching(int64_t now)
 }
 static void open_tab(int i) { if (i == 0) open_status(); else if (i == 1) open_settings(); else open_theme(); }
 static void delivery_choice(int i) { sheet_close(); if (i == 0) face_play(FACE_LOVE, 2400); }
-static void on_tap(lv_point_t p, bool twice)
+static void on_tap(lv_point_t p, bool twice, int64_t landed)
 {
     int h = hit(p);
     if (open_ == S_SCREEN) {    // the second of a double tap that opened it (a menu row) isn't for it: on Drive that's a step
-        if (screen->tap && !(twice && now_ms() - arrived < 400)) screen->tap(h, p);
+        if (screen->tap && !(twice && landed - arrived < 400)) screen->tap(h, p);
         return;
     }
     if (open_ == S_MENU) {
@@ -637,15 +655,16 @@ static void on_touch(lv_event_t *e)
     if (code == LV_EVENT_PRESSED || code == LV_EVENT_PRESSING || code == LV_EVENT_RELEASED) touched = now;
     switch (code) {
     case LV_EVENT_PRESSED: {
-        t0 = now; p0 = p; eaten = taps = false; drag = -1;
+        t0 = touch_at(); p0 = p; eaten = taps = false; drag = -1;
+        watch_her(now);
         // a new screen hears of the finger first. Not dealt with: everything below holds for it too
-        if (open_ == S_SCREEN && screen->touch && screen->touch()) { eaten = !taps; tap_at = 0; if (taps) press(hit(p)); break; }
+        if (open_ == S_SCREEN && screen->touch && screen->touch()) { eaten = !taps; tap_at = 0; if (taps && !early(t0)) press(hit(p)); break; }
         body_t b = link_body();
         bool plans = map_info().nav == NAV_GOING && !(b.online && b.state == ST_ROUTE);     // not on her way yet, or her link is gone
         if (link_moving(b) && !plans) {             // any touch while moving: she stops and looks at you, again = carry on
             eaten = true;
             tap_at = 0;
-            link_pause();
+            touch_pause();
             break;
         }
         // she's thinking about the next way: enough, also while something else moves her: the plan would set her off after this touch.
@@ -655,8 +674,8 @@ static void on_touch(lv_event_t *e)
         told = now;
         if (trip_n) { trip_end(); eaten = true; break; }
         if (asleep) { eaten = true; break; }        // this one only wakes her
-        press(hit(p));
-        drag = bar_at(p); }
+        if (t0 <= stood) { eaten = true; break; }   // read late: she has stopped since
+        if (!early(t0)) { press(hit(p)); drag = bar_at(p); } }
         /* fall through */
     case LV_EVENT_PRESSING:
         if (eaten) break;
@@ -679,16 +698,18 @@ static void on_touch(lv_event_t *e)
             drag = -1;
             break;
         }
+        int64_t up = touch_at();
         int dx = p.x - p0.x, dy = p.y - p0.y, ax = LV_ABS(dx), ay = LV_ABS(dy);
         if (open_ == S_BUBBLE && !eaten) {
             close_bubble();
             if (ax + ay < 30) { last_tap = 0; break; }
         }
-        if (eaten || now - t0 > 900) break;
-        if (ax + ay < 30 && now - t0 < 450) {
-            bool twice = now - last_tap < 380;
-            last_tap = twice ? 0 : now;
-            on_tap(p, twice);
+        if (eaten || up - t0 > 900) break;
+        if (ax + ay < 30 && up - t0 < 450) {
+            if (early(t0)) break;
+            bool twice = up - last_tap < 380;
+            last_tap = twice ? 0 : up;
+            on_tap(p, twice, t0);
         } else if (ay > 80 && ay > ax * 3 / 2) {
             if (dy < 0 && open_ == S_NONE) open_status();
             else if (dy > 0 && ((open_ >= S_STATUS && open_ <= S_THEME) || open_ == S_MENU || (open_ == S_SCREEN && screen == &SCREEN_HOTSPOT))) sheet_close();
@@ -705,6 +726,7 @@ static void on_touch(lv_event_t *e)
 void screens_redraw(void)
 {
     int64_t since = opened, end = deliver_end;
+    same = true;
     face_redraw();                                  // all 480 x 480, so the bubble, which is drawn with TH, too
     badge_colours();
     if (open_ == S_MENU) open_menu();
@@ -713,6 +735,8 @@ void screens_redraw(void)
     else if (open_ == S_DEBUG) open_debug();
     else if (open_ == S_DELIVERY) { open_delivery(true); deliver_end = end; }
     else if (open_ == S_SCREEN) { if (screen->draw) screen->draw(); else screen->open(); }
+    if (sheet) lv_obj_update_layout(sheet);         // a tap may be read before it's drawn: hit() needs the places
+    same = false;
     opened = since;
     touched = now_ms();                             // new colours are shown, not dimmed away
 }
@@ -724,6 +748,7 @@ static void tick(lv_timer_t *t)
     static int n;
     themes_draw_tick();
     int64_t now = now_ms();
+    watch_her(now);
     body_t b = link_body();
     uint8_t st = b.online ? b.state : 254;
     // "No WiFi" in the menu counts from here, open or not. No address and not on her own network = still looking
@@ -748,7 +773,10 @@ static void tick(lv_timer_t *t)
     }
     if (steer) { looks = true; face_look(-steer / 100.0f, 0); }
     else if (looks) { looks = false; face_look_auto(); }
-    if (tap_at && now - tap_at > 400) { tap_at = 0; if (b.online) link_send(CMD_TAP, 0); }
+    if (tap_at && now - tap_at > 400 && !touch_fingers()) {     // (a second one may still wait to be read)
+        tap_at = 0;
+        if (b.online) link_send(CMD_TAP, 0);
+    }
     face_battery(b.online && b.mv > 3000 ? battery_percent() : -1);
     trip_tick(now);
 
@@ -803,6 +831,7 @@ void screens_create(lv_obj_t *scr)
     touched = now_ms();
     lv_obj_add_flag(scr, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(scr, on_touch, LV_EVENT_ALL, NULL);
+    lv_display_add_event_cb(lv_obj_get_display(scr), on_drawn, LV_EVENT_REFR_READY, NULL);
     badge = box(scr, 28, 16, 120, 34, 0, TH.bg);
     lv_obj_set_style_bg_opa(badge, LV_OPA_TRANSP, 0);
     label(badge, 0, 8, "fifi", &inter_sb_22, TH.on_bg, 0);

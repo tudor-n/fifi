@@ -36,6 +36,7 @@ static int64_t last;        // ms: a finger was here
 static bool finger;         // there was one since the last tick, however short: the second starts when it's gone
 static bool many;           // more than one finger since it landed: somebody takes hold of her
 static int64_t ended = -OURS;       // ms: the last step was over
+static int64_t landed;      // ms: the last finger
 static int64_t now_ms(void) { return esp_timer_get_time() / 1000; }
 
 static void draw_mark(lv_event_t *e)        // an arrow's head, or the cross
@@ -128,6 +129,7 @@ static void drive_tap(int i, lv_point_t p)
     } else if (i >= 0) {
         if (i != arrow) sum = 0;
         stopped();
+        if (landed <= step_stopped()) { show(); return; }       // that one is over too
         arrow = i;
         bool more = sum + A[i].by <= A[i].most;
         if (more) sum += A[i].by;
@@ -138,25 +140,27 @@ static void drive_tap(int i, lv_point_t p)
 static bool drive_touch(void)
 {
     int64_t now = last = now_ms();
+    landed = touch_at();
     finger = true;
     many = touch_fingers() > 1;
     if (step_info().what == STEP_ON) {      // first of all
         step_stop();
-        link_pause();
+        touch_pause();
         follow(now);
         show();
         return true;
     }
     follow(now);
     body_t b = link_body();
-    bool late = now - ended < LATE;
+    bool late = landed - ended < LATE;
     // (the speed may be an old one while she says "fi?": then a tap is taken for one more stop)
     if (others(b, now) || (link_moving(b) && (b.speed || link_steer()))) return false;      // the frame stops her
     // the Pico still listens to sticks that are let go: the frame would take that for driving and this finger for a stop. Nothing goes
     // to her: it'd take the place of why she stopped, and she hears no knocks there
     if (link_moving(b)) { if (!late) touch_taps(); return true; }
-    if (!late) return false;                // she stands: a tap as on any screen
+    if (landed - ended >= OURS) return false;       // she stands: a tap as on any screen
     link_send(CMD_TOUCH, 0);
+    if (!late) touch_taps();
     return true;
 }
 static void drive_tick(void)
