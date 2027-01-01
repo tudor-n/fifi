@@ -10,3 +10,6 @@ bool store_map_nr_save(int i);              // slow (flash): only from map_task
 int store_old_map(uint8_t *out, int max);   // the older firmware's map: its length, 0 = none, or damaged, -1 = can't be read now. Read only
 bool store_settings_load(settings_t *s);    // false = nothing saved, or damaged
 void store_settings_save(settings_t s);     // slow (flash): only from map_task
+// ---- what's in her: load.c knows what it means ----
+bool store_load_read(void *b, int n);        // false = none, or another size
+bool store_load_save(const void *b, int n);  // slow (flash): only from map_task

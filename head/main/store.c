@@ -103,3 +103,26 @@ int store_old_map(uint8_t *out, int max)
     ESP_LOGI("store", "the old map, %u bytes%s", (unsigned)h[0], ok ? "" : ", is damaged");
     return ok ? (int)h[0] : 0;
 }
+
+// ---- what's in her (load.c), in one piece ----
+bool store_load_read(void *b, int n)
+{
+    nvs_handle_t h;
+    size_t k = n;
+    if (nvs_open("fifi", NVS_READONLY, &h) != ESP_OK) return false;
+    bool ok = nvs_get_blob(h, "load", b, &k) == ESP_OK && k == (size_t)n;
+    nvs_close(h);
+    return ok;
+}
+bool store_load_save(const void *b, int n)
+{
+    nvs_handle_t h;
+    esp_err_t e = nvs_open("fifi", NVS_READWRITE, &h);
+    if (e == ESP_OK) {
+        e = nvs_set_blob(h, "load", b, n);
+        if (e == ESP_OK) e = nvs_commit(h);
+        nvs_close(h);
+    }
+    ESP_LOGI("store", "what's in her %s", e == ESP_OK ? "saved" : "NOT saved");
+    return e == ESP_OK;
+}

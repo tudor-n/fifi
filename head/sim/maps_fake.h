@@ -45,6 +45,8 @@ static inline esp_err_t nvs_flash_init(void) { return 0; }
 #define nvs_close(h) (void)(h)
 #define nvs_get_str(h, k, s, n) ((void)(n), -1)
 #define nvs_set_str(h, k, s) (-1)
+#define nvs_get_blob(h, k, b, n) ((void)(b), (void)(n), -1)
+#define nvs_set_blob(h, k, b, n) ((void)(b), (void)(n), -1)
 esp_err_t nvs_get_u8(nvs_handle_t h, const char *key, uint8_t *v);
 esp_err_t nvs_set_u8(nvs_handle_t h, const char *key, uint8_t v);
 esp_err_t nvs_commit(nvs_handle_t h);
