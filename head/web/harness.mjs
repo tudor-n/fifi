@@ -49,10 +49,12 @@ export async function start(webPort, chromePort, fifi = "./mock.mjs") {
     const touch = (type, pts) => cdp("Input.dispatchTouchEvent", { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
     const mid = s => js(`(()=>{const b=document.querySelector(${JSON.stringify(s)}).getBoundingClientRect();return[b.x+b.width/2,b.y+b.height/2,b.width,b.height]})()`);
     const tap = async s => { const [x, y] = await mid(s); await touch("touchStart", [[x, y]]); await sleep(40); await touch("touchEnd", []); await sleep(350); };
+    // a second finger taps s while the first one stays at p
+    const second = async (p, s, hold = 60) => { const [x, y] = await mid(s); await touch("touchStart", [p, [x, y]]); await sleep(hold); await cdp("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [{ x, y, id: 1 }] }); await sleep(300); };
     const txt = s => js(`document.querySelector(${JSON.stringify(s)}).textContent`);
     await cdp("Runtime.enable"); await cdp("Page.enable"); await cdp("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
     await size(390, 844); await cdp("Page.navigate", { url: `http://localhost:${webPort}/` }); await sleep(1500);
-    return { cdp, js, size, shot, touch, mid, tap, txt };
+    return { cdp, js, size, shot, touch, mid, tap, second, txt };
   };
   const first = await phone(tabs.find(t => t.type === "page"));
   const another = async () => {

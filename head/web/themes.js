@@ -1,18 +1,18 @@
 // Her colour themes on the phone: the list (fills <main id="themes"> of page.html) and the editor for your own ones (<main id="tedit">).
 // Classic script, only Themes is global. When it's called it uses the page's S, T, ws, ask, link, running, words, el, cleanName,
-// slider, text, open, show and WHYNOT, and its classes. Her side: head/main/themes.c. A theme = a name and a six (theme.js).
+// slider, stopper, text, open, show and WHYNOT, and its classes. Her side: head/main/themes.c. A theme = a name and a six (theme.js).
 // Themes.open(): the list. update(): her state is new. back(): the phone's own back while the editor is open.
 // While the editor is open she wears what's in it ("t,try"). She drops that by herself 5 s after the last one, so it's said again and again.
 const Themes = (() => {
   "use strict";
   const ORDER = ["appy", "appy-mono", "fifi", "fifi-black", "system"], PARTS = ["Background", "Eyes", "Menus", "Buttons", "Accent", "Warnings"];
   const MOST = 8, FAILED = "Not saved. Try again", WORN = "Saved, but not in use yet. Try again", FULL = "8 of your own is the most. Delete one first", CODE = "That's no colour. Type one like #2EC4B6";
-  const GONE = "Deleted on another phone. Save makes it a new one", OTHER = "Changed on another phone. Save puts yours in its place", DIM = "Her eyes are hard to see on this background";
+  const GONE = "Deleted on another phone. Save makes it a new one", OTHER = "Changed on another phone. Save puts yours in its place", AGAIN = "Changed on another phone. Look again", DIM = "Her eyes are hard to see on this background";
   const LIST = `<style>
 #tgrid{flex:1;min-height:0;overflow-y:auto;margin-top:8px;scrollbar-width:none;display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));grid-auto-flow:dense;align-content:start;gap:8px}
 #tgrid .tile{position:relative;border-radius:16px;box-shadow:inset 0 0 0 1.5px var(--obstacle);background:var(--b);color:var(--w);min-width:0}
 #tgrid .tile.on{box-shadow:inset 0 0 0 3px var(--w)}
-#tgrid .use{display:grid;width:100%;height:116px;padding:14px 14px 12px;text-align:left;grid-template:30px 1fr auto/minmax(0,1fr) auto;align-items:end}
+#tgrid .use{display:grid;width:100%;height:116px;padding:14px 14px 12px;text-align:left;grid-template:30px 1fr auto/minmax(0,1fr) auto;column-gap:8px;align-items:end}
 #tgrid svg{width:46px;height:30px;grid-area:1/1}
 #tgrid .use span{grid-area:2/1/3/3;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #tgrid .dots{display:flex;gap:5px;grid-area:3/1;height:20px;align-items:center}
@@ -97,7 +97,7 @@ const Themes = (() => {
   const why = r => r === "full" ? FULL : WHYNOT[r] || WHYNOT.bad;
 
   // ---- the list ----
-  let openRow = null, naming = null, sure = 0, working = false, said = null, listFor = "";       // naming: what's typed for a new name
+  let openRow = null, seen = null, naming = null, sure = 0, working = false, said = null, listFor = "";       // seen: the theme its row was opened for. naming: what's typed for a new name
   const asking = () => sure > 0 && now() - sure < 3000;
   function tell(t) { said = { t, till: now() + 4000 }; update(); }
   async function job(f) {                                // something for her to do -> her answer
@@ -105,19 +105,26 @@ const Themes = (() => {
     working = true; said = null; update(); const a = await f(); working = false; update(); return a;
   }
   async function use(q) { const a = await job(() => ask("t,use," + q.id)); if (a.r !== "ok") { tell(why(a.r)); if (a.r === "bad") read().then(update); } }
+  // is it still the theme the row was opened for? Another phone may have changed it, or put a new one in its place -> it, or {r}
+  async function still(i) {
+    const list = await read(), q = list && list.find(q => q.i === i); if (!q) return { r: list ? "gone" : "lost" };
+    if (q.n === seen.n && q.c === seen.c) return q;
+    seen = q; return { r: "changed" };
+  }
   async function drop(i) {
-    const a = await job(() => ask("t,del," + i));
-    if (a.r !== "ok" && a.r !== "bad") { tell(why(a.r)); return; }                          // bad: it's gone already
+    const a = await job(async () => { const q = await still(i); return q.r ? q : ask("t,del," + i); });
+    if (a.r === "changed") { tell(AGAIN); return; }
+    if (!["ok", "bad", "gone"].includes(a.r)) { tell(why(a.r)); return; }                   // bad, gone: another phone was quicker
     openRow = null; read().then(update);
   }
   async function rename(i) {
     const n = cleanName(naming || "").trim(); if (!n) return;
     if (taken(n, i)) { tell("That name is taken"); return; }
     const a = await job(async () => {
-      const q = (await read())?.find(q => q.i === i); if (!q) return { r: own && ownWs === ws ? "gone" : "lost" };
+      const q = await still(i); if (q.r) return q;
       const a = await ask(`t,save,${i},${q.c},${n}`); await read(); return a;
     });
-    if (a.r === "ok") { openRow = naming = null; update(); } else if (a.r !== "gone") tell(a.r === "bad" ? "She can't use that name. Try another one" : why(a.r));
+    if (a.r === "ok") { openRow = naming = null; update(); } else if (a.r === "changed") tell(AGAIN); else if (a.r !== "gone") tell(a.r === "bad" ? "She can't use that name. Try another one" : why(a.r));
   }
   function tile(q) {
     const on = !!S && S.th === q.id, e = el("div", "tile" + (on ? " on" : "")), b = el("button", "use press", "", () => use(q)), dots = el("div", "dots");
@@ -126,7 +133,7 @@ const Themes = (() => {
     dots.append(...q.six.slice(2).map(c => { const d = el("i", ""); d.style.background = c; return d; }));
     b.append(el("span", "", q.n), dots); if (on) b.append(el("b", "", "in use")); e.append(b); e.dataset.id = q.id; b.setAttribute("aria-pressed", on);
     if (q.i === undefined) return [e];
-    const more = el("button", "more press", "…", () => { openRow = openRow === q.i ? null : q.i; naming = null; sure = 0; update(); });
+    const more = el("button", "more press", "…", () => { openRow = openRow === q.i ? null : q.i; seen = (own || []).find(t => t.i === openRow); naming = null; sure = 0; update(); });
     more.setAttribute("aria-label", "More for " + q.n); more.setAttribute("aria-expanded", openRow === q.i); e.append(more);
     return openRow === q.i ? [e, acts(q)] : [e];
   }
@@ -164,7 +171,7 @@ const Themes = (() => {
 
   // ---- the editor. o = the theme in it, null = closed ----
   // i: its place on her, null = a new one. six: its colours. start: as they were when it opened, base: as she has them.
-  // k: the part that's open. told: what she wears, at: since when. unsure: sent, but no answer came. fresh: another phone was at it, just noticed
+  // k: the part that's open. told: what she wears, at: since when. unsure: sent, but no answer came. kept: it did arrive. fresh: another phone was at it, just noticed
   let o = null;
   const hex = () => pack(o.six), changed = () => !!o && (o.busy || !!o.unsure || !!o.gone || hex() !== o.start);
   async function edit(i) {                               // null: a new one, from what's in use
@@ -180,17 +187,19 @@ const Themes = (() => {
     for (const b of all("#trows .part")) b.onclick = () => part(+b.dataset.k);
     open("tedit"); paint(); wear(o);
   }
-  // she wears it: at most 10 a second, the last one always, and every 2 s again. One at a time, so a slow link isn't flooded
+  // she wears it: at most 10 a second, the last one always, and every 2 s again. One at a time, so a slow link isn't flooded.
+  // Not while the phone is locked or shows something else: then she's back in the saved one
   function wear(me) {
     const t = setInterval(() => {
       if (o !== me) { clearInterval(t); return; }
       const h = hex(), n = now();
-      if (me.busy || me.flying || n - me.at < 100 || h === me.told && n - me.at < 2000) return;
+      if (document.hidden || me.busy || me.flying || n - me.at < 100 || h === me.told && n - me.at < 2000) return;
       me.at = n; me.flying = true;
       ask("t,try," + h).then(a => { me.flying = false; me.told = a.r === "lost" ? null : h; });
     }, 50);
   }
-  function pick(c, hsv) { o.six[o.k] = c; o.hsv[o.k] = hsv || toHsv(c, o.hsv[o.k]); o.note = ""; paint(); }
+  document.addEventListener("visibilitychange", () => { if (!o) return; if (document.hidden) ask("t,end"); else { o.told = null; o.at = 0; } });
+  function pick(c, hsv) { o.six[o.k] = c; o.hsv[o.k] = hsv || toHsv(c, o.hsv[o.k]); o.note = ""; o.kept = false; paint(); }
   const wrong = () => $("#thex")?.classList.contains("bad");
   function typed(e) {                                    // live: a whole code counts at once, anything else is marked and changes nothing
     const m = e.value.match(/^\s*#?([0-9a-f]{6})\s*$/i); e.classList.toggle("bad", !m); e.setAttribute("aria-invalid", !m);
@@ -198,7 +207,7 @@ const Themes = (() => {
   }
   function part(k) {
     if (o.busy) return;
-    $("#tpick")?.remove(); o.note = ""; o.k = o.k === k ? null : k;
+    const was = o.k; o.k = null; $("#tpick")?.remove(); o.note = ""; o.k = was === k ? null : k;
     if (o.k !== null) {
       const row = $(`#trows [data-k="${k}"]`).parentNode, p = el("div", ""); p.id = "tpick"; p.innerHTML = PICK; row.append(p);
       const f = $("#tfield"), i = $("#thex"); let id = null;
@@ -230,7 +239,8 @@ const Themes = (() => {
   }
   function drawEdit() {
     $("#tsave").disabled = o.busy; $("#tedit").classList.toggle("go", running());
-    text($("#tsay"), o.busy ? "Saving" : o.note || (o.gone ? GONE : link() ? "" : words()[0]));
+    text($("#tsay"), o.busy ? "Saving" : o.note || (o.gone ? GONE : !link() ? words()[0] : o.kept ? S.th === "own" + o.i ? "Saved" : WORN : ""));
+    if (o.k !== null) $("#thex").readOnly = o.busy;
   }
 
   // ---- saving ----
@@ -238,7 +248,7 @@ const Themes = (() => {
   function news() {
     if (!o) return;
     const u = o.unsure, sent = u && own.find(q => q.c === u.c && q.n === u.n && (o.i === null || q.i === o.i)); o.unsure = null;
-    if (sent) { o.i = sent.i; o.base = sent.c; }
+    if (sent) { o.i = sent.i; o.base = o.start = sent.c; o.gone = false; o.note = ""; o.kept = hex() === sent.c; }
     const q = own.find(q => q.i === o.i);
     if (o.i === null) { if (taken(o.name)) o.name = freeName(); }
     else if (!q || q.n !== o.name && q.c !== o.base) { o.i = null; o.gone = o.fresh = true; if (taken(o.name)) o.name = freeName(); }      // or its place has another one now
@@ -282,7 +292,7 @@ const Themes = (() => {
     if (changed()) question("Leave without saving?", [["Leave", out], ["Stay"]]); else out();
   }
 
-  const stops = () => { for (const b of all("[data-stop]")) b.onclick = () => say("s"); };
+  const stops = () => { for (const b of all("[data-stop]")) stopper(b); };
   function update() {
     if (!["themes", "tedit"].includes(scr)) return;
     if (scr === "themes" && !$("#tgrid")) { $("#themes").innerHTML = LIST; $("#tclose").onclick = () => history.back(); $("#tnew").onclick = () => edit(null); stops(); }

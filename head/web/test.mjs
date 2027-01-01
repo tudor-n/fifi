@@ -1,7 +1,7 @@
 // The phone page in a real (headless) Chrome with real touches, against mock.mjs:  node web/test.mjs OUTDIR
 import fs from "node:fs"; import path from "node:path"; import zlib from "node:zlib"; import { execFileSync } from "node:child_process"; import { fileURLToPath } from "node:url";
 import { start } from "./harness.mjs";
-const { her, got, asked, set, switchOn, book, wall, server, out, sleep, cdp, js, size, shot, touch, mid, tap, txt, check, errors, end } = await start(8124, 9333);
+const { her, got, asked, set, switchOn, book, wall, server, out, sleep, cdp, js, size, shot, touch, mid, tap, second, txt, check, errors, end } = await start(8124, 9333);
 check("home: ready, battery", await txt("#hbig") === "Ready when you are" && await txt("#batt") === "55%", await txt("#hbig"), await txt("#batt")); await shot("home");
 check("nothing sent to her by just looking", got.length === 0, got);
 // settings: volume and brightness (her side: head/main/net.c)
@@ -36,6 +36,12 @@ check("nothing sent to her by just looking", got.length === 0, got);
   for (const [w, h] of [[320, 568], [844, 340]]) { await size(w, h); await sleep(300); const [, y, , bh] = await mid("#sstop"); check(`  all of it on a ${w} x ${h} screen`, y - bh / 2 >= 0 && y + bh / 2 <= h && bh === 64, y, bh); if (h < 480) await shot("settings-stop-sideways"); }
   await size(390, 844); await sleep(300); got.length = 0; await tap("#sstop");
   check("  a tap sends s, she stops, it goes away", got.join() === "s" && her.st === 1 && await hid() === true, got, her.st);
+  // the other thumb on Stop while the first one holds a slider; and what comes under the finger when Stop goes away isn't pressed
+  { const [vx, vy] = await mid("#vol"); set({ x: 0, y: 0, h: 0, why: 0 }); await js(`say("r,1,0,0,300,0")`); await sleep(400); await touch("touchStart", [[vx, vy]]); got.length = 0; await second([vx, vy], "#sstop");
+    check("  Stop with a second finger while the first holds the volume: one s", got.filter(g => g === "s").length === 1 && her.st === 1, got, her.st); await touch("touchEnd", []); await sleep(1300); set({ vol: 70 });
+    await tap("#sclose"); set({ x: 0, y: 0, h: 0, why: 0 }); await js(`say("r,1,0,0,300,0")`); await sleep(400); got.length = 0; const [hx, hy] = await mid("#hstop");
+    await touch("touchStart", [[hx + 60, hy]]); await sleep(700); await touch("touchEnd", []); await sleep(400); check("  home: Stop works when it's touched, one s, Drive under the finger isn't pressed", got.join() === "s" && her.st === 1 && await js("scr") === "home", got, await js("scr"));
+    set({ x: 0, y: 0, h: 0, why: 0 }); await js(`say("r,1,0,0,300,0")`); await sleep(400); got.length = 0; await js(`document.querySelector("#hstop").focus()`); for (const type of ["keyDown", "keyUp"]) await cdp("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: type === "keyDown" ? "\r" : undefined }); await sleep(300); check("  from the keyboard too: one s", got.join() === "s", got); await tap("#toSet"); }
   set({ x: 0, y: 0, h: 0, why: 0 });
   await tap("#sclose"); check("Close goes home", await js("scr") === "home"); }
 await tap("#toDrive"); await sleep(300); await shot("drive-upright"); got.length = 0;
@@ -89,6 +95,9 @@ wall(300, -60, 320, 100, 2); wall(-140, -240, 700, -240, 3);
   const g = got.at(-1).split(",").map(Number), a = 3 * Math.PI / 18, f = 230 / k, l = 60 / k; check("  sent in the map's frame (she's turned 30 deg)", got.at(-1)[0] === "g" && Math.abs(g[2] - (f * Math.cos(a) - l * Math.sin(a))) < 3 && Math.abs(g[3] - (f * Math.sin(a) + l * Math.cos(a))) < 3, got.at(-1));
   await sleep(3500); check("  Stop while she drives", await txt("#run") === "Stop", await txt("#rbig")); await shot("send-going"); await sleep(9000); check("  there", await txt("#rbig") === "She's there", await txt("#rbig")); await shot("send-there");
   await tap("#run"); await sleep(1000); await tap("#run"); await sleep(300); check("  Stop is sent", got.at(-1) === "s" && her.nav === 6, got.at(-1));
+  // Stop held a bit: she stops at the touch, and the lift doesn't send her off again
+  got.length = 0; await tap("#run"); await sleep(900); { const [rx, ry] = await mid("#run"), on = await txt("#run"); got.length = 0; await touch("touchStart", [[rx, ry]]); await sleep(700); const at = got.join(); await touch("touchEnd", []); await sleep(500); check("  Stop held: s at the touch, the lift starts nothing", on === "Stop" && at === "s" && got.join() === "s" && her.nav === 6, on, at, got); }
+  await tap("#run"); await sleep(900); { got.length = 0; await touch("touchStart", [[mx, my]]); await second([mx, my], "#run"); check("  Stop with a second finger on the map", got.join() === "s" && her.nav === 6, got); await touch("touchEnd", []); await sleep(300); }
   set({ nav: 5, st: 5 }); await sleep(300); check("  gave up is said", await txt("#rbig") === "She gave up"); }
 set({ lost: 1, st: 1, nav: 0 }); await sleep(500); check("moved by hand: asks", await txt("#rbig") === "Where is she?" && await txt("#run") === "She's on A"); await shot("send-lost"); got.length = 0; await tap("#run"); await sleep(400); check("  on A", got[0] === "a,1,0" && her.x === 0 && await txt("#rbig") !== "Where is she?", got);
 check("New map isn't here any more", !(await txt("#chips")).includes("New map"), await txt("#chips"));

@@ -2,7 +2,7 @@
 //   node web/themes_test.mjs OUTDIR
 import fs from "node:fs"; import path from "node:path"; import { fileURLToPath } from "node:url";
 import { start, unread } from "./harness.mjs";
-const { her, got, asked, set, book, another, sleep, cdp, js, size, shot, touch, mid, tap, txt, check, errors, end } = await start(8132, 9342);
+const { her, got, asked, set, book, another, sleep, cdp, js, size, shot, touch, mid, tap, second, txt, check, errors, end } = await start(8132, 9342);
 const Theme = (await import("./theme.js"), globalThis.Theme), str = JSON.stringify;
 const hex = six => six.map(c => c.slice(1)).join(""), FIFI = Theme.six("fifi"), SUNSET = "2B1420FFD9B04A2436FF8800FFB347FF5A5A", MINT = "F4FFF900503CDDF5E8007A5A00A37AB04A00";
 const till = async (s, ms = 4000, on = js) => { for (let i = 0; i < ms / 50 && !(await on(s)); i++) await sleep(50); return on(s); };
@@ -13,7 +13,7 @@ const inUse = () => js(`[...document.querySelectorAll("#tgrid .tile.on")].map(e=
 const code = k => js(`document.querySelectorAll("#trows small")[${k}].textContent`), codes = async () => (await Promise.all([0, 1, 2, 3, 4, 5].map(code))).join("").replaceAll("#", "");
 const row = async k => { await js(`document.querySelector('#trows [data-k="${k}"]').scrollIntoView({block:"nearest"})`); await tap(`#trows [data-k="${k}"]`); };
 const type = async (s, t, enter) => { await js(`{const i=document.querySelector(${str(s)});i.focus();i.select()}`); await cdp("Input.insertText", { text: t }); if (enter) for (const q of ["keyDown", "keyUp"]) await cdp("Input.dispatchKeyEvent", { type: q, key: "Enter", code: "Enter", text: q === "keyDown" ? "\r" : undefined, windowsVirtualKeyCode: 13 }); await sleep(150); };
-const say = () => txt("#tsay"), note = () => txt("#tnote"), asks = () => js(`document.querySelector("#task").hidden?"":document.querySelector("#task .big").textContent`);
+const say = () => txt("#tsay"), note = () => txt("#tnote"), asks = () => js(`document.querySelector("#task")?.hidden!==false?"":document.querySelector("#task .big").textContent`);
 const answer = n => tap(`#task button:nth-child(${n})`), page = async () => (await js(`getComputedStyle(document.body).backgroundColor`)).match(/\d+/g).map(v => (+v).toString(16).padStart(2, "0")).join("").toUpperCase();
 // at(x, y): a spot in the field, 0..1 from the left and the top; beyond that it's outside
 const field = async () => { const [x, y, w, h] = await mid("#tfield"); return (a, b) => [x + w * (a - .5), y + h * (b - .5)]; };
@@ -42,8 +42,16 @@ await type("#tgrid input", `  Dawn "red", \\ and more than 16`); check("  16 let
 await type("#tgrid input", "Dawn, red", true); await sleep(300); check("  a good one: same colours, same place", sent().join() === `t,save,1,${SUNSET},Dawn, red` && (await names()).includes("Dawn, red") && !(await shown("#tgrid .acts")), got);
 check("  the one in use stays", her.th === "own4");
 await more("own1", "rename"); set({ themes: [{ i: 4, n: "Mint", c: MINT }] }); await sleep(500); check("deleted elsewhere while its name is typed: words, no error", await note() === "Deleted on another phone" && !(await shown("#tgrid form")), await note());
+// the row was opened for one theme, and another phone puts a different one in its place
+const swap = { i: 4, n: "Other", c: SUNSET };
+set({ themes: [{ i: 4, n: "Mint", c: MINT }] }); await sleep(500); await more("own4", "delete"); got.length = 0; set({ late: 250 }); await sleep(300); { const [x, y] = await mid("#tgrid [data-a=delete]"); set({ themes: [swap] }); await touch("touchStart", [[x, y]]); await touch("touchEnd", []); } await sleep(1300); set({ late: 0 }); await sleep(300);
+check("another theme in its place: Delete leaves it", !sent().some(g => g.startsWith("t,del")) && book().themes.length === 1 && await note() === "Changed on another phone. Look again", got, await note());
+for (let i = 0; i < 2; i++) if (await shown("#tgrid [data-a=delete]")) await tap("#tgrid [data-a=delete]"); await sleep(400); check("  asked again for that one: gone", book().themes.length === 0, got);
+set({ themes: [{ i: 4, n: "Mint", c: MINT }] }); await sleep(500); await more("own4", "rename"); await type("#tgrid input", "Mine"); got.length = 0; set({ themes: [swap] }); await sleep(400); await tap("#tgrid [data-a=save]"); await sleep(400);
+check("  Rename leaves it too, what's typed stays", !sent().some(g => g.startsWith("t,save")) && book().themes[0].n === "Other" && await js(`document.querySelector("#tgrid input")?.value`) === "Mine", got, await note());
+set({ th: "own4", themes: [{ i: 1, n: "Sunset", c: SUNSET }, { i: 4, n: "Mint", c: MINT }] }); await js(`document.querySelector("#tclose").click()`); await sleep(300); await tap("#toThemes"); await sleep(400);
 // delete
-set({ themes: [{ i: 1, n: "Sunset", c: SUNSET }, { i: 4, n: "Mint", c: MINT }] }); await sleep(500); got.length = 0;
+set({ themes: [{ i: 1, n: "Sunset", c: SUNSET }, { i: 4, n: "Mint", c: MINT }] }); await sleep(500); got.length = asked.length = 0;
 await more("own4", "delete"); check("delete asks once", sent().length === 0 && await txt("#tgrid [data-a=delete]") === "Sure? Tap again"); await tap("#tgrid [data-a=delete]"); await sleep(300);
 check("  the one in use deleted: back to appy", got.join() === "t,del,4" && her.th === "appy" && await inUse() === "appy" && !(await names()).includes("Mint"), got, her.th, await inUse()); check("  the list is asked for once or twice, not on and on", asked.filter(t => t === "t").length < 12, asked.length);
 await more("own1", "delete"); await sleep(3200); check("  not tapped again: it stays", await txt("#tgrid [data-a=delete]") === "Delete" && book().themes.length === 1); await more("own1");
@@ -95,14 +103,21 @@ await list(); await cdp("Page.reload"); await sleep(1500); await js("history.bac
 await list(); await tap("#tnew"); await sleep(200); check("the next one: Theme 2, from the one in use", await txt("#tedit .title") === "Theme 2" && await codes() === first, await txt("#tedit .title"), await codes()); await tap("#tback");
 // the phone dies while picking
 await more("own0", "edit"); await row(1); await type("#thex", "#112233"); await sleep(300); check("edit: she wears the change", book().trying?.slice(6, 12) === "112233"); check("  eyes hard to see: the warning, Save stays on", await txt("#tdim") === "Her eyes are hard to see on this background" && !(await js(`document.querySelector("#tsave").disabled`))); await shot("edit-dim");
-await cdp("Page.navigate", { url: "about:blank" }); await sleep(5400); check("the phone goes away: after 5 s the saved one is back", book().trying === null && book().themes[0].c === first); await cdp("Page.navigate", { url: "http://localhost:8132/" }); await sleep(1500); check("  and on the page", await page() === "203040", await page());
+got.length = 0; await js(`connect=()=>{}`); set({ drop: true }); await sleep(3000); check("  the link is gone: for now she keeps them", book().trying !== null && !got.includes("t,end")); await sleep(2400); check("the phone goes away: after 5 s the saved one is back", book().trying === null && book().themes[0].c === first); await cdp("Page.navigate", { url: "http://localhost:8132/" }); await sleep(1500); check("  and on the page", await page() === "203040", await page());
 // the link is lost
 await list(); await more("own0", "edit"); await row(3); await type("#thex", "#C0FFEE"); await sleep(200); got.length = 0; set({ silent: true }); await tap("#tsave"); await till(`document.querySelector("#tsay").textContent.startsWith("Not saved")`, 9000); await shot("edit-lost");
 check("no answer: Not saved. Try again, the colours stay", await say() === "Not saved. Try again" && await code(3) === "#C0FFEE" && book().themes[0].c === first, await say());
 set({ silent: false, drop: true }); await sleep(1800); check("  she's back: she wears them again by herself", book().trying?.slice(18, 24) === "C0FFEE", book().trying); await tap("#tsave"); await sleep(500); check("  and Save works", book().themes[0].c.slice(18, 24) === "C0FFEE" && await js("scr") === "themes", await js("scr"));
+// another tab in front, or the phone locked: she doesn't stay in colours that aren't saved
+{ await tap("#tnew"); await row(0); await type("#thex", "#123456"); await js("document.activeElement.blur()"); await sleep(400); const was = book().trying; got.length = 0;
+  const other = await fetch("http://127.0.0.1:9342/json/new?about:blank", { method: "PUT" }).then(r => r.json()); await till("document.hidden", 3000); await sleep(400); const n = tries().length, off = book().trying; await sleep(3000);
+  check("another tab in front: t,end, and no more tries", was.startsWith("123456") && await js("document.hidden") && sent().includes("t,end") && off === null && book().trying === null && tries().length === n, was, off, n, got);
+  const me = (await fetch("http://127.0.0.1:9342/json").then(r => r.json())).find(t => t.url.includes(":8132")); await fetch("http://127.0.0.1:9342/json/activate/" + me.id); await till("!document.hidden", 3000); await sleep(350);
+  check("  back: she wears them again at once", book().trying?.startsWith("123456") && await code(0) === "#123456", book().trying); await fetch("http://127.0.0.1:9342/json/close/" + other.id); await tap("#tback"); await answer(1); await sleep(300); }
 // saved, but the answer didn't come: no second one
-await tap("#tnew"); await row(4); await type("#thex", "#ABCDEF"); await sleep(400); set({ late: 500 }); await tap("#tsave"); for (let i = 0; i < 60 && book().themes.length < 2; i++) await sleep(25); set({ drop: true, late: 0 });
-await sleep(200); check("saved but the answer got lost: says Not saved", await say() === "Not saved. Try again" && book().themes.length === 2, await say(), book().themes); await sleep(1500); await tap("#tsave"); await sleep(600);
+await tap("#tnew"); await row(4); await type("#thex", "#ABCDEF"); await sleep(400); set({ late: 500 }); await tap("#tsave"); check("while it's being saved the code can't be changed", await js(`document.querySelector("#thex").readOnly`)); for (let i = 0; i < 60 && book().themes.length < 2; i++) await sleep(25); set({ drop: true, late: 0 });
+await sleep(200); check("saved but the answer got lost: says Not saved", await say() === "Not saved. Try again" && book().themes.length === 2, await say(), book().themes); await sleep(1700); check("  the link is back, and it did arrive: says so", await say() === "Saved", await say());
+await tap("#tback"); await sleep(300); check("  nothing left to ask", await asks() === "" && await js("scr") === "themes" && her.th === "own1", await asks()); if (await asks()) { await answer(1); await sleep(300); } await more("own1", "edit"); await tap("#tsave"); await sleep(600);
 check("  Save again: still one, in use", book().themes.length === 2 && her.th === "own1" && await js("scr") === "themes", book().themes, her.th);
 // full
 await fresh({ themes: Array.from({ length: 7 }, (_, i) => ({ i, n: "Mine " + i, c: SUNSET })) }); await tap("#tnew"); set({ themes: [...book().themes, { i: 7, n: "Mine 7", c: MINT }] }); await sleep(400); await tap("#tsave"); await sleep(400);
@@ -129,6 +144,16 @@ const go = async () => { set({ x: 0, y: 0, h: 0, why: 0 }); await js(`say("r,1,0
 check("she stands: no Stop", !(await shown("#themes [data-stop]"))); await go(); await shot("list-stop"); check("on a route: Stop on the list", await shown("#themes [data-stop]")); got.length = 0; await tap("#themes [data-stop]"); check("  a tap stops her", got.includes("s") && her.st === 1, got);
 await more("own0", "edit"); await row(0); const [, y0] = await mid("#tfield"); await type("#thex", "#FF0000"); await js("document.activeElement.blur()"); await go(); await shot("edit-stop");
 check("in the editor too, in its own red, and the field stays where it is", await shown("#tedit [data-stop]") && await red("#tedit [data-stop]") === "rgb(196, 37, 28)" && (await mid("#tfield"))[1] === y0, await red("#tedit [data-stop]"));
+check("  a thin ring gives it a shape on its own red", /rgb\(255, 255, 255\).*inset/.test(await js(`getComputedStyle(document.querySelector("#tedit [data-stop]")).boxShadow`)), await js(`getComputedStyle(document.querySelector("#tedit [data-stop]")).boxShadow`));
+await js(`say("s")`); await sleep(500);
+for (const [what, s] of [["the field", "#tfield"], ["the hue bar", "#thue"]]) {
+  // the finger drags for 3 s, she drives off after 1 s. Then the other thumb
+  await type("#thex", "#00C080"); await js("document.activeElement.blur()"); const [x, y, w] = await mid(s), p = i => [x + w * .4 * Math.sin(i / 8), y]; await touch("touchStart", [p(0)]); const t0 = Date.now(); let gone = 0, seen = 0, i = 0;
+  for (; Date.now() - t0 < 3000; i++) { await touch("touchMove", [p(i)]); if (!gone && Date.now() - t0 > 1000) { set({ x: 0, y: 0, h: 0, why: 0, st: 3 }); gone = Date.now(); } if (gone && !seen && await shown("#tedit [data-stop]")) seen = Date.now(); await sleep(12); }
+  check(`she drives off while a finger drags in ${what}: Stop within 500 ms`, seen && seen - gone < 500, seen && seen - gone); if (!seen) { await touch("touchEnd", []); await sleep(500); await touch("touchStart", [p(i)]); }
+  got.length = 0; await second(p(i), "#tedit [data-stop]"); check("  and a second finger on it: one s", got.filter(g => g === "s").length === 1, sent()); await touch("touchEnd", []); await sleep(300); set({ st: 1 });
+}
+await type("#thex", "#FF0000"); await js("document.activeElement.blur()"); await go();
 await tap("#tback"); await shot("edit-leave-stop"); got.length = 0; await tap("#tedit [data-stop]"); check("  also while it asks", sent().join() === "s" && her.st === 1 && await asks() !== "", got); await answer(1);
 
 // ---- small, and sideways ----
@@ -136,7 +161,7 @@ await fresh({ themes: [{ i: 0, n: "Sunset", c: SUNSET }, { i: 1, n: "Sixteen let
 for (const [w, h] of [[320, 568], [844, 390], [568, 320]]) {
   await size(w, h); await sleep(300); const at = `${w}x${h}`, inside = s => js(`[...document.querySelectorAll(${str(s)})].filter(e=>e.getClientRects().length).every(e=>{const r=e.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+.5&&r.top>=0&&r.bottom<=innerHeight+.5})`);
   await tap("#tclose"); await shot("settings-" + at); const s = await js(`(()=>{const q=[...document.querySelectorAll("#settings .title,#settings #toThemes,#settings .sl,#sclose")].map(e=>e.getBoundingClientRect());return q.every((a,i)=>a.bottom<=innerHeight&&q.every((b,j)=>i===j||a.right<=b.left||b.right<=a.left||a.bottom<=b.top||b.bottom<=a.top))})()`); check(at + ": Settings, nothing on top of each other", s);
-  await tap("#toThemes"); await shot("list-" + at); check("  the list's buttons are in sight", await inside("#themes .bar button,#tclose") && await js(`document.querySelector("#tgrid").scrollWidth<=document.querySelector("#tgrid").clientWidth`));
+  await tap("#toThemes"); await shot("list-" + at); check("  \"in use\" stands clear of the dots", await js(`(()=>{const t=document.querySelector("#tgrid .tile.on");return t.querySelector(".use b").getBoundingClientRect().left-t.querySelector(".dots i:last-child").getBoundingClientRect().right})()`) >= 8); check("  the list's buttons are in sight", await inside("#themes .bar button,#tclose") && await js(`document.querySelector("#tgrid").scrollWidth<=document.querySelector("#tgrid").clientWidth`));
   await go(); await tap("#tnew"); await row(5); await sleep(300); await shot("edit-" + at);
   check("  the editor: face, picker, Save and Stop all in sight", await inside("#tface,#tback,#tsave,#tedit [data-stop]") && await js(`(()=>{const a=document.querySelector("#trows").getBoundingClientRect();return["#tfield","#thue","#thex"].every(s=>{const r=document.querySelector(s).getBoundingClientRect();return r.top>=a.top-.5&&r.bottom<=a.bottom+.5&&r.height>=44})})()`), await js(`JSON.stringify(["#trows","#tfield","#thex","#tface"].map(s=>{const r=document.querySelector(s).getBoundingClientRect();return[s,r.top|0,r.bottom|0]}))`));
   await type("#thex", "#00FF00"); await js("document.activeElement.blur()"); await tap("#tback"); await shot("leave-" + at); check("  the question too", await inside("#task button")); await js(`say("s")`); await answer(1); await sleep(300);
