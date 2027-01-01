@@ -435,6 +435,7 @@ int main(int c, char **v)
     settings_sleep(false); run(600); tap(100, 430); check("  sleep off: the bar does nothing", settings_get().wait == 20 && !settings_get().sleep); settings_sleep(true);
     screens_command("auto"); run(500); settings_wait(1); run(200); run(55000); check("1 min: awake at 55 s", face_now() == FACE_IDLE); run(7000); check("  asleep at 62 s", face_now() == FACE_ASLEEP && light == 10);
     settings_wait(5); run(200); check("set longer on a phone: awake", face_now() == FACE_IDLE); run(290000); check("  5 min: awake just before", face_now() == FACE_IDLE); run(12000); check("  then asleep", face_now() == FACE_ASLEEP);
+    mapi.nav = NAV_GOING; run(200); check("sent somewhere from a phone: awake while she still thinks", face_now() == FACE_IDLE); run(310000); check("  and as long as that takes", face_now() == FACE_IDLE); mapi.nav = NAV_NONE; run(200);
     settings_wait(0); check("limits: 1", settings_get().wait == 1); settings_wait(99); check("  and 20", settings_get().wait == 20); settings_wait(3); tap(240, 240); run(900); screens_command("settings"); run(500);
     run(200000); check("  left open: closed, asleep", face_now() == FACE_ASLEEP); screens_command("auto"); body = (body_t){0}; run(500);
     saves = 0; us += 1100000; settings_tick(); us += 1100000; settings_tick(); settings_sleep(false); us += 1100000; settings_tick(); check("it's saved", saves >= 1 && !kept.sleep); settings_sleep(true);
