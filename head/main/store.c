@@ -49,6 +49,7 @@ bool store_settings_load(settings_t *s)
     if (nvs_open("fifi", NVS_READONLY, &h) != ESP_OK) return false;
     bool ok = nvs_get_u8(h, "vol", &v.volume) == ESP_OK && nvs_get_u8(h, "light", &v.light) == ESP_OK &&
               v.volume <= 100 && v.light >= 10 && v.light <= 100;
+    if (nvs_get_u8(h, "sleep", &v.sleep) != ESP_OK || v.sleep > 1) v.sleep = 1;      // saved by an older firmware: the other two still count
     nvs_close(h);
     if (ok) *s = v;
     return ok;
@@ -60,10 +61,11 @@ void store_settings_save(settings_t s)
     if (e == ESP_OK) {
         e = nvs_set_u8(h, "vol", s.volume);
         if (e == ESP_OK) e = nvs_set_u8(h, "light", s.light);
+        if (e == ESP_OK) e = nvs_set_u8(h, "sleep", s.sleep);
         if (e == ESP_OK) e = nvs_commit(h);
         nvs_close(h);
     }
-    ESP_LOGI("store", "volume %d, brightness %d %s", s.volume, s.light, e == ESP_OK ? "saved" : "NOT saved");
+    ESP_LOGI("store", "volume %d, brightness %d, sleep %d %s", s.volume, s.light, s.sleep, e == ESP_OK ? "saved" : "NOT saved");
 }
 
 // ---- her maps: which one she's on. The maps themselves: maps.c ----

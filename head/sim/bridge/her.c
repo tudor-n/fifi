@@ -94,6 +94,7 @@ static bool moving(void) { return link_moving(body); }
 settings_t settings_get(void) { return (settings_t){70, 80}; }
 void settings_volume(int p, bool s) {}
 void settings_light(int p) {}
+void settings_sleep(bool on) {}
 static int face_now(void) { return 0; }
 static int battery_percent(void) { return 55; }
 static const char *theme_name(void) { return "appy"; }

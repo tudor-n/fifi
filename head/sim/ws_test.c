@@ -77,9 +77,10 @@ void map_blind(bool on) { }
 bool map_go(int x, int y, uint8_t m) { note("go%d,%d ", x, y); return true; }
 bool map_same(void) { note("same "); return same; }
 int map_pack(uint8_t *o) { memset(o, 'M', MAP_PACK_MAX / 4); return 11; }
-settings_t settings_get(void) { return (settings_t){70, 80}; }
+settings_t settings_get(void) { return (settings_t){70, 80, 1}; }
 void settings_volume(int p, bool s) { note("vol%d,%d ", p, s); }
 void settings_light(int p) { note("light%d ", p); }
+void settings_sleep(bool on) { note("sleep%d ", on); }
 maps_r maps_save(const uint8_t *in, int len, int *i) { note("save%d ", len); if (say == M_OK) *i = 3; return say; }
 maps_r maps_line_save(const uint8_t *in, int len, int *s) { note("line%d ", len); if (say == M_OK) *s = 2; return say; }
 maps_r maps_use(int i) { note("use%d ", i); return say; }
@@ -183,6 +184,7 @@ int main(void)
     check("s stops her, as before", state("s", stop));
     now_us += 5000000;
     check("d, g, r, v, b as before", state("d,10,-5,1", "drive10,-5,1 ") && state("g,1,100,-50", "go100,-50 ") && state("r,1,0,0,10,10", "stop path2 ") && state("v,50,1", "vol50,1 ") && state("b,50", "light50 "));
+    check("z,1 and z,0: sleep when alone; nothing else", state("z,1", "sleep1 ") && state("z,0", "sleep0 ") && state("z,2", "") && state("z", ""));
     printf(bad ? "%d FAILED\n" : "all ok\n", bad);
     return bad != 0;
 }

@@ -119,7 +119,7 @@ int main(int c, char **v)
     lv_display_set_flush_cb(d, flush);
     lv_indev_t *in = lv_indev_create(); lv_indev_set_type(in, LV_INDEV_TYPE_POINTER); lv_indev_set_read_cb(in, rd);
     face_create(lv_screen_active()); screens_create(lv_screen_active());
-    settings_load(); check("nothing saved: 100 / 100", settings_get().volume == 100 && settings_get().light == 100);
+    settings_load(); check("nothing saved: 100 / 100, sleep on", settings_get().volume == 100 && settings_get().light == 100 && settings_get().sleep);
     run(1500); shot("idle");
     for (int i = 1; i < FACE_COUNT; i++) { screens_command(face_name(i)); run(i == FACE_ARRIVED ? 1500 : 1400); shot(face_name(i)); }
     body = (body_t){.online = true, .state = ST_UPDATE, .mv = 8000, .mood = 255}; run(1700); shot("asleep-battery");
@@ -229,8 +229,8 @@ int main(int c, char **v)
     }
     screens_command("auto"); run(2500); check("idle again after 3000 random touches", face_now() == FACE_IDLE);
     body = (body_t){0};
-    stored = true; kept = (settings_t){40, 70}; settings_load();
-    check("saved ones are loaded, the volume passed on", settings_get().volume == 40 && settings_get().light == 70 && vol_p == 40 && !vol_say);
+    stored = true; kept = (settings_t){40, 70, 0}; settings_load();
+    check("saved ones are loaded, the volume passed on", settings_get().volume == 40 && settings_get().light == 70 && !settings_get().sleep && vol_p == 40 && !vol_say);
     settings_volume(150, false); settings_light(3); check("limits", settings_get().volume == 100 && settings_get().light == 10);
     saves = 0; for (int i = 0; i < 30; i++) { settings_volume(i, false); us += 50000; settings_tick(); }
     check("dragging: told at once, not saved yet", vol_p == 29 && !vol_say && saves == 0);
@@ -243,6 +243,26 @@ int main(int c, char **v)
     settings_light(50); run(61000); int dim = light; tap(200, 240); run(200); check("a tap wakes a dimmed screen", dim == 30 && light == 50);
     BODY(.state = ST_IDLE); run(1000); tap(200, 240); tap(200, 240); run(900); check("menu open", face_now() == FACE_MENU);
     run(20500); check("an untouched menu goes away after 20 s", face_now() == FACE_IDLE); body = (body_t){0}; run(500);
+    // left alone: she sleeps (Settings, on or off)
+    settings_light(60); settings_sleep(false); BODY(.state = ST_IDLE); tap(200, 240); run(1000);
+    run(400000); check("sleep off: never, only dimmed", face_now() == FACE_IDLE && light == 30);
+    settings_sleep(true); tap(200, 240); run(170000); check("sleep on: not yet after 170 s", face_now() == FACE_IDLE && light == 30);
+    run(12000); check("  after 3 minutes: asleep, 10 %", face_now() == FACE_ASLEEP && light == 10); shot("asleep-alone");
+    run(60000); check("  she stays asleep", face_now() == FACE_ASLEEP && light == 10);
+    cmds = 0; tap(200, 240); run(900); check("a touch only wakes her: no tap passed on", face_now() == FACE_IDLE && light == 60 && sent(CMD_TAP) == 0 && sent(CMD_TOUCH) == 1);
+    tap(200, 240); run(900); check("  the next one is a tap again", sent(CMD_TAP) == 1);
+    run(182000); check("asleep again", face_now() == FACE_ASLEEP);
+    BODY(.state = ST_STOPPED); run(200); check("picked up: awake", face_now() == FACE_IDLE && light == 60);
+    run(100000); BODY(.state = ST_IDLE); run(85000); check("  calm again: asleep 3 minutes after that", face_now() == FACE_ASLEEP);
+    BODY(.state = ST_DRIVE, .speed = 100); run(200); check("driven off: awake at once", face_now() == FACE_DRIVING && light == 60);
+    run(300000); check("  never while she moves", face_now() == FACE_DRIVING && light == 60);
+    BODY(.state = ST_IDLE); run(182000); settings_sleep(false); run(200); check("switched off on a phone while asleep: awake", face_now() == FACE_IDLE);
+    settings_sleep(true); run(200); BODY(.state = ST_LOWBATT); run(200000); check("low battery: that face stays", face_now() == FACE_LOW);
+    BODY(.state = ST_IDLE); run(200); tap(200, 240); run(900); screens_command("settings"); run(500);
+    tap(240, 438); check("her screen: a tap on the row switches it off", !settings_get().sleep); run(600); shot("settings-sleep-off");
+    tap(240, 438); check("  and on", settings_get().sleep); swipe(240, 438, 150, 0); check("  a swipe over it doesn't", settings_get().sleep);
+    run(200000); check("  left open: closed, asleep", face_now() == FACE_ASLEEP); screens_command("auto"); body = (body_t){0}; run(500);
+    saves = 0; us += 1100000; settings_tick(); us += 1100000; settings_tick(); settings_sleep(false); us += 1100000; settings_tick(); check("it's saved", saves >= 1 && !kept.sleep); settings_sleep(true);
     settings_light(100); settings_volume(100, false);
     for (int i = 0; i < THEME_N; i++) {
         char f[40]; snprintf(f, 40, "theme %s", N[i]); screens_command(f); run(500);
