@@ -15,12 +15,14 @@ typedef struct {
     int bx, by;
     unsigned ver;           // goes up when the map or the way changes
     bool same_ok;           // map_same() is possible
+    bool has_dock, to_dock; // this map has a dock; the trip (now or the last one) goes into it
 } map_info_t;
 
 bool map_init(void);
 void map_feed(const body_t *b);                 // every new heartbeat of the body (link task)
 void map_tick(void);                            // ~10 x a second, own task: plans, may take 0.5 s
 bool map_go(int x, int y, uint8_t mode);        // B, mode 1 crawl, 2 normal (only over ground she already knows)
+bool map_dock(uint8_t mode);                    // into this map's dock: to a spot in front of it, the rest is firmware/dock.py
 void map_stop(void);
 bool map_load(const mapdef_t *d, const uint8_t *cells, int len);    // another map. cells: from map_pack_cells(), len 0 (or damaged) = nothing
                                                 // learned yet, -1 = can't be read. false = a trip is on (or no memory), nothing changed. Else

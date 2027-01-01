@@ -14,8 +14,8 @@ static int bad;
 static void check(const char *what, bool ok) { printf("%s %s\n", ok ? "ok  " : "FAIL", what); bad += !ok; }
 
 // ---- her code, fresh after every restart
-#define EACH(X) X(map_init) X(map_feed) X(map_tick) X(map_go) X(map_stop) X(map_put) X(map_info) X(map_pack_cells) X(map_worth_saving) \
-    X(mapdef_pack) X(mapdef_unpack) X(maps_start) X(maps_save) X(maps_use) X(maps_delete) X(maps_copy) X(maps_new_here) X(maps_put) \
+#define EACH(X) X(map_init) X(map_feed) X(map_tick) X(map_go) X(map_dock) X(map_stop) X(map_put) X(map_info) X(map_pack_cells) X(map_worth_saving) \
+    X(mapdef_pack) X(mapdef_unpack) X(maps_start) X(maps_save) X(maps_use) X(maps_delete) X(maps_copy) X(maps_new_here) X(maps_put) X(maps_put_dock) X(maps_dock_here) \
     X(maps_list) X(maps_get) X(maps_line_save) X(maps_line_delete) X(maps_lines) X(maps_state) X(maps_tick) X(rec_read) X(rec_write)
 #define X(f) typeof(&f) f;
 static struct { EACH(X) } h;
@@ -445,6 +445,13 @@ static void putting(void)
     check("put on A: she knows it", h.maps_put(0) == M_OK && !h.map_info().lost && h.map_info().x == -201 && h.map_info().y == 581 && h.map_info().h == -900);
     h.maps_use(i); run(1000);
     check("use of the map she's on: her place stays", !h.map_info().lost && h.map_info().x == -201);
+    // the dock
+    check("no dock on this map: can't be put in it", h.maps_put_dock() == M_BAD && !h.map_info().has_dock);
+    { uint16_t rev = h.maps_state().rev; unsigned lv = h.maps_state().lv; mapdef_t o; uint8_t id;
+      check("the dock is where she stands: saved like any change", h.maps_dock_here() == M_OK && h.map_info().has_dock && h.maps_state().rev == (uint16_t)(rev + 1) && h.maps_state().lv > lv && h.maps_state().unsaved && !h.map_info().lost);
+      check("  the spot is right", h.mapdef_unpack(buf, h.maps_get(i, buf), &o, &id, NULL, NULL) && o.has_dock && o.dock.x == -201 && o.dock.y == 581 && o.dock.h == -900);
+      quiet(); boot(); on(); check("  after a restart: still there, she's lost, put in it she isn't", h.map_info().lost && h.map_info().has_dock && h.maps_dock_here() == M_BAD && h.maps_put_dock() == M_OK && !h.map_info().lost && h.map_info().x == -201 && h.map_info().h == -900);
+      h.maps_use(0); run(3000); check("  another map has none", !h.map_info().has_dock); h.maps_use(i); run(3000); check("  and back", h.map_info().has_dock); h.maps_put(0); }
     mapdef_t d = desk("No start"); d.starts = 0;
     check("a map without a start point: saved, but not used", save(&d, 255, NULL, 0, &j) == M_OK && h.maps_use(j) == M_BAD);
     check("no such map", h.maps_use(9) == M_BAD && h.maps_use(-1) == M_BAD && h.maps_use(10) == M_BAD && h.maps_delete(9) == M_BAD && h.maps_copy(255) == M_BAD && !h.maps_get(-1, buf) && !h.maps_get(10, buf));
@@ -457,6 +464,10 @@ static void switched_on(void)
     mapdef_t d = {.starts = 1, .start = {{0, 500, 0}}, .name = "Floor"};
     fresh(); boot(); on(); quiet(); boot(); on();
     check("off and on, on \"My map\": she's at 0, 0, 0 as before", blank(0) && !h.map_info().lost && !h.map_info().x && !h.map_info().y && !h.map_info().h);
+    h.maps_dock_here(); quiet(); boot(); on();
+    check("  with a dock on it, nothing learned: lost, she may not be in it. Nothing sends her", blank(0) && h.map_info().has_dock && h.map_info().lost && !h.map_info().same_ok && !h.map_go(300, 0, 1) && !h.map_dock(1));
+    check("  put in it: she knows it", h.maps_put_dock() == M_OK && !h.map_info().lost && !h.map_info().x && !h.map_info().y);
+    fresh(); boot(); on(); quiet();
     tight = true; boot(); on();
     check("  no memory for it at the start: she's lost", h.map_info().lost && !h.map_info().same_ok && blank(0));
     int i = -1;

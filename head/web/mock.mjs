@@ -5,7 +5,7 @@ import http from "node:http"; import crypto from "node:crypto"; import fs from "
 import "./mapdef.js";
 const M = globalThis.MapDef, SH = [80, 59, 59], LETTERS = "ABCDEF";
 const dir = path.dirname(fileURLToPath(import.meta.url)), port = +process.argv[2] || 8123;
-export const her = { on: 1, st: 1, f: 0, mv: 7620, pc: 55, x: 0, y: 0, h: 0, v: 0, fr: 255, l: 0, r: 0, why: 0, tof: 1, busy: 0, no: 0, th: "appy", lost: 0, nav: 0, tr: 0, bx: 0, by: 0, ver: 1, vol: 100, li: 100, map: 0, rev: 0, lv: 0, learn: 1, kp: 0, sv: 0 };
+export const her = { on: 1, st: 1, f: 0, mv: 7620, pc: 55, x: 0, y: 0, h: 0, v: 0, fr: 255, l: 0, r: 0, why: 0, tof: 1, busy: 0, no: 0, th: "appy", lost: 0, nav: 0, tr: 0, bx: 0, by: 0, ver: 1, vol: 100, li: 100, map: 0, rev: 0, lv: 0, learn: 1, kp: 0, sv: 0, dk: 0, td: 0 };
 export const got = [], asked = [];             // what the phone sent: orders (text or a Buffer), and what it only asked for
 let d = [0, 0, 1], at = 0, route = null, silent = false, late = 0, edge = 500;
 // ---- her maps: m.cells = what she has learned there, m.trip = the cells that are only for this trip ----
@@ -13,7 +13,7 @@ const anyRev = () => crypto.randomInt(65536);      // a new map starts at a rand
 const blank = i => ({ i, learn: 1, rev: anyRev(), name: "My map", rects: [], lines: [], starts: { A: [0, 0, 0] }, dock: null, cells: new Map(), trip: new Set() });
 let maps = [blank(0)], cur = 0, lines = [], refuse = null, job = null, unsaved;
 const find = i => maps.find(m => m.i === i), here = () => find(cur), learned = m => m.cells.size || m.k ? 1 : 0;
-const tidy = () => { maps.sort((a, b) => a.i - b.i); lines.sort((a, b) => a.slot - b.slot); Object.assign(her, { map: cur, rev: here().rev, learn: here().learn }); };
+const tidy = () => { maps.sort((a, b) => a.i - b.i); lines.sort((a, b) => a.slot - b.slot); Object.assign(her, { map: cur, rev: here().rev, learn: here().learn, dk: here().dock ? 1 : 0 }); };
 const changed = () => { her.lv++; her.ver++; her.sv = 1; clearTimeout(unsaved); unsaved = setTimeout(() => her.sv = 0, 500); tidy(); };
 tidy();
 export const book = () => structuredClone({ maps: maps.map(({ cells, trip, ...m }) => ({ ...m, k: learned({ ...m, cells }) })), cur, lines, lv: her.lv });
@@ -50,10 +50,10 @@ const freeId = (used, n) => [...Array(n).keys()].find(i => !used.includes(i));
 const fit = (base, end) => { const c = [...base]; while ([...c, ...end].length > 16 || Buffer.byteLength(c.join("") + end) > 48) c.pop(); return c.join("") + end; };
 const taken = name => maps.some(m => m.name === name);
 const home = () => { her.x = her.y = her.h = 0; her.lost = 0; her.kp = 0; way = []; };      // she stands at 0,0,0 and knows it
-// Off and on again, by map.c's rule: she places herself only on a map that begins where she stands (nothing drawn or learned, no start point but A at 0,0,0)
+// Off and on again, by map.c's rule: she places herself only on a map that begins where she stands (nothing drawn or learned, no start point but A at 0,0,0, no dock)
 export const switchOn = () => {
   const m = here(); route = null; home(); Object.assign(her, { v: 0, st: 1, f: 0, why: 0, l: 0, nav: 0, tr: 0, ver: her.ver + 1 });
-  her.lost = +(m.rects.length + m.lines.length + learned(m) > 0 || JSON.stringify(m.starts) !== '{"A":[0,0,0]}');
+  her.lost = +!!(m.dock || m.rects.length + m.lines.length + learned(m) > 0 || JSON.stringify(m.starts) !== '{"A":[0,0,0]}');
 };
 const jobs = {                                                                     // one at a time, done 200 ms later
   u(i) { if (i !== cur) { cur = i; her.lost = 1; her.kp = 0; way = []; } },
@@ -121,6 +121,14 @@ function answer(t) {
     if (why) return no(why);
     her.lost = 0; her.ver++; return ok;
   }
+  if (t === "a,3") {                                                               // she stands in the dock
+    const why = cant() || (here().dock ? null : "bad"); if (why) return no(why);
+    [her.x, her.y, her.h] = here().dock; her.lost = 0; her.kp = 0; way = []; her.ver++; return ok;
+  }
+  if (t === "a,4") {                                                               // the dock is where she stands
+    const why = cant() || (her.lost ? "bad" : null); if (why) return no(why);
+    const m = here(); m.dock = [her.x, her.y, her.h].map(Math.round); m.rev = (m.rev + 1) & 65535; changed(); return ok;
+  }
   if (t[0] === "a") {                                                              // a,1,k: she stands on start point k. An old page's a,0 and a,1 are bad
     q = t.match(/^a,1,([0-5])$/);
     const at = q && here().starts[LETTERS[+q[1]]];
@@ -177,7 +185,11 @@ server.on("upgrade", (q, s) => {
         const q = t.split(",").slice(2).map(Number), a = her.h / 1800 * Math.PI, [x0, y0] = [her.x, her.y]; route = [];
         for (let i = 2; i < q.length; i += 2) route.push([x0 + q[i] * Math.cos(a) - q[i + 1] * Math.sin(a), y0 + q[i] * Math.sin(a) + q[i + 1] * Math.cos(a)]);
         her.st = 3; her.why = 0; }
-      else if (t[0] === "g") { const q = t.split(",").map(Number); her.nav = 1; her.tr = 0; [her.bx, her.by] = q.slice(2); her.why = 0; way = [[her.x, her.y], [(her.x + q[2]) / 2, (her.y + q[3]) / 2 + 160], [q[2], q[3]]]; her.ver++; setTimeout(() => { if (her.nav === 1) { route = way.slice(1); her.st = 3; } }, 500); }
+      else if (/^h,[12]$/.test(t)) {
+        const p = here().dock;
+        if (!p || her.lost) her.no = 1;
+        else { const a = p[2] / 1800 * Math.PI, o = [p[0] + 280 * Math.cos(a), p[1] + 280 * Math.sin(a)]; her.nav = 1; her.td = 1; her.tr = 0; [her.bx, her.by] = o; her.why = 0; way = [[her.x, her.y], o]; her.ver++; setTimeout(() => { if (her.nav === 1) { route = [o, p.slice(0, 2)]; her.st = 3; } }, 500); } }
+      else if (t[0] === "g") { her.td = 0; const q = t.split(",").map(Number); her.nav = 1; her.tr = 0; [her.bx, her.by] = q.slice(2); her.why = 0; way = [[her.x, her.y], [(her.x + q[2]) / 2, (her.y + q[3]) / 2 + 160], [q[2], q[3]]]; her.ver++; setTimeout(() => { if (her.nav === 1) { route = way.slice(1); her.st = 3; } }, 500); }
       else if (t[0] === "v") { const q = t.match(/^v,(\d+),[01]$/); if (q && q[1] <= 100) her.vol = +q[1]; }
       else if (t[0] === "b") { const q = t.match(/^b,(\d+)$/); if (q && q[1] >= 10 && q[1] <= 100) her.li = +q[1]; }
       else a = answer(t);

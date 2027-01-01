@@ -10,7 +10,7 @@ def say(*a):
 def hx(l): return " ".join("0x%02x" % x for x in l) or "nothing"
 led = Pin(25, Pin.OUT, value=1)
 def vb():
-    a = ADC(26); return sum(a.read_u16() for _ in range(64)) / 64 * 3.3 / 65535 * 147 / 47 * 1.048
+    a = ADC(26); return sum(a.read_u16() for _ in range(64)) / 64 * 3.3 / 65535 * 147 / 47 * 1.062
 S = []
 try:
     say("battery %.2f V" % vb())

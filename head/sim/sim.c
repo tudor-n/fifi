@@ -71,7 +71,7 @@ static void battery_checks(void)
     reads(0, true, 4000); reads(3000, true, 4000); check("0 and 3000 mV ignored", battery_percent() == -1);
     reads(7600, true, 500); check("the first reading shows at once", battery_percent() == 53);
     reads(7600, true, 2500); reads(7800, true, 500); check("then the average of 2", battery_percent() == 61);
-    static const int P[][2] = {{3001, 0}, {6500, 0}, {6917, 0}, {7200, 8}, {7400, 29}, {7600, 53}, {7800, 69}, {8000, 85}, {8210, 100}, {8400, 100}, {7300, 18}, {7856, 73}};
+    static const int P[][2] = {{3001, 0}, {6500, 0}, {7010, 0}, {7200, 8}, {7400, 29}, {7600, 53}, {7800, 69}, {8000, 85}, {8210, 100}, {8400, 100}, {7300, 18}, {7856, 73}};
     for (int i = 0; i < 12; i++) {
         char f[40]; int got = settled(P[i][0]); snprintf(f, 40, "%d mV = %d %% (%d)", P[i][0], P[i][1], got);
         check(f, got == P[i][1]);
@@ -87,6 +87,12 @@ static void battery_checks(void)
     reads(7500, true, 11000); check("then it glides", battery_percent() < was && battery_percent() > 41);
     reads(7500, true, 50000); check("70 s after: the new level", battery_percent() == 41);
     reads(0, true, 9000); reads(3000, true, 9000); check("still ignored later", battery_percent() == 41);
+    // the screen's own pull, as measured on her (battery.c): same charge, same %
+    battery_light(10); was = settled(7690);
+    battery_light(30); check("screen 10 -> 30 %: same %", abs(settled(7665) - was) <= 1);
+    battery_light(100); check("screen 100 %: same %", abs(settled(7445) - was) <= 1);
+    battery_light(10); reads(7445, true, 3500); check("dimmed, the Pico's reading still from before: not taken", abs(battery_percent() - was) <= 1);
+    check("  then back to the plain reading", abs(settled(7690) - was) <= 1);
 }
 static void battery_on_the_way(void)                   // the display restarted while she drives
 {

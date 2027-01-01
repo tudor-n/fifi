@@ -54,7 +54,7 @@ SPRINT_MAX_TRIM = 0.15
 SPRINT_MAX_S = 8.0                        # give up (stop) if it takes longer than this
 
 # ---- safety ----
-MIN_VBAT_REST = 6.6                       # Pico reading (reads ~5 % low): refuse to start below
+MIN_VBAT_REST = 6.6                       # Pico reading (reads ~6 % low): refuse to start below
 MIN_VBAT_LOAD = 6.2                       # Pico reading while driving, sustained 1 s -> stop
 MAX_TILT_G = 0.42
 TILT_HOLD = 0.25
@@ -470,7 +470,7 @@ class Fifi:
         self.flush_log()
 
     def vbat(self):
-        """Pico reading (real is ~1.048x)."""
+        """Pico reading (real is ~1.062x: meter 7.69 V, 1 Jan)."""
         return sum(self.adc.read_u16() for _ in range(16)) / 16 * 3.3 / 65535 * 147 / 47
 
     def stop(self):
@@ -509,7 +509,7 @@ class Fifi:
     def start(self, cal_s=2.0, tof=False):
         """tof=True: also set up the ToF guards (edge under a corner / obstacle in front -> SafetyStop)."""
         v = self.vbat()
-        self.log("battery %.2f V (Pico) ~%.2f V real" % (v, v * 1.048))
+        self.log("battery %.2f V (Pico) ~%.2f V real" % (v, v * 1.062))
         if v < MIN_VBAT_REST:
             raise SafetyStop("battery low (%.2f V Pico) - not driving" % v)
         self.imu = Imu()
