@@ -73,14 +73,10 @@ int main(int argc, char **argv)
         snprintf(w, sizeof w, "%s: as it was, words in the eyes' and the grey colour", ID[i]);
         check(w, !strcmp(id, ID[i]) && !memcmp(&t, TODAY[i], sizeof TODAY[i]) && t.on_surface == t.eye && t.on_bg == t.eye
               && t.muted_s == t.muted && !t.own);
-        snprintf(w, sizeof w, "  set by its name, TH and theme_name follow");
-        memset(&TH, 0, sizeof TH);
-        check(w, theme_set(ID[i]) && !memcmp(&TH, &t, sizeof t) && !strcmp(theme_name(), ID[i]));
         six_t s = theme_six(i), want;
         snprintf(w, sizeof w, "  its six");
         check(w, parse(SIX[i], &want) && !memcmp(&s, &want, sizeof s));
     }
-    check("a name that isn't: nothing changes", !theme_set("own9") && !strcmp(theme_name(), "system"));
 
     srand(1);
     int ok = 1;
@@ -101,7 +97,7 @@ int main(int argc, char **argv)
     check("all six the same grey, any grey", ok);
 
     // coloured words: in a built-in theme as they are, in an own one black or white where they couldn't be read
-    theme_set("appy");
+    theme_at(0, &TH);
     check("built in: a coloured word stays, whatever it's on", theme_word(0x101010, 0x101010) == 0x101010 && theme_word(TH.ok, TH.ok) == TH.ok);
     s = grey(0, 255); TH = theme_make(&s);
     check("own: 70 apart stays", theme_word(0x464646, 0x000000) == 0x464646 && theme_word(0x000000, 0x464646) == 0x000000);

@@ -1,45 +1,34 @@
 #include "store.h"
-#include <string.h>
 #include "esp_log.h"
 #include "esp_partition.h"
 #include "esp_rom_crc.h"
-#include "face.h"
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
 #include "nvs.h"
 #include "nvs_flash.h"
 
-static char want[16];
 void store_init(void)
 {
     esp_err_t e = nvs_flash_init();
     if (e == ESP_ERR_NVS_NO_FREE_PAGES || e == ESP_ERR_NVS_NEW_VERSION_FOUND) { nvs_flash_erase(); nvs_flash_init(); }
 }
-void store_theme_load(void)
+bool store_theme_load(char id[16])
 {
     nvs_handle_t h;
-    char s[16];
-    size_t n = sizeof s;
-    if (nvs_open("fifi", NVS_READONLY, &h) != ESP_OK) return;
-    if (nvs_get_str(h, "theme", s, &n) == ESP_OK) theme_set(s);
+    size_t n = 16;
+    if (nvs_open("fifi", NVS_READONLY, &h) != ESP_OK) return false;
+    bool ok = nvs_get_str(h, "theme", id, &n) == ESP_OK;
     nvs_close(h);
+    return ok;
 }
-static void save(void *a)                   // own task: flash is slow, the face mustn't wait for it
+bool store_theme_save(const char *id)
 {
     nvs_handle_t h;
     esp_err_t e = nvs_open("fifi", NVS_READWRITE, &h);
     if (e == ESP_OK) {
-        e = nvs_set_str(h, "theme", want);
+        e = nvs_set_str(h, "theme", id);
         if (e == ESP_OK) e = nvs_commit(h);
         nvs_close(h);
     }
-    ESP_LOGI("store", "theme %s %s", want, e == ESP_OK ? "saved" : "NOT saved");
-    vTaskDelete(NULL);
-}
-void store_theme_save(const char *name)
-{
-    strlcpy(want, name, sizeof want);
-    xTaskCreate(save, "save", 3072, NULL, 2, NULL);
+    return e == ESP_OK;
 }
 
 bool store_settings_load(settings_t *s)

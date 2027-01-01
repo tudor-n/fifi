@@ -10,6 +10,7 @@
 #include "map.h"
 #include "maps.h"
 #include "settings.h"
+#include "themes.h"
 
 // ---- what they need from ESP-IDF
 typedef int esp_err_t;
@@ -97,7 +98,15 @@ int maps_lines(uint8_t *o) { memset(o, 'L', MAPS_LINES_MAX); return MAPS_LINES_M
 maps_state_t maps_state(void) { return (maps_state_t){.cur = 4, .rev = 65535, .lv = 9, .learn = true, .unsaved = true}; }
 static int face_now(void) { return 1; }
 static int battery_percent(void) { return 50; }
-static const char *theme_name(void) { return "appy"; }
+static themes_state_t ts = {"appy", 0, ""};
+themes_state_t themes_state(void) { return ts; }
+static const char *hex(const six_t *c) { static char h[37]; for (int i = 0; i < 18; i++) sprintf(h + 2 * i, "%02x", c->c[i / 3][i % 3]); return h; }
+maps_r themes_use(const char *id) { note("t_use%s ", id); return say; }
+maps_r themes_try(const six_t *c) { note("try%s ", hex(c)); return say; }
+void themes_end(void) { note("end "); }
+maps_r themes_save(int i, const six_t *c, const char *name, int *to) { note("t_save%d,%s,%s ", i, hex(c), name); if (say == M_OK) *to = 5; return say; }
+maps_r themes_delete(int i) { note("t_delete%d ", i); return say; }
+int themes_list(char *o, int max) { memset(o, 't', max - 1); o[max - 1] = 0; return max - 1; }
 static const char *TAG = "net", *ip = "192.168.1.5";
 static bool log_unused(void) { return TAG && ip; }
 
@@ -161,6 +170,33 @@ int main(void)
     check("n,i: a map, or bad", text("n,2") && out_type == HTTPD_WS_TYPE_BINARY && out_n == MAPDEF_MAX && is("n,7", "", BAD) && is("n,-1", "", BAD));
     check("k: her lines, all of them", text("k") && out_type == HTTPD_WS_TYPE_BINARY && out_n == MAPS_LINES_MAX);
     check("m: what she has seen", text("m") && out_type == HTTPD_WS_TYPE_BINARY && out_n == 11);
+
+    #define SIX "0e1116EAF6F41E252D2EC4B62ec4b6FFB547"
+    #define LOW "0e1116eaf6f41e252d2ec4b62ec4b6ffb547"
+    check("t: the list of themes", text("t") && !did[0] && out_type == HTTPD_WS_TYPE_TEXT && out_n == THEMES_LIST_MAX - 1);
+    check("t,use", is("t,use,own3", "t_useown3 ", OK) && is("t,use,appy-mono", "t_useappy-mono ", OK));
+    check("t,try and t,end", is("t,try," SIX, "try" LOW " ", OK) && is("t,end", "end ", OK));
+    check("t,save: a new one, its number in the answer", is("t,save,255," SIX ",Sunset", "t_save255," LOW ",Sunset ", "{\"r\":\"ok\",\"i\":5}"));
+    check("  a comma and spaces in the name", is("t,save,3," SIX ", a, b ", "t_save3," LOW ", a, b  ", "{\"r\":\"ok\",\"i\":5}") && is("t,save,3," SIX ",", "t_save3," LOW ", ", "{\"r\":\"ok\",\"i\":5}"));
+    check("t,del", is("t,del,7", "t_delete7 ", OK));
+    static const char *const ODD[] = {"t,", "t,x", "tour", "t,use", "t,try", "t,try,", "t,try,0e1116", "t,try," SIX "0", "t,try," SIX ",", "t,try,0x" SIX, "t,try, e1116EAF6F41E252D2EC4B62ec4b6FFB547", "t,try,ge1116EAF6F41E252D2EC4B62ec4b6FFB547",
+        "t,end,1", "t,save", "t,save,255", "t,save,255,", "t,save,255," SIX, "t,save,255,0e1116,Sunset", "t,save,255," SIX "00,Sunset", "t,save,x," SIX ",Sunset", "t,save,," SIX ",Sunset", "t,del", "t,del,", "t,del,1x", "t,del,1,2"};
+    all = true;
+    for (size_t i = 0; i < sizeof ODD / sizeof ODD[0]; i++) if (!is(ODD[i], "", BAD)) { all = false; printf("     \"%s\": did \"%s\"\n", ODD[i], did); }
+    check("  anything else with t: bad, nothing done", all);
+    say = M_FULL; all = is("t,save,255," SIX ",Nine", "t_save255," LOW ",Nine ", "{\"r\":\"full\"}"); say = M_BAD; all = all && is("t,use,own7", "t_useown7 ", BAD) && is("t,del,7", "t_delete7 ", BAD); say = M_OK;
+    check("  refused: why, without a number", all);
+    body.state = ST_DRIVE; check("  while she drives too", is("t,try," SIX, "try" LOW " ", OK) && is("t,use,own3", "t_useown3 ", OK)); body.state = ST_IDLE;
+    check("state: a built-in theme", text("p") && strstr(out, "\"th\":\"appy\",\"tv\":0,\"tc\":\"\",\"lost\""));
+    ts = (themes_state_t){"own3", 4, "0E1116EAF6F41E252D2EC4B62EC4B6FFB547"};
+    check("  an own one", text("p") && strstr(out, "\"th\":\"own3\",\"tv\":4,\"tc\":\"0E1116EAF6F41E252D2EC4B62EC4B6FFB547\",\"lost\""));
+    body_t was = body;                          // every number as long as its type lets it be
+    body = (body_t){.online = true, .state = 200, .why = 200, .flags = 255, .x = INT16_MIN, .y = INT16_MIN, .h = INT16_MIN, .speed = INT32_MIN, .front = 200, .left = 200, .right = 200, .mv = 65535};
+    mi = (map_info_t){.lost = true, .same_ok = true, .has_dock = true, .to_dock = true};
+    mi.x = mi.y = mi.h = mi.bx = mi.by = INT32_MIN; mi.nav = 255; mi.tries = 255; mi.ver = UINT32_MAX; ts.id = "fifi-black"; ts.tv = UINT32_MAX;
+    check("  the longest one there can be fits", text("p") && out[out_n - 1] == '}' && out_n < WS_MAX - 100);
+    printf("     %d of %d bytes\n", out_n, WS_MAX);
+    body = was; mi = (map_info_t){0}; ts = (themes_state_t){"appy", 0, ""};
 
     static uint8_t big[70000];
     big[0] = 'D';

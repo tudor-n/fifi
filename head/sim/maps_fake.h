@@ -1,4 +1,4 @@
-// What maps.c, map.c and store.c need from ESP-IDF, played by maps_test.c
+// What maps.c, map.c, themes.c and store.c need from ESP-IDF, played by maps_test.c and themes_test.c
 #pragma once
 #include <stdbool.h>
 #include <stddef.h>
@@ -23,8 +23,6 @@ void t_lock(SemaphoreHandle_t m), t_unlock(SemaphoreHandle_t m);
 #define xSemaphoreCreateMutex() t_mutex()
 #define xSemaphoreTake(m, t) t_lock(m)
 #define xSemaphoreGive(m) t_unlock(m)
-#define xTaskCreate(f, ...) (void)(f)
-#define vTaskDelete(t) (void)(t)
 
 // memory: counted, and gone with a restart
 #define MALLOC_CAP_SPIRAM 0
@@ -43,8 +41,8 @@ static inline esp_err_t nvs_flash_init(void) { return 0; }
 #define nvs_flash_erase() (void)0
 #define nvs_open(name, mode, h) (*(h) = 1, 0)
 #define nvs_close(h) (void)(h)
-#define nvs_get_str(h, k, s, n) ((void)(n), -1)
-#define nvs_set_str(h, k, s) (-1)
+esp_err_t nvs_get_str(nvs_handle_t h, const char *key, char *v, size_t *n);
+esp_err_t nvs_set_str(nvs_handle_t h, const char *key, const char *v);
 esp_err_t nvs_get_u8(nvs_handle_t h, const char *key, uint8_t *v);
 esp_err_t nvs_set_u8(nvs_handle_t h, const char *key, uint8_t v);
 esp_err_t nvs_commit(nvs_handle_t h);

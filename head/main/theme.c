@@ -1,7 +1,6 @@
 #include "theme.h"
 #include <stddef.h>
 #include <stdlib.h>
-#include <string.h>
 
 static const struct { const char *name; theme_t t; } THEMES[THEME_N] = {
     {"appy",       {0x181816, 0xE8E6E6, 0x8E8E93, 0x2EC4B6, 0xFFB547, 0x242626, 0xE8E6E6, 0x181816, 0x2EC4B6, 0xE8E6E6, 0xE8E6E6, 0x8E8E93, 0}},
@@ -11,8 +10,6 @@ static const struct { const char *name; theme_t t; } THEMES[THEME_N] = {
     {"system",     {0x000000, 0xF5F5F7, 0x8E8E93, 0x64A8FF, 0xFFD60A, 0x1C1C1E, 0xF5F5F7, 0x000000, 0x64A8FF, 0xF5F5F7, 0xF5F5F7, 0x8E8E93, 0}},
 };
 theme_t TH;
-static int theme_i;
-const char *theme_name(void) { return THEMES[theme_i].name; }
 static uint32_t panel(uint32_t c)           // nearest colour the 16-bit panel can show (cutting off bits tints the greys)
 {
     int r = ((c >> 16) * 31 + 127) / 255, g = ((c >> 8 & 255) * 63 + 127) / 255, b = ((c & 255) * 31 + 127) / 255;
@@ -28,16 +25,6 @@ const char *theme_at(int i, theme_t *t)
     *t = THEMES[i].t;
     theme_panel(t);
     return THEMES[i].name;
-}
-bool theme_set(const char *n)
-{
-    for (int i = 0; i < THEME_N; i++) {
-        if (strcmp(n, THEMES[i].name)) continue;
-        theme_i = i;
-        theme_at(i, &TH);
-        return true;
-    }
-    return false;
 }
 
 // ---- six colours into a whole theme: whole numbers only, the same in web/theme.js ----

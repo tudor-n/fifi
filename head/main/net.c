@@ -36,6 +36,7 @@
 #include "maps.h"
 #include "screens.h"
 #include "settings.h"
+#include "themes.h"
 #include "bsp/esp-bsp.h"
 #include "mbedtls/md.h"
 #include "mbedtls/sha256.h"
@@ -413,6 +414,30 @@ static bool ws_maps(httpd_req_t *r, const char *s, uint8_t *big, esp_err_t *e)
     *e = ws_r(r, how, -1);          // an old page's "a,0" and "a,1" end here: bad, and nothing has happened
     return true;
 }
+// Her colour themes. "t" = the list; "t,use,ID"; "t,try,COLOURS" = show it, for 5 s from the last one; "t,end" = back; "t,save,I,COLOURS,NAME"
+// (I 255 = a new one); "t,del,I". COLOURS = the six, 36 hex digits. Also while she moves. big: as above. false = none of these
+static bool six_in(const char *s, six_t *c)
+{
+    if (strspn(s, "0123456789abcdefABCDEF") != 36) return false;
+    for (unsigned k = 0, v; k < 18; k++) { sscanf(s + 2 * k, "%2x", &v); c->c[k / 3][k % 3] = v; }
+    return true;
+}
+static bool ws_themes(httpd_req_t *r, const char *s, uint8_t *big, esp_err_t *e)
+{
+    int i, at = 0, to = -1;
+    char more;
+    six_t c;
+    maps_r how = M_BAD;
+    if (s[0] != 't') return false;
+    if (!s[1]) { *e = ws_send(r, HTTPD_WS_TYPE_TEXT, big, themes_list((char *)big, THEMES_LIST_MAX)); return true; }
+    if (!strncmp(s, "t,use,", 6)) how = themes_use(s + 6);
+    else if (!strncmp(s, "t,try,", 6)) { if (six_in(s + 6, &c) && !s[42]) how = themes_try(&c); }
+    else if (!strcmp(s, "t,end")) { themes_end(); how = M_OK; }
+    else if (sscanf(s, "t,save,%d,%n", &i, &at) == 1 && at) { if (six_in(s + at, &c) && s[at + 36] == ',') how = themes_save(i, &c, s + at + 37, &to); }
+    else if (sscanf(s, "t,del,%d%c", &i, &more) == 1) how = themes_delete(i);
+    *e = ws_r(r, how, to);
+    return true;
+}
 static esp_err_t h_ws(httpd_req_t *r)
 {
     static char s[WS_MAX + 1];                      // one server task: one at a time
@@ -444,7 +469,7 @@ static esp_err_t h_ws(httpd_req_t *r)
     }
     s[f.len] = 0;
     esp_err_t e;
-    if (ws_maps(r, s, big, &e)) return e;
+    if (ws_maps(r, s, big, &e) || ws_themes(r, s, big, &e)) return e;
     // "p" = just tell me; "d,throttle,steering,mode" (mode + 4 = safety off, + 8 * n = n * 20 mm/s); "s" = stop; "r,mode,x,y,x,y,..." in mm, from where she stands;
     // "g,mode,x,y" = find your own way there (map); "h,mode" = into the dock; "m" = what she has seen of the map, please (binary answer);
     // "v,0..100,0|1" = volume (1 = say it, not while she moves); "b,10..100" = brightness. Any phone may set both
@@ -486,13 +511,14 @@ static esp_err_t h_ws(httpd_req_t *r)
     map_info_t i = map_info();
     settings_t set = settings_get();
     maps_state_t m = maps_state();
+    themes_state_t t = themes_state();
     int n = snprintf(s, sizeof s,
                      "{\"on\":%d,\"st\":%d,\"f\":%d,\"mv\":%d,\"pc\":%d,\"x\":%d,\"y\":%d,\"h\":%d,\"v\":%d,\"fr\":%d,\"l\":%d,\"r\":%d,"
-                     "\"why\":%d,\"tof\":%d,\"busy\":%d,\"no\":%d,\"th\":\"%s\","
+                     "\"why\":%d,\"tof\":%d,\"busy\":%d,\"no\":%d,\"th\":\"%s\",\"tv\":%u,\"tc\":\"%s\","
                      "\"lost\":%d,\"nav\":%d,\"tr\":%d,\"bx\":%d,\"by\":%d,\"ver\":%u,\"vol\":%d,\"li\":%d,"
                      "\"map\":%d,\"rev\":%u,\"lv\":%u,\"learn\":%d,\"kp\":%d,\"sv\":%d,\"dk\":%d,\"td\":%d}",
                      k.online, k.state, face_now(), k.mv, k.mv > 3000 ? battery_percent() : -1, i.x, i.y, i.h, k.speed, k.front, k.left, k.right,
-                     k.why, k.flags & 1, !mine, refused, theme_name(), i.lost, i.nav, i.tries, i.bx, i.by, i.ver, set.volume, set.light,
+                     k.why, k.flags & 1, !mine, refused, t.id, t.tv, t.c, i.lost, i.nav, i.tries, i.bx, i.by, i.ver, set.volume, set.light,
                      m.cur, m.rev, m.lv, m.learn, i.lost && i.same_ok, m.unsaved, i.has_dock, i.to_dock);
     return ws_send(r, HTTPD_WS_TYPE_TEXT, s, n);
 }

@@ -6,6 +6,8 @@
 #include "rec.h"
 
 #define BIG 32768
+int  before_read(int id, uint8_t *out, int max);         // rec_before.c: the firmware without own themes
+bool before_write(int id, const uint8_t *data, int len);
 static uint8_t in[BIG + 16], out[BIG + 16];
 static int bad;
 static void check(const char *what, bool ok) { printf("%s %s\n", ok ? "ok  " : "FAIL", what); bad += !ok; }
@@ -94,7 +96,7 @@ static void basics(void)
     check("never written: 0", is(REC_DEF, 0, 0) && is(REC_CELLS + 9, 0, 0) && is(REC_LINE + 11, 0, 0));
     check("write, read back", put(REC_DEF, 1, 500) && is(REC_DEF, 1, 500));
     check("write again: the newest", put(REC_DEF, 2, 300) && is(REC_DEF, 2, 300) && put(REC_DEF, 3, 700) && is(REC_DEF, 3, 700));
-    check("most bytes that fit", rec_max(REC_DEF) == 8176 && rec_max(REC_CELLS) == 32752 && rec_max(REC_LINE) == 4080);
+    check("most bytes that fit", rec_max(REC_DEF) == 8176 && rec_max(REC_CELLS) == 32752 && rec_max(REC_LINE) == 4080 && rec_max(REC_THEME) == 4080);
     check("longer than that: false, old one kept", !put(REC_DEF, 4, rec_max(REC_DEF) + 1) && is(REC_DEF, 3, 700));
     check("negative length: false", !rec_write(REC_DEF, in, -1) && is(REC_DEF, 3, 700));
     check("too little room to read into: -1, nothing copied", (out[0] = 9, rec_read(REC_DEF, out, 699) == -1 && out[0] == 9));
@@ -166,13 +168,41 @@ static void full(void)
         for (int id = 0; id < REC_N; id++) wrote = put(id, round * 40 + id, rec_max(id)) && wrote;
         for (int id = 0; id < REC_N; id++) read = is(id, round * 40 + id, rec_max(id)) && read;
     }
-    check("all 32 at full size: written", wrote);
+    check("all 40 at full size: written", wrote);
     check("no overlap", read);
     bool old = true, above = true;
     for (int i = 0; i < FAKE_OLD; i++) old = old && fake_flash[i] == 0x5A;
     for (uint32_t i = at(REC_N - 1, 2); i < FAKE_SIZE; i++) above = above && fake_flash[i] == 0xFF;
     check("nothing below 0x10000 changed", old && !fake_old_touched);
     check("all within 4 MB, nothing past the last place", at(REC_N - 1, 2) <= FAKE_SIZE && above);
+}
+static void before(void)                                         // her maps and lines of today, and going back to that firmware
+{
+    const int OLD_N = 32, OLD_END = 0xF0000;
+    static uint8_t was[FAKE_SIZE];
+    bool ok = true;
+    fake_reset();
+    for (int round = 0; round < 2; round++)                      // both places of each: once the first is the newer one, once the second
+        for (int id = 0; id < OLD_N; id++) if (!round || id % 2) ok = before_write(id, fill(round * 40 + id, 300 + 7 * id), 300 + 7 * id) && ok;
+    ok = before_write(REC_LINE + 5, NULL, 0) && ok;              // one deleted
+    memcpy(was, fake_flash, FAKE_SIZE);
+    bool whole = true, none = true;
+    for (int id = 0; id < OLD_N; id++) whole = whole && is(id, id % 2 * 40 + id, id == REC_LINE + 5 ? 0 : 300 + 7 * id);
+    for (int id = REC_THEME; id < REC_N; id++) none = none && is(id, 0, 0);
+    check("written by the firmware before the themes: every record read whole", ok && whole);
+    check("  no themes yet, and looking changes nothing", none && !memcmp(was, fake_flash, FAKE_SIZE));
+    ok = true;
+    for (int round = 0; round < 3; round++) for (int id = REC_THEME; id < REC_N; id++) ok = put(id, round + id, rec_max(id)) && ok;
+    check("themes written, all full: nothing of that changed", ok && !memcmp(was, fake_flash, OLD_END));
+    whole = true;
+    for (int id = 0; id < OLD_N; id++) {
+        int n = before_read(id, out, sizeof out), len = id == REC_LINE + 5 ? 0 : 300 + 7 * id;
+        whole = whole && n == len && !memcmp(out, fill(id % 2 * 40 + id, len), len);
+    }
+    check("back to that firmware: it reads all of its own", whole);
+    for (int id = 0; id < OLD_N; id++) whole = before_write(id, fill(90 + id, 200), 200) && whole;
+    for (int id = REC_THEME; id < REC_N; id++) whole = whole && is(id, 2 + id, rec_max(id));
+    check("  and writes them without touching the themes", whole);
 }
 
 int main(void)
@@ -188,6 +218,7 @@ int main(void)
     wrap();
     unreadable();
     full();
+    before();
     printf(bad ? "%d FAILED\n" : "all ok\n", bad);
     return bad != 0;
 }

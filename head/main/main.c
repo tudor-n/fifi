@@ -14,6 +14,7 @@
 #include "screens.h"
 #include "settings.h"
 #include "store.h"
+#include "themes.h"
 #include "touch.h"
 
 static const char *TAG = "fifi";
@@ -25,6 +26,7 @@ static void map_task(void *arg)                 // plans her ways; keeps the map
         map_tick();
         if (!link_moving(link_body()) && map_info().nav != NAV_GOING) settings_tick();     // writing flash stalls the chip: not while she drives, it waits
         maps_tick();
+        themes_tick();
     }
 }
 
@@ -38,7 +40,7 @@ void app_main(void)
     }
     bsp_display_lock(0);
     store_init();
-    store_theme_load();
+    themes_start();
     settings_load();                             // before the link: her first "fifi" is already at this volume
     lv_obj_t *scr = lv_screen_active();
     face_create(scr);

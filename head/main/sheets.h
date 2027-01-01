@@ -22,6 +22,8 @@ typedef struct {
     void (*tick)(void);                 // every 60 ms while it's open
     void (*closed)(void);               // gone: by sheet_close(), another sheet, or low battery. Must not open a sheet
     bool (*touch)(void);                // finger down, before anything else. true = dealt with, that finger does nothing more
+    void (*draw)(void);                 // TH has changed (also under a finger, up to 16 x a second): a page with sheet_new() again, what was
+                                        // picked on it stays. NULL = open() does it
 } screen_t;
 extern const screen_t SCREEN_DRIVE, SCREEN_SEND;
 

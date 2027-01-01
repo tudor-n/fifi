@@ -18,6 +18,9 @@ bool blind;
 void map_blind(bool on) { blind = on; }
 #include "../main/screens.h"
 #include "../main/settings.h"
+#include "../main/rec.h"
+#include "../main/store.h"
+#include "../main/themes.h"
 int64_t us;
 int fingers; lv_point_t pt;
 body_t body;
@@ -40,7 +43,10 @@ static settings_t kept; static bool stored;
 bool store_settings_load(settings_t *s) { if (stored) *s = kept; return stored; }
 void store_settings_save(settings_t s) { kept = s; saves++; }
 static char saved[16];
-void store_theme_save(const char *n) { snprintf(saved, sizeof saved, "%s", n); }
+bool store_theme_load(char id[16]) { return false; }
+bool store_theme_save(const char *n) { snprintf(saved, sizeof saved, "%s", n); return true; }
+int rec_read(int id, uint8_t *out, int max) { return 0; }       // themes_test.c has the flash
+bool rec_write(int id, const uint8_t *data, int len) { return true; }
 static uint32_t ms(void) { return us / 1000; }
 static uint16_t fb[480 * 480];
 static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *p) { lv_display_flush_ready(d); }
@@ -164,6 +170,60 @@ static void frame_checks(void)
     }
     body = (body_t){0}; run(500);
 }
+// what's drawn: every object's place, colours and words, and what lies under them. Not the eyes: they blink as they like
+static unsigned look(lv_obj_t *o)
+{
+    lv_area_t a;
+    lv_obj_get_coords(o, &a);
+    bool words = lv_obj_check_type(o, &lv_label_class), on = lv_obj_get_style_bg_opa(o, 0), edge = lv_obj_get_style_border_width(o, 0);
+    const uint32_t v[] = {a.x1, a.y1, a.x2, a.y2, lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN), on ? lv_color_to_u32(lv_obj_get_style_bg_color(o, 0)) : 0,
+                          edge ? lv_color_to_u32(lv_obj_get_style_border_color(o, 0)) : 0, words ? lv_color_to_u32(lv_obj_get_style_text_color(o, 0)) : 0};
+    unsigned h = 5381;
+    for (size_t i = 0; i < sizeof v / sizeof v[0]; i++) h = h * 33 ^ v[i];
+    for (const char *s = words ? lv_label_get_text(o) : ""; *s; s++) h = h * 33 ^ (uint8_t)*s;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) h = h * 33 ^ look(lv_obj_get_child(o, i));
+    return h;
+}
+static uint16_t px(uint32_t c) { return (c >> 19) << 11 | (c >> 10 & 63) << 5 | (c >> 3 & 31); }
+static int anew;                                        // the probe's own draw()
+static void probe_draw(void) { anew++; probe_open(); }
+static const screen_t PROBE3 = {.open = bare_open, .draw = probe_draw};
+static void theme_checks(void)                          // the theme changes from a phone while something is open
+{
+    static const char *const OPEN[] = {"close", "menu", "status", "settings", "themes", "debug", "delivery"};
+    six_t six = {{{0xF0, 0xF4, 0xFF}, {0x20, 0x30, 0x80}, {0xC8, 0xD0, 0xE8}, {0xA0, 0x20, 0x60}, {0x10, 0x90, 0x50}, {0xD0, 0x40, 0x10}}};
+    idle_body(); screens_command("auto"); run(2500);
+    for (int i = 0; i < 7; i++) {
+        char w[80], f[40];
+        screens_command("theme appy"); run(200); screens_command(OPEN[i]); run(600);
+        unsigned was = look(lv_screen_active());
+        face_t f0 = face_now();
+        themes_try(&six); run(70);
+        uint16_t bg = fb[470 * 480 + 470];
+        run(600); snprintf(f, sizeof f, "try-%s", OPEN[i]); shot(f);
+        unsigned here = look(lv_screen_active());
+        screens_command(OPEN[i]); run(600);             // opened in the new colours: that's how it has to look
+        bool same = i == 6 || here == look(lv_screen_active());                 // (its seconds run on)
+        snprintf(w, sizeof w, "a theme is tried, open: %s", OPEN[i]);
+        check(w, same && here != was && face_now() == f0 && TH.own && (bg == px(TH.bg) || i == 6));
+        themes_end(); run(600); snprintf(w, sizeof w, "  over: as it was");
+        check(w, i == 6 || look(lv_screen_active()) == was);
+    }
+    screens_command("delivery"); run(10000); themes_try(&six); run(300); themes_end(); run(300);
+    check("her countdown goes on", find(lv_screen_active(), "0:20")); screens_command("auto"); run(600);
+    screens_command("menu"); for (int i = 0; i < 12; i++) { six.c[1][0]++; themes_try(&six); run(1500); } check("the menu stays while a phone picks colours", find(lv_screen_active(), "Drive"));
+    themes_end(); run(21000); check("  and then goes away as always", !find(lv_screen_active(), "Drive"));
+    pt.x = 240; pt.y = 216; screens_command("settings"); run(300); fingers = 1; run(200); themes_try(&six); run(200); pt.x = 400; run(100); fingers = 0; run(100);
+    check("a finger on a bar keeps it", settings_get().volume == 85 && find(lv_screen_active(), "85 %")); settings_volume(100, false); screens_command("auto"); run(300);
+    pt.x = 90; pt.y = 240; probe_open(); run(300); pr.opens = pr.closes = pr.taps = 0; fingers = 1; run(100); themes_end(); run(100); fingers = 0; run(100);
+    check("a new screen: opened again in them, not closed, the finger still taps", pr.opens == 1 && !pr.closes && pr.taps == 1); sheet_close(); run(300);
+    sheet_new(&PROBE3, FACE_NONE); run(100); themes_try(&six); run(200); check("  with a draw() of its own: that one", anew == 1); sheet_close();
+    themes_end(); run(61000); settings_light(100); run(100); run(61000); check("dimmed", light == 30);
+    themes_try(&six); run(200); check("  a new colour wakes her", light == 100); run(1000); bool there = TH.own && fb[470 * 480 + 470] == px(TH.bg);
+    run(5000); check("the phone has gone: her own colours after 5 s", there && fb[470 * 480 + 470] == px(TH.bg) && !TH.own);
+    screens_command("tour"); themes_try(&six); run(200); check("the demo's words too", lv_color_eq(lv_obj_get_style_text_color(find(lv_screen_active(), "demo"), 0), lv_color_hex(TH.caution)) && TH.own);
+    themes_end(); screens_command("auto"); screens_command("theme appy"); run(600); body = (body_t){0}; run(500);
+}
 static void finger(int x, int y, int t) { pt.x = x; pt.y = y; fingers = 1; run(t); }
 static void lift(void) { fingers = 0; run(60); }
 static bool booped(void) { return face_now() == FACE_BOOP_L || face_now() == FACE_BOOP_R; }
@@ -286,7 +346,7 @@ int main(int c, char **v)
     lv_display_set_buffers(d, fb, NULL, sizeof fb, LV_DISPLAY_RENDER_MODE_DIRECT);
     lv_display_set_flush_cb(d, flush);
     lv_indev_t *in = lv_indev_create(); lv_indev_set_type(in, LV_INDEV_TYPE_POINTER); lv_indev_set_read_cb(in, rd);
-    face_create(lv_screen_active()); screens_create(lv_screen_active());
+    themes_start(); face_create(lv_screen_active()); screens_create(lv_screen_active());
     settings_load(); check("nothing saved: 100 / 100", settings_get().volume == 100 && settings_get().light == 100);
     run(1500); shot("idle");
     for (int i = 1; i < FACE_COUNT; i++) { screens_command(face_name(i)); run(i == FACE_ARRIVED ? 1500 : 1400); shot(face_name(i)); }
@@ -310,6 +370,7 @@ int main(int c, char **v)
     for (int i = 1; i <= THEME_N; i++) {
         int k = i % THEME_N; char f[40];
         tap(120 + 228 * (k % 2), 190 + 112 * (k / 2)); run(900);
+        themes_tick();
         check(N[k], !strcmp(theme_name(), N[k]) && !strcmp(saved, N[k]) && face_now() == FACE_STATUS);
         snprintf(f, 40, "themes-%s", N[k]); shot(f);
     }
@@ -426,6 +487,7 @@ int main(int c, char **v)
     again_checks();
     free_checks();
     why_checks();
+    theme_checks();
     screens_command("auto"); body = (body_t){0}; run(2500);
     sim_drive();
     sim_send();

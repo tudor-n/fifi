@@ -11,7 +11,7 @@
 #include "map.h"
 #include "settings.h"
 #include "sheets.h"
-#include "store.h"
+#include "themes.h"
 #include "touch.h"
 #include "lvgl_private.h"          // clip area, for the countdown ring
 
@@ -293,12 +293,6 @@ static void open_theme(void)
         set_btn(i, b, t.bg);
     }
 }
-static void pick_theme(const char *name)
-{
-    if (!theme_set(name)) return;
-    store_theme_save(name);
-    face_redraw();
-}
 static void open_status(void)
 {
     static const char *T[3] = {"Bottle", "Lift", "Safety"};
@@ -406,6 +400,11 @@ static show_t trip[10];
 static int trip_n, trip_i;
 static int64_t show_t0;
 static bool tour;
+static void badge_colours(void)
+{
+    lv_obj_set_style_text_color(lv_obj_get_child(badge, 0), C(TH.eye), 0);
+    lv_obj_set_style_text_color(lv_obj_get_child(badge, 1), C(TH.caution), 0);
+}
 static void badge_show(bool on) { if (on) lv_obj_remove_flag(badge, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(badge, LV_OBJ_FLAG_HIDDEN); }
 static void trip_end(void) { trip_n = 0; tour = false; badge_show(false); face_set(FACE_IDLE); }
 static void trip_begin(const show_t *s, int n)
@@ -413,8 +412,7 @@ static void trip_begin(const show_t *s, int n)
     sheet_close();
     memcpy(trip, s, n * sizeof *s);
     trip_n = n; trip_i = 0; show_t0 = now_ms(); tour = false;
-    lv_obj_set_style_text_color(lv_obj_get_child(badge, 0), C(TH.eye), 0);
-    lv_obj_set_style_text_color(lv_obj_get_child(badge, 1), C(TH.caution), 0);
+    badge_colours();
     badge_show(true);
     face_set(trip[0].f);
 }
@@ -488,7 +486,7 @@ static void on_tap(lv_point_t p, bool twice)
         int i = tab_at(p.x);
         if (i >= 0) { if (i != open_ - S_STATUS) open_tab(i); return; }
     }
-    if (open_ == S_THEME && h >= 0) { theme_t t; pick_theme(theme_at(h, &t)); open_theme(); return; }
+    if (open_ == S_THEME && h >= 0) { theme_t t; themes_use(theme_at(h, &t)); open_theme(); return; }
     if (open_ != S_NONE) return;
     tap_at = 0;
     if (twice) { if (link_body().online) open_menu(); else open_bubble(); return; }
@@ -566,6 +564,20 @@ static void on_touch(lv_event_t *e)
     default: break;
     }
 }
+// A sheet's colours are in its objects: it's made anew, where it was
+void screens_redraw(void)
+{
+    int64_t since = opened, end = deliver_end;
+    face_redraw();                                  // all 480 x 480, so the bubble, which is drawn with TH, too
+    badge_colours();
+    if (open_ == S_MENU) open_menu();
+    else if (open_ >= S_STATUS && open_ <= S_THEME) open_tab(open_ - S_STATUS);
+    else if (open_ == S_DEBUG) open_debug();
+    else if (open_ == S_DELIVERY) { open_delivery(true); deliver_end = end; }
+    else if (open_ == S_SCREEN) { if (screen->draw) screen->draw(); else screen->open(); }
+    opened = since;
+    touched = now_ms();                             // new colours are shown, not dimmed away
+}
 // follows the body, the clock and three fingers
 static void tick(lv_timer_t *t)
 {
@@ -573,6 +585,7 @@ static void tick(lv_timer_t *t)
     static int64_t three;
     static bool held;
     static int n;
+    themes_draw_tick();
     int64_t now = now_ms();
     body_t b = link_body();
     uint8_t st = b.online ? b.state : 254;
@@ -655,7 +668,7 @@ bool screens_command(const char *c)
         int i = 0;
         while (i < THEME_N && strcmp(c + 6, theme_at(i, &t))) i++;
         if (i == THEME_N) return false;
-        trip_end(); sheet_close(); pick_theme(c + 6);
+        trip_end(); sheet_close(); themes_use(c + 6);
         return true;
     }
     if (f >= 0) { trip_end(); sheet_close(); face_set(f); return true; }

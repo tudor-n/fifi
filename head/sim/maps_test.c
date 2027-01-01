@@ -29,7 +29,8 @@ static body_t body;
 body_t link_body(void) { return body; }
 void link_send(uint8_t c, uint8_t a) { if (c == CMD_STOP) body.state = ST_IDLE; }
 bool link_path(const int16_t (*xy)[2], int n, uint8_t mode) { return true; }
-bool theme_set(const char *name) { return false; }
+esp_err_t nvs_get_str(nvs_handle_t n, const char *key, char *v, size_t *len) { return ESP_FAIL; }      // themes_test.c has the themes
+esp_err_t nvs_set_str(nvs_handle_t n, const char *key, const char *v) { return ESP_FAIL; }
 static bool moving(void) { return link_moving(body) || h.map_info().nav == NAV_GOING; }
 
 // ---- rules every call has to keep, whatever the test is about

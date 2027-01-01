@@ -363,7 +363,6 @@ static void tick(lv_timer_t *t)
 
 void face_create(lv_obj_t *scr)
 {
-    theme_set(theme_name());                 // appy, or the saved one
     lv_obj_set_style_bg_color(scr, lv_color_hex(TH.bg), 0);
     lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
     for (int i = 0; i < 2; i++) mask_new(&eye_m[i], MW, MH);

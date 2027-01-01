@@ -13,6 +13,7 @@
 #include "map.h"
 #include "maps.h"
 #include "settings.h"
+#include "themes.h"
 
 // ---- what her code needs around it: a clock, memory, one task
 int64_t esp_timer_get_time(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000000LL + t.tv_nsec / 1000; }
@@ -26,7 +27,10 @@ static int nvs_map = -1;
 esp_err_t nvs_get_u8(nvs_handle_t n, const char *key, uint8_t *v) { if (strcmp(key, "map") || nvs_map < 0) return ESP_FAIL; *v = nvs_map; return ESP_OK; }
 esp_err_t nvs_set_u8(nvs_handle_t n, const char *key, uint8_t v) { if (!strcmp(key, "map")) nvs_map = v; return ESP_OK; }
 esp_err_t nvs_commit(nvs_handle_t n) { return ESP_OK; }
-bool theme_set(const char *name) { return false; }
+static char nvs_theme[16];
+esp_err_t nvs_get_str(nvs_handle_t n, const char *key, char *v, size_t *len) { if (strcmp(key, "theme") || !nvs_theme[0]) return ESP_FAIL; strcpy(v, nvs_theme); return ESP_OK; }
+esp_err_t nvs_set_str(nvs_handle_t n, const char *key, const char *v) { if (!strcmp(key, "theme")) strcpy(nvs_theme, v); return ESP_OK; }
+void screens_redraw(void) {}                        // no screen here
 
 // ---- her body, 3 x as fast as she really is: x, y, h (degrees) on the desk, and what she thinks of it herself
 #define FAST 300.0
@@ -96,7 +100,6 @@ void settings_volume(int p, bool s) {}
 void settings_light(int p) {}
 static int face_now(void) { return 0; }
 static int battery_percent(void) { return 55; }
-static const char *theme_name(void) { return "appy"; }
 static const char *TAG = "net", *ip = "";
 #include "net_ws.inc"
 
@@ -113,21 +116,23 @@ static void ask(const char *s, const char *file)
                        at.x, at.y, at.h, i.x, i.y, i.h, i.lost, i.nav, m.cur, body.state, edges, fell, m.unsaved));
     if (strcmp(s, "off")) return;
     FILE *f = fopen(file, "wb");
-    exit(!f || !fwrite(fake_flash, FAKE_SIZE, 1, f) || !fwrite(&nvs_map, sizeof nvs_map, 1, f) || fclose(f));
+    exit(!f || !fwrite(fake_flash, FAKE_SIZE, 1, f) || !fwrite(&nvs_map, sizeof nvs_map, 1, f) || !fwrite(nvs_theme, sizeof nvs_theme, 1, f) || fclose(f));
 }
 int main(int argc, char **argv)
 {
     static uint8_t in[65536], h[4];
     fake_reset(); srandom(time(NULL)); setvbuf(stdin, NULL, _IONBF, 0);
     FILE *f = argc > 1 ? fopen(argv[1], "rb") : NULL;
-    if (f) { if (!fread(fake_flash, FAKE_SIZE, 1, f) || !fread(&nvs_map, sizeof nvs_map, 1, f)) return 1; fclose(f); }
+    if (f) { if (!fread(fake_flash, FAKE_SIZE, 1, f) || !fread(&nvs_map, sizeof nvs_map, 1, f) || !fread(nvs_theme, sizeof nvs_theme, 1, f)) return 1; fclose(f); }
     else {                                          // no file yet: the older firmware's map, 60 x 60 cm of desk round 0, 0
         uint8_t *m = fake_flash + 8; int16_t q[4] = {-15, -15, 30, 30};
         memcpy(m, "M\1", 2); memcpy(m + 2, q, 8); memset(m + 10, 0x55, 225); m[235] = 0;
         uint32_t head[2] = {236, esp_rom_crc32_le(0, m, 236)}; memcpy(fake_flash, head, 8);
     }
     (void)ws_check;                                 // ws_test.c has that one
-    if (argc < 2 || !map_init()) return 1;
+    if (argc < 2) return 1;
+    themes_start();
+    if (!map_init()) return 1;
     maps_start();
     for (int64_t t = esp_timer_get_time(), n = 0;;) {
         struct pollfd p = {0, POLLIN, 0};
@@ -143,7 +148,8 @@ int main(int argc, char **argv)
         for (; esp_timer_get_time() - t > 10000; t += 10000) {
             step(.01);
             if (++n % 5 == 0) map_feed(&body);
-            if (n % 10 == 0) { map_tick(); maps_tick(); }
+            if (n % 6 == 0) themes_draw_tick();
+            if (n % 10 == 0) { map_tick(); maps_tick(); themes_tick(); }
         }
     }
 }

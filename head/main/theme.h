@@ -7,11 +7,9 @@
 // colours 0xRRGGBB. Words: on_bg on the background, on_surface on menus, muted and muted_s their grey ones.
 // own = 1 for an own theme, 0 for a built-in one (kept last: it's not a colour)
 typedef struct { uint32_t bg, eye, muted, accent, caution, surface, primary, on_primary, ok, on_surface, on_bg, muted_s, own; } theme_t;
-extern theme_t TH;                          // colours in use
-bool theme_set(const char *name);           // "appy" (the design's default), "appy-mono", "fifi", "fifi-black", "system"
-const char *theme_name(void);
+extern theme_t TH;                          // colours in use. Only themes.c changes it
 #define THEME_N 5
-const char *theme_at(int i, theme_t *t);    // number i: its id and colours, as her panel shows them
+const char *theme_at(int i, theme_t *t);    // number i: its id ("appy" = the design's default, "appy-mono", "fifi", "fifi-black", "system") and colours, as her panel shows them
 
 // the six picked ones, R G B each: background, eyes, menus, buttons, accent, warnings
 typedef struct { uint8_t c[6][3]; } six_t;
