@@ -19,13 +19,13 @@ const Editor = (() => {
 #earea{flex:1;min-height:0;border-radius:16px;background:var(--surface);position:relative;overflow:hidden;touch-action:none}
 #earea canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
 #esize{position:absolute;left:0;top:0;height:44px;touch-action:none}
-#esize span{display:block;padding:0 12px;border-radius:16px;background:var(--okBg);color:var(--bg);font-weight:600;line-height:32px;white-space:nowrap;font-variant-numeric:tabular-nums}
+#esize span{display:block;padding:0 12px;border-radius:16px;background:var(--okOnBg);color:var(--bg);font-weight:600;line-height:32px;white-space:nowrap;font-variant-numeric:tabular-nums}
 #etype{position:absolute;left:8px;right:8px;top:8px;max-width:380px;margin:auto;padding:12px;border-radius:16px;background:var(--bg);display:flex;gap:8px;align-items:flex-end}
 #etype label{flex:1;min-width:0;color:var(--muted);font-size:14px}
 #etype input{display:block;width:100%;height:44px;margin-top:4px;padding:0 12px;border:2px solid var(--obstacle);border-radius:12px;background:var(--surface);color:var(--onSurface);font:600 18px Inter,system-ui,sans-serif;outline:0;-webkit-user-select:text;user-select:text}
 #etype input:focus{border-color:var(--ok)}#etype .bad:focus{border-color:var(--caution)}
 #einfo{flex:none;height:44px;display:flex;align-items:center;gap:8px;font-size:15px;line-height:1.3;color:var(--muted)}
-#einfo.no{color:var(--cautionBg);font-weight:600}
+#einfo.no{color:var(--cautionOnBg);font-weight:600}
 #esay{flex:1;min-width:0;padding:0 4px}
 #ekind,#etools,#elast{display:flex;gap:6px;flex:none}
 #etools .chip,#elast .chip{flex:1 1 auto;padding:0 6px;min-width:44px}

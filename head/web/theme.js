@@ -32,13 +32,19 @@
   function make(six) {
     const [bg, eye, surface, primary, accent, caution] = six.map(rgb);
     const onSurface = far(eye, surface) ? eye : text(surface);
+    // a slider's fill: a little towards the eyes; when the menus' words couldn't be read on that, away from them instead
+    let obstacle = mix(surface, eye, 14);
+    if (!far(obstacle, onSurface)) obstacle = mix(surface, Y(onSurface) < Y(surface) ? [255, 255, 255] : [0, 0, 0], 14);
     const c = { bg, surface, ink: eye, muted: grey(bg, eye), chip: mix(bg, eye, 80), accent, primary, onPrimary: text(primary), caution,
-      obstacle: mix(surface, eye, 14), ok: accent, onSurface, onBg: far(eye, bg) ? eye : text(bg), mutedS: grey(surface, onSurface) };
+      obstacle, ok: accent, onSurface, onBg: far(eye, bg) ? eye : text(bg), mutedS: grey(surface, onSurface) };
     return { ...Object.fromEntries(Object.entries(c).map(([k, v]) => [k, hex(v)])), stop: "#C4251C", onStop: "#FFFFFF", own: true };   // Stop keeps its red
   }
   // a coloured word (ok, caution, accent) on the colour `on`, in theme t: c, or in an own theme black or white
   // when c couldn't be read there. As theme_word() in theme.c, which has the theme in TH.
-  const word = (c, on, t) => !t?.own || far(rgb(c), rgb(on)) ? c : hex(text(rgb(on)));
+  const word = (c, on, t) => {
+    if (!t) throw new Error("Theme.word: which theme?");
+    return !t.own || far(rgb(c), rgb(on)) ? c : hex(text(rgb(on)));
+  };
   const dimEyes = six => Math.abs(Y(rgb(six[1])) - Y(rgb(six[0]))) < 60;
   // where a new theme starts from: her screen's colours (her accent is what the page calls ok)
   const six = id => { const t = builtin[id] || builtin.appy; return [t.bg, t.ink, t.surface, t.primary, t.ok, t.caution]; };

@@ -16,7 +16,7 @@ const char *theme_at(int i, theme_t *t);    // number i: its id and colours, as 
 // the six picked ones, R G B each: background, eyes, menus, buttons, accent, warnings
 typedef struct { uint8_t c[6][3]; } six_t;
 theme_t theme_make(const six_t *s);         // exact colours: theme_panel() before they go into TH
-void theme_panel(theme_t *t);               // rounds them to what her panel shows
+void theme_panel(theme_t *t);               // rounds them to what her panel shows. A word's 70 may then be 65: accepted
 // a coloured word (ok, caution, accent) on the colour `on`, with the theme in use: c, or in an own theme
 // black or white when c couldn't be read there
 uint32_t theme_word(uint32_t c, uint32_t on);
