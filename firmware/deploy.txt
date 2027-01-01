@@ -4,6 +4,7 @@ fifi.py = fifi.py
 personality.py = personality.py
 sounds.py = sounds.py
 test_10_dock.py = test_10_dock.py
+dock.py = dock.py
 vl53l0x.py = vl53l0x.py
 head_link.py = head_link.py
 remote.py = remote.py

@@ -4,6 +4,7 @@
   head [--no-build]      build + send the display firmware, check it runs, keep it (otherwise she goes back by herself)
   head-rollback          previous display firmware
   body [file ...]        send changed files (firmware/deploy.txt) to the Pico; she then WAITS with her motors off
+  body --main FILE       the same with another main program (firmware/FILE) for a test; plain body puts the normal one back
   start                  leave the updater and run main.py (she may move, depending on main.py!)
   body-rollback          previous Pico files (then: start)
   ls | get FILE | log    files on the Pico / copy one here / the display's log
@@ -162,7 +163,7 @@ def body(f, a):
         l = l.split("#")[0].strip()
         if l:
             dst, src = (x.strip() for x in l.split("="))
-            files[dst] = open(os.path.join(FW, src), "rb").read()
+            files[dst] = open(os.path.join(FW, a.main if dst == "main.py" and a.main else src), "rb").read()
     if a.args:
         bad = [x for x in a.args if x not in files]
         if bad: raise Fail("not in firmware/deploy.txt: " + ", ".join(bad))
@@ -242,6 +243,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("cmd"); p.add_argument("args", nargs="*")
     p.add_argument("--host"); p.add_argument("--no-build", action="store_true")
+    p.add_argument("--main")
     p.add_argument("--force", action="store_true"); p.add_argument("--dry", action="store_true")
     a = p.parse_args(); f = Fifi(a.host)
     if a.cmd == "status": show(f.status(3))

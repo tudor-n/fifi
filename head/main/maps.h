@@ -20,6 +20,8 @@ maps_r maps_delete(int i);
 maps_r maps_copy(int i);
 maps_r maps_new_here(void);                         // learned by driving, from where she stands
 maps_r maps_put(int letter);                        // she stands on this start point
+maps_r maps_put_dock(void);                         // she stands in this map's dock
+maps_r maps_dock_here(void);                        // the dock is where she stands now: a change of the map like any other
 int    maps_list(char *out, int max);               // the JSON of "n"
 int    maps_get(int i, uint8_t *out);               // "D", 0 = no such map
 maps_r maps_line_save(const uint8_t *in, int len, int *slot);

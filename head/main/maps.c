@@ -476,6 +476,36 @@ maps_r maps_put(int letter)
     unlock();
     return r;
 }
+maps_r maps_put_dock(void)
+{
+    if (!ready) return M_BUSY;
+    if (moving()) return M_MOVING;
+    LOCK();
+    if (job && job != J_COPY) { unlock(); return M_BUSY; }
+    const mapdef_t *d = &map[cur].def;
+    maps_r r = !d->has_dock ? M_BAD : map_put(d->dock) ? M_OK : link_body().online ? M_MOVING : M_BAD;      // no mapdef_fits(): the dock is closer to the edge than she'd stand by herself
+    unlock();
+    return r;
+}
+maps_r maps_dock_here(void)
+{
+    if (!ready) return M_BUSY;
+    if (moving()) return M_MOVING;
+    LOCK();
+    map_info_t at = map_info();
+    maps_r r = job && job != J_COPY ? M_BUSY : at.lost || !link_body().online || abs(at.x) > 3000 || abs(at.y) > 3000 ? M_BAD : M_OK;
+    if (r == M_OK) {
+        mapdef_t *d = &map[cur].def;
+        d->has_dock = true;
+        d->dock = (spot_t){at.x, at.y, at.h};
+        d->rev++;                                   // an open editor has the old spot: its save must not bring that back
+        map[cur].save = true;
+        map_shapes(d);
+        lv++;
+    }
+    unlock();
+    return r;
+}
 int maps_get(int i, uint8_t *out)
 {
     if (!ready) return 0;

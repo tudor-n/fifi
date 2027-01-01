@@ -133,7 +133,7 @@ check("Send her: the map's name on top", (await txt("#mname")).startsWith("Desk 
 check("  asked once for each: list, map, lines", asked.slice().sort().join() === "k,n,n,0", asked);
 { const p = await js(`(()=>{const v=V(),c=document.querySelector("#map");return[[-300,-700],[300,700]].map(p=>v.to(p)).concat([[c.clientWidth,c.clientHeight]])})()`), [[x0, y0], [x1, y1], [w, h]] = p;
   check("a desk opens upright and whole", x0 > x1 && y0 > y1 && x1 >= 0 && y1 >= 0 && x0 <= w && y0 <= h && (y0 - y1 > h * .7 || x0 - x1 > w * .7), JSON.stringify(p)); }
-check("  Whole desk / Around her, no widths", (await chips()).join() === "To a spot,Draw a line,Crawl,Whole desk,Around her", await chips());
+check("  Whole desk / Around her, no widths", (await chips()).join() === "To a spot,Draw a line,Crawl,Whole desk,Around her,Her dock is here", await chips());
 await chip("Around her"); await sleep(300); await shot("maps-send-around"); check("  Around her: she's at the usual place", await js(`(()=>{const p=V().to([S.x,S.y]),c=document.querySelector("#map");return Math.abs(p[0]-c.clientWidth/2)<2&&Math.abs(p[1]-c.clientHeight*.72)<2})()`)); await chip("Whole desk"); await sleep(200);
 // shapes and cells
 wall(-60, -300, 20, -300, 2); wall(-60, -400, 20, -400, 2, true); await sleep(900); await shot("maps-cells");
@@ -158,9 +158,9 @@ check("  A doesn't fit any more: it's off, B is picked", await js(`document.quer
 await chip("A"); await sleep(200); await shot("maps-lost-nofit"); check("    and it says so", await txt("#rsub") === "She doesn't fit there any more" && await off("#run"), await txt("#rsub"));
 set({ maps: [{ ...desk, starts: {} }, floor], lost: 1 }); await sleep(900); await shot("maps-lost-nostart"); check("  no start point: says so, can't go on", (await txt("#rsub")).startsWith("No start point yet") && await off("#run") && await txt("#run") === "No start point", await txt("#rsub"));
 // off and on again, by map.c's rule: she places herself only on an empty map whose one start point is A at 0,0,0
-{ const said = []; for (const m of [floor, { ...floor, starts: { A: [0, 500, 0] } }, { ...floor, starts: { A: [0, 0, 0], B: [300, 0, 0] } }, { ...floor, starts: { A: [0, 0, 900] } }, { ...floor, starts: { B: [0, 0, 0] } }, { ...floor, starts: {} }, { ...floor, k: 1 }, desk]) {
+{ const said = []; for (const m of [floor, { ...floor, starts: { A: [0, 500, 0] } }, { ...floor, starts: { A: [0, 0, 0], B: [300, 0, 0] } }, { ...floor, starts: { A: [0, 0, 900] } }, { ...floor, starts: { B: [0, 0, 0] } }, { ...floor, starts: {} }, { ...floor, k: 1 }, desk, { ...floor, dock: [0, 0, 0] }]) {
     set({ ...stands, maps: [{ ...m, i: 0 }], cur: 0 }); await sleep(300); switchOn(); await sleep(700); said.push(await txt("#rbig") + (her.lost ? "" : " " + [her.x, her.y, her.h])); }
-  await shot("maps-switched-on"); check("switched on: only an empty map with nothing but A at 0,0,0 needs no question", said.shift() === "Where to? 0,0,0" && said.length === 7 && said.every(s => s === "Where is she?"), said); }
+  await shot("maps-switched-on"); check("switched on: only an empty map with nothing but A at 0,0,0 (no dock) needs no question", said.shift() === "Where to? 0,0,0" && said.length === 8 && said.every(s => s === "Where is she?"), said); }
 // the free goal spot: "B" only on a map without start points. What's written on the drawing, and two of its pixels
 const free = async (x, y) => { await spotOn(x, y); return js(`(()=>{const P=CanvasRenderingContext2D.prototype,f=P.fillText,l=[];P.fillText=function(t){l.push(t);return f.apply(this,arguments)};drawMap();P.fillText=f;
     const c=document.querySelector("#map canvas"),r=c.width/c.clientWidth,p=V().to(B),at=d=>[...c.getContext("2d").getImageData(Math.round((p[0]+d)*r),Math.round(p[1]*r),1,1).data].slice(0,3).join();return[l.sort().join(""),at(0)===at(3),at(0)!==at(9),at(9)===at(-9)].join()})()`); };
@@ -325,6 +325,19 @@ check("a save's answer is lost: said, the editor stays, the map is on her", awai
 await till("link()&&ws.readyState===1"); asked.length = 0; await tap("#esave"); await till(`scr==="maps"`, 6000); await sleep(600); await shot("maps-after-lost-save");
 check("  Save again: the editor asks her for that map", asked.includes("n") && asked.includes("n,0"), asked);
 check("  and closes: one map, not two, not sent a second time, back on the list", book().maps.length === 2 && got.filter(g => g[0] === 68).length === 1 && await js(`!document.querySelector("#esave")`) && await js("scr") === "maps" && (await rows()).length === 2 && (await rows())[0].startsWith("Desk 1|"), book().maps.map(m => m.name), await js("scr"), await rows());
+// the dock: say where it is, go there, she's put in it
+await opened({ ...stands, maps: [desk, floor], cur: 0, x: 0, y: -350, h: 1800 });
+{ const has = async t => (await chips()).includes(t);
+  check("a map without a dock: no way there", !await has("To the dock") && await has("Her dock is here")); got.length = 0;
+  await chip("Her dock is here"); await sleep(100); check("  where it is: asks first", got.length === 0 && await has("Sure? She's in it now"), got);
+  await chip("Sure? She's in it now"); await sleep(1200); check("  then it's on the map", got[0] === "a,4" && /^0,-350,-?1800$/.test(book().maps[0].dock?.join()) && await has("To the dock") && !await has("Her dock is here"), got, await chips()); await shot("dock-set");
+  set({ x: 60, y: 100, h: 0 }); await sleep(400); got.length = 0; await chip("To the dock"); await sleep(200); await shot("dock-to");
+  check("To the dock", await txt("#rbig") === "To the dock" && !(await off("#run")) && got.length === 0, await txt("#rbig")); await tap("#run"); await sleep(300); check("  sends h", got.join() === "h,1", got); await sleep(900); await shot("dock-way");
+  for (let i = 0; i < 40 && her.nav === 1; i++) await sleep(300); await sleep(500); check("  there: says so", await txt("#rbig") === "In the dock", await txt("#rbig"));
+  const p = await js(`(()=>{const b=box(),q=V().to(def.dock);return[q[0]+b.left,q[1]+b.top]})()`); await js("clean()"); await touch("touchStart", [p]); await touch("touchEnd", []); await sleep(200); check("a tap on it means it", await js("goal") === "dock", await js("goal"));
+  set({ st: 5, why: 17, nav: 6 }); await sleep(400); await js(`history.back()`); await sleep(700); check("didn't get in: home says why", (await txt("#hsub")).startsWith("She couldn't get into the dock"), await txt("#hsub")); set({ st: 1, why: 0, nav: 0 }); await sleep(300); await tap("#toDraw"); await sleep(700);
+  set({ lost: 1 }); await sleep(600); check("lost: the dock is a place to put her", await has("In the dock"), await chips()); await chip("In the dock"); await sleep(200); await shot("dock-put"); check("  how", await txt("#rsub") === "Push her all the way back into the dock" && await txt("#run") === "She's in the dock", await txt("#rsub"), await txt("#run"));
+  got.length = 0; await tap("#run"); await sleep(600); check("  sends a,3, she knows where she is", got[0] === "a,3" && her.lost === 0 && her.y === -350, got); }
 // an older firmware: no maps
 set({ ...stands, maps: [floor], cur: 1, lines: [] }); set({ map: undefined, rev: undefined, lv: undefined, learn: undefined, kp: undefined, sv: undefined }); await home(); got.length = asked.length = 0; await tap("#toDraw"); await sleep(600); await shot("maps-old-firmware");
 check("older firmware: no name, no questions, the chips of before", await js(`document.querySelector("#mname").hidden`) && asked.length === 0 && (await chips()).join() === "To a spot,Draw a line,Crawl,1 m wide,Centre,New map", asked, await chips());

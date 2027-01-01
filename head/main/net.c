@@ -387,7 +387,7 @@ static esp_err_t ws_r(httpd_req_t *r, maps_r how, int i)          // i -1 = with
     return ws_send(r, HTTPD_WS_TYPE_TEXT, s, n);
 }
 // Her maps and saved lines. "n" = the list; "n,i" = map i ("D"); "u,i" use, "x,i" delete, "c,i" copy, "w" = a new one by driving, from here;
-// "a,1,k" = she stands on start point k, "a,2" = she hasn't moved; "k" = her lines ("L"), "y,slot" = delete one. big: BIG_MAX bytes.
+// "a,1,k" = she stands on start point k, "a,2" = she hasn't moved, "a,3" = she stands in the dock, "a,4" = the dock is where she stands; "k" = her lines ("L"), "y,slot" = delete one. big: BIG_MAX bytes.
 // false = none of these
 static bool ws_maps(httpd_req_t *r, const char *s, uint8_t *big, esp_err_t *e)
 {
@@ -407,6 +407,8 @@ static bool ws_maps(httpd_req_t *r, const char *s, uint8_t *big, esp_err_t *e)
     else if (s[0] == 'w' && one) how = maps_new_here();
     else if (s[0] == 'y' && num) how = maps_line_delete(i);
     else if (sscanf(s, "a,1,%d%c", &i, &more) == 1) how = maps_put(i);
+    else if (!strcmp(s, "a,3")) how = maps_put_dock();
+    else if (!strcmp(s, "a,4")) how = maps_dock_here();
     else if (!strcmp(s, "a,2")) how = moving() || map_info().nav == NAV_GOING ? M_MOVING : map_same() ? M_OK : M_BAD;
     *e = ws_r(r, how, -1);          // an old page's "a,0" and "a,1" end here: bad, and nothing has happened
     return true;
@@ -444,7 +446,7 @@ static esp_err_t h_ws(httpd_req_t *r)
     esp_err_t e;
     if (ws_maps(r, s, big, &e)) return e;
     // "p" = just tell me; "d,throttle,steering,mode" (mode + 4 = safety off, + 8 * n = n * 20 mm/s); "s" = stop; "r,mode,x,y,x,y,..." in mm, from where she stands;
-    // "g,mode,x,y" = find your own way there (map); "m" = what she has seen of the map, please (binary answer);
+    // "g,mode,x,y" = find your own way there (map); "h,mode" = into the dock; "m" = what she has seen of the map, please (binary answer);
     // "v,0..100,0|1" = volume (1 = say it, not while she moves); "b,10..100" = brightness. Any phone may set both
     int me = httpd_req_to_sockfd(r);
     bool mine = driver == me || now - driver_at > 1500000, refused = false;
@@ -476,6 +478,8 @@ static esp_err_t h_ws(httpd_req_t *r)
         refused = !mine || *q || moving() || !link_path(xy, n, s[2] - '0');
     } else if (s[0] == 'g' && sscanf(s, "g,%d,%d,%d", &c, &a, &b) == 3 && (c == 1 || c == 2) && abs(a) < 5000 && abs(b) < 5000)
         refused = !mine || moving() || !map_go(a, b, c);
+    else if (!strcmp(s, "h,1") || !strcmp(s, "h,2"))
+        refused = !mine || moving() || !map_dock(s[2] - '0');
     else if (s[0] == 'v' && sscanf(s, "v,%d,%d", &a, &b) == 2 && a >= 0 && a <= 100 && (b == 0 || b == 1)) settings_volume(a, b && !moving());
     else if (s[0] == 'b' && sscanf(s, "b,%d", &a) == 1 && a >= 10 && a <= 100) settings_light(a);
     body_t k = link_body();
@@ -486,10 +490,10 @@ static esp_err_t h_ws(httpd_req_t *r)
                      "{\"on\":%d,\"st\":%d,\"f\":%d,\"mv\":%d,\"pc\":%d,\"x\":%d,\"y\":%d,\"h\":%d,\"v\":%d,\"fr\":%d,\"l\":%d,\"r\":%d,"
                      "\"why\":%d,\"tof\":%d,\"busy\":%d,\"no\":%d,\"th\":\"%s\","
                      "\"lost\":%d,\"nav\":%d,\"tr\":%d,\"bx\":%d,\"by\":%d,\"ver\":%u,\"vol\":%d,\"li\":%d,"
-                     "\"map\":%d,\"rev\":%u,\"lv\":%u,\"learn\":%d,\"kp\":%d,\"sv\":%d}",
+                     "\"map\":%d,\"rev\":%u,\"lv\":%u,\"learn\":%d,\"kp\":%d,\"sv\":%d,\"dk\":%d,\"td\":%d}",
                      k.online, k.state, face_now(), k.mv, k.mv > 3000 ? battery_percent() : -1, i.x, i.y, i.h, k.speed, k.front, k.left, k.right,
                      k.why, k.flags & 1, !mine, refused, theme_name(), i.lost, i.nav, i.tries, i.bx, i.by, i.ver, set.volume, set.light,
-                     m.cur, m.rev, m.lv, m.learn, i.lost && i.same_ok, m.unsaved);
+                     m.cur, m.rev, m.lv, m.learn, i.lost && i.same_ok, m.unsaved, i.has_dock, i.to_dock);
     return ws_send(r, HTTPD_WS_TYPE_TEXT, s, n);
 }
 

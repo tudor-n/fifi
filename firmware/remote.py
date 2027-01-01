@@ -12,6 +12,8 @@
 #               +128 = planned by the head on its map: points are in her own x, y (bytes 10-13), a new one may come while she drives
 #               +64 = the same trip goes on: no "fifi"
 #               +32 = look around first: once round on the spot, so the head's map has more on it before it picks a way
+#               +16 = then into the dock (dock.py): the last two points aren't driven to. They say where it is: 28 cm in front of the
+#               docked place, and that place
 # Safety is all here on the Pico: no new frame for FRAME_MS = she stops; edge under a corner, something in front, lifted,
 # stuck = she stops, whatever the phone says (unless its safety switch is off: FREE). There is NO sensor at the back: reversing is slow, and only the ROLL stop helps.
 import time
@@ -26,7 +28,7 @@ from fifi import SafetyStop
 
 IDLE, HAPPY, DRIVING, TURN_L, TURN_R, EDGE, LIFT, ARRIVED, LOVE, STARTLED, LOW, BOOP_L, BOOP_R, ASLEEP = range(14)
 AUTO = 255
-W_NONE, W_LEFT, W_RIGHT, W_FRONT, W_STUCK, W_LIFTED, W_BATTERY, W_SENSOR, W_TOUCH, W_PHONE, W_DONE, W_OTHER, W_HELP, W_LTHING, W_RTHING, W_LODD, W_RODD = range(17)
+W_NONE, W_LEFT, W_RIGHT, W_FRONT, W_STUCK, W_LIFTED, W_BATTERY, W_SENSOR, W_TOUCH, W_PHONE, W_DONE, W_OTHER, W_HELP, W_LTHING, W_RTHING, W_LODD, W_RODD, W_DOCK = range(18)
 
 FRAME_MS = 300                 # no new stick frame for this long = stop (the phone sends one every 50 ms)
 SPEED = {1: 100, 2: 200}       # mm/s: crawl, normal
@@ -51,7 +53,7 @@ STEER_KD = 0.002               # duty per deg/s she turns faster or slower than 
 STEER_KI = 0.03                # duty per deg*s: her left motor is ~20 % faster; also gets a wheel going that sticks
 STEER_I_MAX = 0.25
 LOOK_AHEAD = 45                # mm, drawn routes
-NAV, GOES_ON, LOOK = 128, 64, 32
+NAV, GOES_ON, LOOK, DOCK = 128, 64, 32, 16
 LOOK_W = 80                    # deg/s, looking around: a front reading every ~2 deg
 BACK_OFF = 70                  # mm further back once the edge is out of sight
 # STUCK (29 Dec): the wheels turn, she doesn't. Turning, the gyro shows it. Straight on nothing does, so when it looks like it
@@ -69,7 +71,7 @@ def why(e):
     s = str(e)
     for k, w in (("EDGE: can't", W_HELP), ("EDGE under the left", W_LEFT), ("EDGE under the right", W_RIGHT), ("OBSTACLE at the left", W_LTHING), ("OBSTACLE at the right", W_RTHING), ("OBSTACLE", W_FRONT), ("STALL", W_STUCK),
                  ("wheel can't", W_STUCK), ("STUCK", W_STUCK), ("turn: wheels", W_LIFTED), ("TILT", W_LIFTED), ("ROLL", W_LIFTED),
-                 ("battery", W_BATTERY), ("ToF", W_SENSOR), ("IMU", W_SENSOR), ("TOUCH", W_TOUCH), ("PHONE", W_PHONE)):
+                 ("battery", W_BATTERY), ("DOCK", W_DOCK), ("ToF", W_SENSOR), ("IMU", W_SENSOR), ("TOUCH", W_TOUCH), ("PHONE", W_PHONE)):
         if s.startswith(k):
             return w
     return W_OTHER
@@ -387,6 +389,8 @@ class Remote:
         self.oL = self.oR = 0
         self.oh = 0.0
         self.crumbs = []                         # the last ~70 cm: x, y, heading. The only way back she knows is clear
+        self.docked = None                       # where the dock holds her, in her own x, y
+        self.dock = None                         # this trip ends in the dock: the two points, see +16
         self.epoch = os.urandom(1)[0] & 127
         self.newpath = None
         self.go = True                           # False = touched while moving: she waits for another touch
@@ -453,8 +457,13 @@ class Remote:
     def lost(self):
         """She was lifted or pushed: x, y, heading don't fit the room any more."""
         self.epoch = (self.epoch + 1) & 127
-        self.edge = None
+        self.edge = self.docked = None
         self.crumbs = []
+
+    def in_dock(self):
+        """She was driven into the dock and still stands in it: no room to turn."""
+        d = self.docked
+        return d is not None and abs(self.x - d[0]) + abs(self.y - d[1]) < 60
 
     def beat(self, f=None, v=0, force=False):
         now = time.ticks_ms()
@@ -821,6 +830,9 @@ class Remote:
 
     # ---- a route: drawn on the phone, or planned by the head ----
     def _legs(self, pts, mode):
+        self.dock = pts[-2:] if mode & DOCK and len(pts) > 3 else None
+        if self.dock:
+            pts = pts[:-2]
         p = [pts[0]]
         for q in pts[1:]:
             if abs(q[0] - p[-1][0]) + abs(q[1] - p[-1][1]) >= 3:

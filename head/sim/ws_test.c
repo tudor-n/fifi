@@ -87,6 +87,9 @@ maps_r maps_delete(int i) { note("delete%d ", i); return say; }
 maps_r maps_copy(int i) { note("copy%d ", i); return say; }
 maps_r maps_new_here(void) { note("new "); return say; }
 maps_r maps_put(int k) { note("put%d ", k); return say; }
+maps_r maps_put_dock(void) { note("put_dock "); return say; }
+maps_r maps_dock_here(void) { note("dock_here "); return say; }
+bool map_dock(uint8_t m) { note("dock%d ", m); return true; }
 maps_r maps_line_delete(int s) { note("line_delete%d ", s); return say; }
 int maps_list(char *o, int max) { memset(o, 'n', max - 1); o[max - 1] = 0; return max - 1; }
 int maps_get(int i, uint8_t *o) { if (i != 2) return 0; memset(o, 'D', MAPDEF_MAX); return MAPDEF_MAX; }
@@ -136,13 +139,16 @@ int main(void)
 
     check("p, nothing, and what she doesn't know: her state", state("p", "") && state("", "") && state("zz", ""));
     mi = (map_info_t){.lost = true, .same_ok = true}; text("p");
-    check("  with her map in it", strstr(out, "\"map\":4,\"rev\":65535,\"lv\":9,\"learn\":1,\"kp\":1,\"sv\":1}"));
+    check("  with her map in it", strstr(out, "\"map\":4,\"rev\":65535,\"lv\":9,\"learn\":1,\"kp\":1,\"sv\":1,\"dk\":0,\"td\":0}"));
     mi.same_ok = false; text("p"); bool no = strstr(out, "\"kp\":0"); mi = (map_info_t){.same_ok = true}; text("p");
     check("  \"she hasn't moved\" only when she's lost and the place is known", no && strstr(out, "\"kp\":0"));
 
     say = M_OK;
     check("a,0 and a,1 from an old page: bad, nothing done", is("a,0", "", BAD) && is("a,1", "", BAD) && is("a", "", BAD) && is("a,", "", BAD) && is("a,1,", "", BAD) && is("a,0,1", "", BAD));
     check("a,1,k and a,2", is("a,1,3", "put3 ", OK) && is("a,2", "same ", OK) && is("a,1,3,4", "", BAD) && is("a,1,x", "", BAD) && is("a,2,1", "", BAD));
+    check("a,3 and a,4: the dock", is("a,3", "put_dock ", OK) && is("a,4", "dock_here ", OK) && is("a,5", "", BAD) && is("a,3,1", "", BAD));
+    check("h: into the dock", state("h,1", "dock1 ") && state("h,2", "dock2 ") && state("h", "") && state("h,3", "") && state("h,1,2", ""));
+    body.state = ST_ROUTE; check("  not while she moves", state("h,1", "") && strstr(out, "\"no\":1")); body.state = ST_IDLE;
     same = false; no = is("a,2", "same ", BAD); same = true; body.state = ST_DRIVE; no = no && is("a,2", "", "{\"r\":\"moving\"}"); body.state = ST_IDLE; mi.nav = NAV_GOING;
     check("  a,2 when it isn't possible", no && is("a,2", "", "{\"r\":\"moving\"}")); mi.nav = NAV_NONE;
     check("u, x, c, w, y", is("u,1", "use1 ", OK) && is("x,0", "delete0 ", OK) && is("c,9", "copy9 ", OK) && is("w", "new ", OK) && is("y,11", "line_delete11 ", OK));

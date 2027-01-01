@@ -228,7 +228,7 @@ const sendMap=bytes=>ask(bytes);
 const link=()=>S!==null&&performance.now()-heard<1500;
 const say=m=>{if(ws&&ws.readyState===1&&(m==="s"||ws.bufferedAmount<200)){ws.send(m);sent=performance.now();return true}return false};
 const BOOT=0,IDLE=1,GESTURE=2,ROUTE=3,DOCKED=4,STOPPED=5,LOW=6,UPDATE=7,DRIVE=8;
-const WHY=["","The desk ends under her left corner","The desk ends under her right corner","Something's in front of her","Her wheels are stuck","She's been lifted or isn't standing level","Her battery is low","One of her sensors isn't answering","You touched her","Stopped from the phone","","Something went wrong","She's stuck at an edge. Pull her back a little","Something's at her left corner","Something's at her right corner","Her left corner sensor reads oddly. Is she at an edge, or has it moved?","Her right corner sensor reads oddly. Is she at an edge, or has it moved?"];
+const WHY=["","The desk ends under her left corner","The desk ends under her right corner","Something's in front of her","Her wheels are stuck","She's been lifted or isn't standing level","Her battery is low","One of her sensors isn't answering","You touched her","Stopped from the phone","","Something went wrong","She's stuck at an edge. Pull her back a little","Something's at her left corner","Something's at her right corner","Her left corner sensor reads oddly. Is she at an edge, or has it moved?","Her right corner sensor reads oddly. Is she at an edge, or has it moved?","She couldn't get into the dock. Is it in its place, and nothing in front of it?"];
 function words(){
   if(!link())return["No connection","Is she switched on, and is your phone on the same WiFi?"];
   if(!S.on)return["Body's not answering","Her display works, the rest of her doesn't. Switch her off and on."];
@@ -238,12 +238,13 @@ function words(){
     case BOOT:return["Waking up","Hands off for a moment"];
     case GESTURE:return["Being fifi","Touch her to stop"];
     case ROUTE:return S.f===0&&seenRoute>1500?["You touched her","Tap her screen again and she carries on"]:["On her way","Touch her screen to stop her"];
+    case DOCKED:if(S.td&&S.nav===2)return["In the dock","Ready for the next one"];break;
     case DRIVE:return["Being driven",w];
     case STOPPED:return["She stopped",w];
     case LOW:return["Low battery","Switch her off, then plug her in"];
     case UPDATE:return["Updating","Give her a minute"]}
   if(S.why===10)return["She's there","Ready for the next one"];
-  return["Ready when you are",S.why===7||S.why===5||S.why>14?w:""]}
+  return["Ready when you are",S.why===7||S.why===5||S.why===15||S.why===16?w:""]}
 const moving=()=>!!(link()&&S.on&&([GESTURE,ROUTE,DRIVE].includes(S.st)||S.nav===1));
 const free=()=>link()&&S.on&&[IDLE,DOCKED,STOPPED,DRIVE].includes(S.st);
 let seenRoute=0,routeT=0,lastSt=-1;
@@ -440,13 +441,18 @@ function shapes(g,v,k){if(!has()||!def)return;
   g.fillStyle=T.chip;for(const r of def.rects)if(r.k===2){g.beginPath();quad(r);g.fill()}
   for(const l of def.lines)line(g,v,l.p,l.k===2?T.chip:T.caution,Math.max(3,(l.k===2?20:8)*k))}
 const markStarts=(g,v,deg)=>{for(const[c,p]of Object.entries(starts()))mark(g,v.to(p),c,T.muted,T.surface,(deg-p[2]/10)*Math.PI/180)};
+// her dock from above, open where she comes out (cad/dock.scad): the docked place is the middle
+const theDock=()=>has()&&def&&def.dock||null;
+function drawDock(g,v,k,deg,c){const d=theDock();if(!d)return;const[x,y]=v.to(d);
+  g.save();g.translate(x,y);g.rotate((deg-d[2]/10)*Math.PI/180);g.scale(Math.max(k,.17),Math.max(k,.17));g.strokeStyle=c||T.muted;g.lineWidth=14;
+  g.beginPath();g.moveTo(-84,-50);g.lineTo(-68,20);g.lineTo(-68,68);g.lineTo(68,68);g.lineTo(68,20);g.lineTo(84,-50);g.stroke();g.restore()}
 let cam=null;
 function drawTrail(){
   const[g,w,h]=ctxOf($("#card canvas"));if(!S)return;
   const k=.22;if(!cam||Math.hypot(S.x-cam[0],S.y-cam[1])>1000)cam=[S.x,S.y];          // up = the way A looks
   cam[0]+=(S.x-cam[0])*.2;cam[1]+=(S.y-cam[1])*.2;
   const V=seen([cam[0],cam[1],0],k,w/2,h/2+16),[ax,ay]=V.to([0,0]),me=V.to([S.x,S.y]);
-  grid(g,w,h,((ax%22)+22)%22,((ay%22)+22)%22,k,100);shapes(g,V,k);V.paint(g);if(has())markStarts(g,V,0);
+  grid(g,w,h,((ax%22)+22)%22,((ay%22)+22)%22,k,100);shapes(g,V,k);V.paint(g);if(has()){drawDock(g,V,k,0);markStarts(g,V,0)}
   line(g,V,[...trail,[S.x,S.y]],T.ok,7);
   robot(g,me[0],me[1],S.h/10,k*1.3)}
 
@@ -467,7 +473,7 @@ const pose=()=>S?[S.x,S.y,S.h/10]:[0,0,0];
 const shell=()=>list?list.sh:null;
 // where she stands isn't known: not even that she hasn't been moved
 const astray=()=>lost()&&has()&&!S.kp;
-const spotOf=c=>c&&def?def.starts[c]:null;
+const DOCK="dock",spotOf=c=>c&&def?c===DOCK?def.dock:def.starts[c]:null;      // her dock counts as a start point here
 const stand=()=>astray()&&spotOf(onto)||pose();
 function centre(){view=stand();redraw=true}
 const rel=(p,o)=>{const a=o[2]*Math.PI/180,x=p[0]-o[0],y=p[1]-o[1];return[x*Math.cos(a)+y*Math.sin(a),y*Math.cos(a)-x*Math.sin(a)]};
@@ -489,7 +495,8 @@ function clean(){fresh();B=goal=drawing=null;strokes=[];putBack();view=stand();r
 // a tap within 24 px of a start point means that point
 function aim(e){B=at(e);goal=null;let d=24/mapK();if(!has())return;
   for(const[c,p]of Object.entries(starts())){const l=Math.hypot(p[0]-B[0],p[1]-B[1]);if(l<=d){d=l;goal=c}}
-  if(goal)B=starts()[goal].slice(0,2)}
+  const p=theDock();if(p&&Math.hypot(p[0]-B[0],p[1]-B[1])<=Math.max(d,60))goal=DOCK;
+  if(goal)B=spotOf(goal).slice(0,2)}
 // her map has changed: the start point B is on may have moved, or be gone
 function regoal(){if(!goal||!B)return;const p=spotOf(goal);if(p&&same(p.slice(0,2),B))return;fresh();B=p?p.slice(0,2):null;if(!p)goal=null}
 $("#map").onpointerdown=e=>{if(drawing!==null||running()||lost())return;said=null;if(sel!==null){putBack();strokes=[];chips()}
@@ -501,9 +508,9 @@ $("#map").onpointerup=$("#map").onpointercancel=e=>{if(e.pointerId!==drawing)ret
 $("#undo").onclick=()=>{if(tool==="spot")B=null;else{strokes.pop();putBack()}fresh();chips();redraw=true;drawText()};
 $("#run").onclick=()=>{
   if(running()){say("s");return}
-  if(lost()){if(!has()){say("a,1");setTimeout(centre,500)}else if(onto&&current())order("a,1,"+"ABCDEF".indexOf(onto));return}
+  if(lost()){if(!has()){say("a,1");setTimeout(centre,500)}else if(onto&&current())order(onto===DOCK?"a,3":"a,1,"+"ABCDEF".indexOf(onto));return}
   start=pose();ran=[start.slice(0,2)];done=false;
-  if(say(tool==="spot"?`g,${rmode},${Math.round(B[0])},${Math.round(B[1])}`:`r,${rmode},`+points().flat().join()))asked=performance.now();drawText()};
+  if(say(tool==="spot"&&goal===DOCK?"h,"+rmode:tool==="spot"?`g,${rmode},${Math.round(B[0])},${Math.round(B[1])}`:`r,${rmode},`+points().flat().join()))asked=performance.now();drawText()};
 const ICON={save:'<path d="M7 4h10a1 1 0 011 1v15l-6-4.5L6 20V5a1 1 0 011-1z"/>',del:'<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>'};
 // ---- saved lines: hers since she keeps maps, before that the phone's. Points from where she stands, mm ----
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -538,24 +545,30 @@ $("#save").onclick=async()=>{
   if(sel!==null){saved.splice(+sel.split("@").pop(),1);putBack();strokes=[]}
   else{const n=freeName(),o=start||pose();saved.push({n,s:strokes.map(s=>s.map(p=>rel(p,o).map(Math.round))),w:width});sel=n+"@"+(saved.length-1)}
   keep();chips();redraw=true;drawText()};
-const standsOk=c=>!shell()||MapDef.fits(def,def.starts[c],shell());
+const standsOk=c=>c===DOCK||!shell()||MapDef.fits(def,def.starts[c],shell());
 function chips(){const c=$("#chips");c.innerHTML="";if(sel!==null&&!routes().some(r=>r.id===sel))putBack();
   const add=(t,on,f,any)=>{const b=document.createElement("button");b.className="chip press"+(on?" on":"");b.textContent=t;b.onclick=()=>{if(!running()||any){f();chips();redraw=true;drawText()}};c.append(b)};
   const clear=()=>{if(performance.now()-wipe<3000){wipe=0;say("a,0");B=null;strokes=[];sel=null;fresh();trail.length=0;setTimeout(centre,500)}else{wipe=performance.now();setTimeout(chips,3100)}};
   const wiping=performance.now()-wipe<3000&&wipe>0;
-  if(lost()&&has()){const st=Object.keys(starts());
+  if(lost()&&has()){const st=[...Object.keys(starts()),...(theDock()?[DOCK]:[])];
     if(!byHand||!spotOf(onto)){byHand=false;onto=st.find(standsOk)||st[0]||null}
-    for(const c of st){add(c,c===onto,()=>{onto=c;byHand=seen7=true;said=null;view=stand()});if(!standsOk(c))$("#chips").lastChild.classList.add("off")}
+    for(const c of st){add(c===DOCK?"In the dock":c,c===onto,()=>{onto=c;byHand=seen7=true;said=null;view=stand()});if(!standsOk(c))$("#chips").lastChild.classList.add("off")}
     if(S.kp)add("She hasn't moved",false,()=>order("a,2"));return}
   if(lost()){add("She hasn't moved",false,()=>{say("a,2");setTimeout(centre,500)});add(wiping?"Sure? The old map goes":"New map from here",wiping,clear);return}
   const pick=t=>()=>{if(tool!==t){tool=t;fresh();putBack();strokes=[];B=null}};
   add("To a spot",tool==="spot",pick("spot"));add("Draw a line",tool==="line",pick("line"));
+  if(tool==="spot"&&theDock())add("To the dock",goal===DOCK,()=>{const on=goal!==DOCK;said=null;fresh();goal=on?DOCK:null;B=on?theDock().slice(0,2):null});
   add(rmode===1?"Crawl":"Normal",false,()=>rmode=3-rmode);
   if(hasDesk()){add("Whole desk",!near,()=>near=false,true);add("Around her",near,()=>{near=true;centre()},true)}
   else{add(`${width/1000} m wide`,false,()=>width=width===1000?2000:width===2000?4000:1000,true);
     add("Centre",false,centre,true)}
   if(tool==="line")routes().forEach(r=>add(r.n,sel===r.id,()=>{fresh();centre();if(sel===r.id){putBack();strokes=[]}else{sel=r.id;if(hasDesk())before=before||width;const o=pose();strokes=r.s.map(s=>s.map(p=>abs(p,o)));width=r.w||widthFor(r.s.flat())}}));
+  if(tool==="spot"&&has()&&def&&S.dk!==undefined&&(!theDock()||goal===DOCK)){const sure=performance.now()-dockAsk<3000&&dockAsk>0;       // where it is: she stands in it
+    add(sure?"Sure? She's in it now":theDock()?"The dock has moved here":"Her dock is here",sure,()=>{
+      if(sure){dockAsk=0;setDock()}else{dockAsk=performance.now();setTimeout(chips,3100)}})}
   if(!has())add(wiping?"Sure? Tap again":"New map",wiping,clear)}
+let dockAsk=0;
+async function setDock(){const a=await ask("a,4");if(a.r==="ok"){clean();tell("That's her dock","From now on she can find her way back into it")}else tell("Not saved",WHYNOT[a.r]);chips()}
 const metres=L=>L<995?Math.round(L/10)+" cm":(L/1000).toFixed(1)+" m";
 let wasLost=false,chipsFor="";
 function drawText(){
@@ -568,7 +581,7 @@ function drawText(){
   if(go){asked=0;done=true;[a,b]=words()}
   else if(said&&performance.now()<said.till){a=said.a;b=said.b}
   else if(S&&S.nav===7&&!seen7&&(lost()||done&&ran)){a="The desk ends sooner than you drew it";b="Is she on the right start point?"}
-  else if(lost()&&has()){a="Where is she?";b=!shell()||!current()?"":!onto?"No start point yet. Draw one on this map first":standsOk(onto)?MapDef.setDown(def,onto,shell()):"She doesn't fit there any more"}
+  else if(lost()&&has()){a="Where is she?";b=!shell()||!current()?"":!onto?"No start point yet. Draw one on this map first":onto===DOCK?"Push her all the way back into the dock":standsOk(onto)?MapDef.setDown(def,onto,shell()):"She doesn't fit there any more"}
   else if(lost()){a="Where is she?";b="Put her on A, facing the way its arrow points"}
   else if(wait){a=spot?"Finding a way":"Off she goes";b="Hands off"}
   else if(asked&&!done){a="She didn't start";b=S&&(S.no||S.busy)?"She's busy, or another phone is driving her":(WHY[S&&S.why]||"Try again")}
@@ -578,26 +591,26 @@ function drawText(){
     if(spot&&S.nav===5){a="She gave up";b="Too many dead ends. Drive her closer, or pick another spot"}}
   else if(!have){a="Where to?";b=spot?"Tap a spot. She finds the way"+(S&&S.learn===0?"":" and remembers what she meets"):"Draw with your finger, starting from her"}
   else if(wild){a="Too many bends";b="Undo, and draw it a bit simpler"}
-  else if(spot){a=goal?"To "+goal:metres(Math.hypot(B[0]-pose()[0],B[1]-pose()[1]))+" away";b=rmode===2?hasDesk()?"Normal speed where she's been and on the desk you drew":"Normal speed only where she's been before":"She goes round everything on her map"}
+  else if(spot){a=goal===DOCK?"To the dock":goal?"To "+goal:metres(Math.hypot(B[0]-pose()[0],B[1]-pose()[1]))+" away";b=goal===DOCK?"She looks for the desk's edge there, then backs in":rmode===2?hasDesk()?"Normal speed where she's been and on the desk you drew":"Normal speed only where she's been before":"She goes round everything on her map"}
   else{const L=len(raw());a=`${metres(L)}, about ${Math.round(L/(rmode===1?85:150)+3)} s`;b="She follows your line. Hands off once you start"}
   if(!link()||!S.on)[a,b]=words();
   text($("#rbig"),a);text($("#rsub"),b);$("#note").hidden=!!map||have||has()&&(mapVer<0||!S.learn||lost()||!!def&&def.rects.length+def.lines.length>0);text($("#note"),"Her map is empty. It fills up as she drives");
-  const r=$("#run");text(r,go?"Stop":lost()?has()&&!onto?"No start point":"She's on "+(onto||"A"):spot?"Go there":"Run route");r.classList.toggle("stop",go);
+  const r=$("#run");text(r,go?"Stop":lost()?has()&&!onto?"No start point":onto===DOCK?"She's in the dock":"She's on "+(onto||"A"):spot?"Go there":"Run route");r.classList.toggle("stop",go);
   r.disabled=!go&&(!free()||S.st===DRIVE||(lost()?has()&&!(current()&&shell()&&onto&&standsOk(onto)):!have||wait||wild||spot&&!!goal&&!current()));
   $("#undo").disabled=go||!have||lost();$("#save").hidden=spot||lost();$("#save").disabled=go||!have||saving||has()&&!lines;
   const ic=sel!==null?"del":"save";if($("#save").dataset.i!==ic){$("#save").dataset.i=ic;$("#save").innerHTML=`<svg class="i" viewBox="0 0 24 24">${ICON[ic]}</svg>`;$("#save").setAttribute("aria-label",ic==="del"?"Delete route":"Save route")}}
 function drawMap(){
   if(!B&&!strokes.length&&!ran&&drawing===null)view=stand();         // follows her until something's placed
   const[g,w,h]=ctxOf($("#map canvas")),[eye,k,hx,hy]=sight(),v=seen(eye,k,hx,hy),me=pose();
-  grid(g,w,h,hx,hy,k,w/k>2000?500:100);shapes(g,v,k);v.paint(g);markStarts(g,v,eye[2]);
+  grid(g,w,h,hx,hy,k,w/k>2000?500:100);shapes(g,v,k);v.paint(g);drawDock(g,v,k,eye[2],goal===DOCK||lost()&&onto===DOCK?T.ok:"");markStarts(g,v,eye[2]);
   if(ran&&running()){const l=ran[ran.length-1];if(Math.hypot(me[0]-l[0],me[1]-l[1])>4)ran.push(me.slice(0,2))}
   if(tool==="line"&&strokes.length){const p=raw(),e=v.to(p[p.length-1]),c=ran?T.muted:T.ok;line(g,v,p,c,ran?5:9);
     g.fillStyle=c;g.beginPath();g.arc(...e,10,0,7);g.fill();g.fillStyle=T.surface;g.beginPath();g.arc(...e,4.5,0,7);g.fill()}
   if(tool==="spot"&&B){if(!ran){g.setLineDash([2,12]);line(g,v,[me,B],T.ok,5);g.setLineDash([])}else if(running())line(g,v,plan,T.muted,5)}
   if(ran)line(g,v,ran,T.ok,9);
-  if(tool==="spot"&&B)mark(g,v.to(B),goal||spotName(),T.ok,T.surface);
+  if(tool==="spot"&&B&&goal!==DOCK)mark(g,v.to(B),goal||spotName(),T.ok,T.surface);
   if(!astray())robot(g,...v.to(me),me[2]-eye[2],Math.max(k,.17));
-  const p=lost()&&spotOf(onto);if(p)mark(g,v.to(p),onto,T.ok,T.surface,(eye[2]-p[2]/10)*Math.PI/180)}      // where to put her
+  const p=lost()&&onto!==DOCK&&spotOf(onto);if(p)mark(g,v.to(p),onto,T.ok,T.surface,(eye[2]-p[2]/10)*Math.PI/180)}      // where to put her
 
 // ---- the list of her maps. Names are what somebody typed: text, never HTML ----
 let openRow=null,naming=null,sure=0,working=false,editing=false,listFor="";     // naming: what's typed for a new name

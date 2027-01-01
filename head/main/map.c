@@ -44,6 +44,9 @@
 #define FREE 3
 #define HIT 2
 #endif
+#define DOCK_OUT 280        // mm in front of the docked place: there she has room to turn (firmware/dock.py OUT, NEAR)
+#define DOCK_SIDE 60        // ... and so far to her right she starts looking for the desk's end
+#define DOCK_OFF 150        // mm: so far from that spot she may still begin
 #define ERASE_MM 30         // round every point of the eraser
 #define CLEAR 6             // evidence against a thing is kept too: a sloppy glimpse can't close a gap she has looked through
 
@@ -62,7 +65,7 @@ static bool blind, dirty, known, stuck_seen, front_seen;
 static bool learn = true, shapes, shaped;       // auto learn; this map has shapes; ... when the planner took them
 static bool found;                              // cell / odds have something keep doesn't have (yet)
 static bool just_on = true;                     // the first contact after the switch-on isn't over
-static bool whole, from_0;                      // what she learned on this map is known; its only start point is A at 0, 0, 0
+static bool whole, from_0;                      // what she learned on this map is known; its only start point is A at 0, 0, 0, and it has no dock (she may have been switched on in it, or not)
 static int short_n;                             // edges in this trip where the drawing says desk
 static uint8_t epoch, last_state, last_why;
 static int hx, hy, hh;                          // last good pose in her own numbers
@@ -73,6 +76,8 @@ static int way_n, way_worst;
 static uint8_t want_mode;
 static bool seen_going;
 static int turns, plan_worst;
+static spot_t dock;                             // this map's, if I.has_dock
+static bool parks, way_out;                     // she's at the dock now, dock.py does the rest; her way starts straight out of it
 static int64_t sent_at, check_at;
 static int check_h;
 static unsigned checked, danger;               // danger goes up with every new edge / thing
@@ -447,6 +452,16 @@ static int plan(int sx, int sy, int gx, int gy, int16_t p[][2], bool *near, bool
     }
     return n;
 }
+// a spot seen from the dock (x = out of it, y = her left in there) <-> the map
+static void from_dock(float x, float y, float *mx, float *my) { turn(rad(dock.h / 10.0f), x, y, mx, my); *mx += dock.x; *my += dock.y; }
+static bool in_dock(int x, int y, int h, float *out)            // in it, or on her way straight out: she can't turn there. *out = how far out
+{
+    if (!I.has_dock) return false;
+    float side;
+    int dh = abs(h - dock.h) % 3600;
+    turn(-rad(dock.h / 10.0f), x - dock.x, y - dock.y, out, &side);
+    return *out > -60 && *out < DOCK_OUT - 25 && fabsf(side) < 45 && (dh > 1800 ? 3600 - dh : dh) < 250;
+}
 static bool way_free(void)                      // is the rest of the way still free on the map of now?
 {
     float best = 1e9f;
@@ -460,6 +475,8 @@ static bool way_free(void)                      // is the rest of the way still 
     }
     costs();
     int from = idx(I.x, I.y);
+    float out;
+    if (way_out && way_n > 1 && in_dock(I.x, I.y, I.h, &out)) { at = 1; from = idx(way[1][0], way[1][1]); }        // out of the dock there's one way only
     for (int i = at + 1; i < way_n; i++) {
         int to = idx(way[i][0], way[i][1]);
         if (from < 0 || to < 0) return false;
@@ -488,37 +505,64 @@ static bool over(unsigned trip) { return I.nav != NAV_GOING || trip != trip_n; }
 static void end(unsigned trip, uint8_t how) { LOCK(); if (!over(trip)) { I.nav = how; way_n = 0; I.ver++; } UNLOCK(); }
 static void send(bool goes_on)                  // plan from here and off she goes
 {
-    static int16_t p[ROUTE_MAX][2];
+    static int16_t p[ROUTE_MAX + 3][2];
     bool near = false, sure = false;
     LOCK();
     take();
     unsigned trip = trip_n, seen = danger;
     map_info_t i = I;
     float th = T.h, tx = T.x, ty = T.y;
-    bool look = LOOK_IF && !link_moving(link_body()) && hypotf(i.x - i.bx, i.y - i.by) > LOOK_FAR && new_ground(i.x, i.y) >= LOOK_NEW;
+    spot_t d = dock;
+    float far = 0, fx = i.x, fy = i.y;
+    bool leaves = in_dock(i.x, i.y, i.h, &far);
+    if (leaves) from_dock(DOCK_OUT, 0, &fx, &fy);
+    bool look = !leaves && LOOK_IF && !link_moving(link_body()) && hypotf(i.x - i.bx, i.y - i.by) > LOOK_FAR && new_ground(i.x, i.y) >= LOOK_NEW;
     UNLOCK();
-    int n = hypotf(i.x - i.bx, i.y - i.by) < 15 ? -1 : plan(i.x, i.y, i.bx, i.by, p, &near, &sure);
+    if (i.to_dock && leaves && far < 25) { end(trip, NAV_THERE); return; }          // she's in it
+    int n = !leaves && hypotf(i.x - i.bx, i.y - i.by) < 15 ? -1 : plan(lroundf(fx), lroundf(fy), i.bx, i.by, p + leaves, &near, &sure);
+    if (leaves && n > 0) {
+        p[0][0] = i.x; p[0][1] = i.y;
+        n = n < ROUTE_MAX ? n + 1 : 0;
+    }
     if (over(trip) || short_n >= SHORT_N) return;           // while she planned
+    if (i.to_dock) {
+        if (n > 0 && near && hypotf(p[n - 1][0] - i.bx, p[n - 1][1] - i.by) > DOCK_OFF) n = 0;
+        if (n < 0 || (n > 0 && !leaves && hypotf(i.x - p[n - 1][0], i.y - p[n - 1][1]) < 40)) {         // there already: only the dock is left
+            for (int k = 0; k < 2; k++) { p[k][0] = i.x; p[k][1] = i.y; }
+            n = 2;
+        }
+        near = false;
+        if (n + 2 > ROUTE_MAX) n = 0;
+    }
     if (n < 0 || (near && n > 0 && hypotf(i.x - p[n - 1][0], i.y - p[n - 1][1]) < 40)) { if (link_moving(link_body())) link_send(CMD_STOP, 0); end(trip, near ? NAV_NEAR : NAV_THERE); return; }
     if (n < 2) {
         if (link_moving(link_body())) link_send(CMD_STOP, 0);
         end(trip, NAV_NOWAY);
         return;
     }
+    int all = n;
+    if (i.to_dock) {                            // where the dock is, for dock.py: not a part of her way
+        float x, y;
+        turn(rad(d.h / 10.0f), DOCK_OUT, 0, &x, &y);
+        p[all][0] = lroundf(d.x + x); p[all++][1] = lroundf(d.y + y);
+        p[all][0] = d.x; p[all++][1] = d.y;
+    }
     int16_t own[ROUTE_MAX][2];                  // in her own x, y
-    for (int k = 0; k < n; k++) {
+    for (int k = 0; k < all; k++) {
         float x, y;
         turn(-rad(th), p[k][0] - tx, p[k][1] - ty, &x, &y);
         own[k][0] = lroundf(x);
         own[k][1] = lroundf(y);
     }
-    if (!link_path(own, n, (want_mode == 2 && sure ? 2 : 1) | 128 | (goes_on ? 64 : 0) | (look ? 32 : 0))) return;          // the link is busy: next tick
+    if (!link_path(own, all, (want_mode == 2 && sure ? 2 : 1) | 128 | (goes_on ? 64 : 0) | (look ? 32 : 0) | (i.to_dock ? 16 : 0))) return;          // the link is busy: next tick
     LOCK();
     bool stopped = over(trip);                  // while link_path() waited: the Stop is already queued, ahead of the way
     if (!stopped) {
         memcpy(way, p, sizeof way);
         way_n = n;
         way_worst = plan_worst;
+        way_out = leaves;
+        parks = false;
         I.ver++;
         checked = seen;                         // what came while she planned isn't in this way yet
     }
@@ -544,6 +588,8 @@ void map_tick(void)
     }
     if (b.state == ST_ROUTE) {
         seen_going = true;
+        if (I.to_dock && hypotf(way[n - 1][0] - I.x, way[n - 1][1] - I.y) < 40) parks = true;
+        if (parks) return;                      // what she meets now dock.py has to deal with: another way wouldn't help
         if (danger != checked && now - check_at > 300) {
             int dh = abs(I.h - check_h);
             check_at = now;
@@ -563,14 +609,14 @@ void map_tick(void)
     }
     if (!seen_going) { if (now - sent_at > 4000) end(trip, NAV_STOPPED); return; }        // she hasn't started yet
     if (b.state == ST_DOCKED && b.why == 10) {
-        end(trip, hypotf(way[n - 1][0] - I.bx, way[n - 1][1] - I.by) > 25 ? NAV_NEAR : NAV_THERE);
+        end(trip, !I.to_dock && hypotf(way[n - 1][0] - I.bx, way[n - 1][1] - I.by) > 25 ? NAV_NEAR : NAV_THERE);
         return;
     }
     if (b.state == ST_STOPPED && ((b.why >= 1 && b.why <= 4) || b.why == 13 || b.why == 14)) {                         // edge, thing, stuck: it's on the map now
         // a thing on B, or right behind it: she stops ~14 cm (middle to thing) before it, closer she won't get
         const int16_t *e = way[n - 1];
         bool taken = hypotf(e[0] - I.bx, e[1] - I.by) > 25;
-        if (b.why >= 3 && (taken ? hypotf(e[0] - I.x, e[1] - I.y) < 130 : I.tries >= 2 && hypotf(I.bx - I.x, I.by - I.y) < 90)) { end(trip, NAV_NEAR); return; }
+        if (b.why >= 3 && !I.to_dock && (taken ? hypotf(e[0] - I.x, e[1] - I.y) < 130 : I.tries >= 2 && hypotf(I.bx - I.x, I.by - I.y) < 90)) { end(trip, NAV_NEAR); return; }
         if (++I.tries > TRIES) { end(trip, NAV_GAVE_UP); return; }
         LOCK();
         way_n = 0;
@@ -580,15 +626,21 @@ void map_tick(void)
     }
     end(trip, NAV_STOPPED);
 }
-bool map_go(int x, int y, uint8_t mode)
+static bool go(int x, int y, uint8_t mode, bool to_dock)
 {
-    if (idx(x, y) < 0) return false;
     LOCK();
-    bool ok = known && !I.lost && short_n < SHORT_N;
+    if (to_dock) {
+        float mx, my;
+        from_dock(DOCK_OUT, -DOCK_SIDE, &mx, &my);
+        x = lroundf(mx); y = lroundf(my);
+    }
+    bool ok = known && !I.lost && short_n < SHORT_N && idx(x, y) >= 0 && (!to_dock || I.has_dock);
     if (ok) {
         settle();                               // the last trip's, if no heartbeat came since
         blind = false;
         I.bx = x; I.by = y; I.tries = 0; turns = 0;
+        I.to_dock = to_dock;
+        parks = way_out = false;
         want_mode = mode;
         way_n = 0;
         short_n = 0;
@@ -600,6 +652,8 @@ bool map_go(int x, int y, uint8_t mode)
     UNLOCK();
     return ok;
 }
+bool map_go(int x, int y, uint8_t mode) { return go(x, y, mode, false); }
+bool map_dock(uint8_t mode) { return go(0, 0, mode, true); }
 void map_stop(void) { if (I.nav == NAV_GOING) end(trip_n, NAV_STOPPED); }
 void map_blind(bool on) { blind = on; }
 
@@ -637,8 +691,10 @@ static void take_over(const mapdef_t *d, uint8_t **grid)        // under LOCK. *
     *grid = old;
     shapes = d->n_rect || d->n_line;
     const spot_t *a = &d->start[0];
-    from_0 = d->starts == 1 && !a->x && !a->y && !a->h;
+    from_0 = d->starts == 1 && !d->has_dock && !a->x && !a->y && !a->h;
     learn = d->learn;
+    I.has_dock = d->has_dock;
+    dock = d->dock;
     danger++;                                   // is her way still free?
     I.ver++;
 }
