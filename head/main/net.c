@@ -269,7 +269,12 @@ static esp_err_t h_enter(httpd_req_t *r)
     if (!b) return ESP_FAIL;
     free(b);
     if (moving()) return fail(r, "409 Conflict", "she's moving");
-    if (!link_enter_updater()) return fail(r, "409 Conflict", "the Pico didn't go into its updater (motors on, or no boot.py / updater.py?)");
+    body_came();                                // before too: getting there can take 12 s, more than one of these covers
+    body_until += 3;
+    if (!link_enter_updater()) {
+        body_until = 0;
+        return fail(r, "409 Conflict", "the Pico didn't go into its updater (motors on, or no boot.py / updater.py?)");
+    }
     body_came();
     return httpd_resp_sendstr(r, "ok");
 }

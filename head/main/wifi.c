@@ -59,7 +59,7 @@ static inline __attribute__((always_inline)) void missed(int reason)      // not
 }
 static void join(void *a)
 {
-    if (spot(st.what)) return;                          // the timer was just going off as she left
+    if (spot(st.what) || st.what == W_HOME) return;     // the timer was just going off as she left, or as she got home
     esp_err_t e = ask();
     if (e != ESP_OK) missed(e);                         // no event comes for this one
 }

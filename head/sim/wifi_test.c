@@ -336,6 +336,16 @@ static void t_on(void)
     wifi_hotspot(true); run(1 * S); check("on again: no phones left over, one network interface", spot_open() && !wifi_state().phones && ap_ifs == 1);
     phone(1, true); check("  the first one is one", wifi_state().phones == 1);
 }
+static void t_back_alone(void)                         // her address comes while a try is still waiting its turn
+{
+    home_first();
+    driver((ev_t){.base = WIFI_EVENT, .id = WIFI_EVENT_STA_DISCONNECTED, .d.gone.reason = 200}, 0);
+    driver((ev_t){.base = IP_EVENT, .id = IP_EVENT_STA_GOT_IP, .d.ip.ip_info.ip = {{192, 168, 1, 5}}}, 300 * MS);
+    run(500 * MS);
+    bool waits = at_home() && count("join in 1000 ms") == 1;
+    forget(); run(20 * S);
+    check("home again by itself before the next try: that try asks for nothing", waits && at_home() && !count("config") && !count("connect"));
+}
 static void t_power(void)
 {
     home_first();
@@ -542,7 +552,7 @@ static void alone(void (*f)(void))
 int main(void)
 {
     nvs = mmap(NULL, sizeof *nvs, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
-    void (*const all[])(void) = {t_today, t_on, t_power, t_quick, t_search, t_fails, t_fails2, t_fails3, t_no_timer, t_silent, t_way_home, t_silent_home, t_no_connect, t_update, t_full, t_early, t_trial, t_now, t_late, t_late2, t_late3, t_password, t_restart, t_damaged};
+    void (*const all[])(void) = {t_today, t_on, t_back_alone, t_power, t_quick, t_search, t_fails, t_fails2, t_fails3, t_no_timer, t_silent, t_way_home, t_silent_home, t_no_connect, t_update, t_full, t_early, t_trial, t_now, t_late, t_late2, t_late3, t_password, t_restart, t_damaged};
     for (size_t i = 0; i < sizeof all / sizeof all[0]; i++) alone(all[i]);
     bool ok = true;
     char seen[256] = "", last[16] = "";

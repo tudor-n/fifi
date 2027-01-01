@@ -46,14 +46,14 @@ static void look(void) { seen = true; seen_all = seen_all && net_updating(); }
 static int recv_some(httpd_req_t *r, char *b, int n) { now += 20000000; look(); memset(b, 0, n); return cut ? -1 : n; }       // the slowest sender there is
 static uint8_t *body_in(httpd_req_t *r) { if (!sig) return NULL; uint8_t *b = calloc(1, r->content_len + 1); for (size_t i = 0; i + 1 < r->content_len; i += 2) b[i] = 1; return b; }
 static int link_rpc(const uint8_t *q, int n, uint8_t *a) { now += rpc_us; look(); a[0] = 0; return no_link ? -1 : 1; }
-static bool link_enter_updater(void) { return !no_link; }
+static bool link_enter_updater(void) { now += 12000000; look(); return !no_link; }      // it can take that long
 #include "net_update.inc"
 
 static int bad;
 static void check(const char *what, bool ok) { printf("%s %s\n", ok ? "ok  " : "FAIL", what); if (!ok) printf("     said \"%s\"\n", said); bad += !ok; }
 static bool ota(void) { httpd_req_t r = {"/ota", 20000}; seen = false; seen_all = true; restarting = false; return h_ota(&r) == ESP_OK; }
 static bool body(void) { httpd_req_t r = {"/body", 8}; seen = false; seen_all = true; return h_body(&r) == ESP_OK; }
-static bool enter(void) { httpd_req_t r = {"/body/enter", 0}; return h_enter(&r) == ESP_OK; }
+static bool enter(void) { httpd_req_t r = {"/body/enter", 0}; seen = false; seen_all = true; return h_enter(&r) == ESP_OK; }
 int main(void)
 {
     check("just switched on: no update", !net_updating());
@@ -80,6 +80,7 @@ int main(void)
     check("  many short ones, 4 s apart: one update", ok); now += 20000000;
     no_link = true; enter(); check("the Pico doesn't go into its updater: no update", !net_updating()); no_link = false;
     check("  it does: the update begins", enter() && net_updating());
+    check("  and counts as one while the Pico is still on its way there", seen && seen_all);
     now += 20000000; check("  nothing follows: over", !net_updating());
     return bad;
 }
