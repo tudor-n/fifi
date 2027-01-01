@@ -485,11 +485,11 @@ function shapes(g,v,k){if(!has()||!def)return;
   g.fillStyle=seenAs(T.chip);for(const r of def.rects)if(r.k===2){g.beginPath();quad(r);g.fill()}
   for(const l of def.lines)line(g,v,l.p,seenAs(l.k===2?T.chip:T.caution),Math.max(3,(l.k===2?20:8)*k))}
 const markStarts=(g,v,deg)=>{for(const[c,p]of Object.entries(starts()))mark(g,v.to(p),c,T.mutedS,T.surface,(deg-p[2]/10)*Math.PI/180)};
-// her dock from above, open where she comes out (cad/dock.scad): the docked place is the middle
+// her dock: the docked place is the middle
 const theDock=()=>has()&&def&&def.dock||null;
 function drawDock(g,v,k,deg,c){const d=theDock();if(!d)return;const[x,y]=v.to(d);
   g.save();g.translate(x,y);g.rotate((deg-d[2]/10)*Math.PI/180);g.scale(Math.max(k,.17),Math.max(k,.17));g.strokeStyle=c||T.mutedS;g.lineWidth=14;
-  g.beginPath();g.moveTo(-84,-50);g.lineTo(-68,20);g.lineTo(-68,68);g.lineTo(68,68);g.lineTo(68,20);g.lineTo(84,-50);g.stroke();g.restore()}
+  MapDef.dockPath(g);g.stroke();g.restore()}
 let cam=null;
 function drawTrail(){
   const[g,w,h]=ctxOf($("#card canvas"));if(!S)return;
@@ -668,11 +668,15 @@ async function useMap(m){if(!m.s&&!m.d){edit(m.i);return}
   if((m.i===S.map||await job("u,"+m.i))&&scr==="maps")back()}
 async function rename(i){const name=cleanName(naming||"").trim();if(!name)return;
   if(await job(async()=>{const m=await getMap(i);if(!m)return{r:"lost"};m.name=name;return sendMap(MapDef.pack(m,[]))}))openRow=naming=null;update()}
+// her dock on map i while she stands in it, or is still on her way straight out: map.c's in_dock(). The editor leaves it alone then
+function parkedIn(i){const d=def&&i===S.map&&def.i===i&&def.dock;if(!d||lost())return null;
+  const[out,side]=rel([S.x,S.y],[d[0],d[1],d[2]/10]),turned=Math.abs(((S.h-d[2])%3600+5400)%3600-1800);
+  return S.st===DOCKED&&S.td&&S.nav===2||out>-60&&out<255&&Math.abs(side)<45&&turned<250?d:null}
 async function edit(i){let m=null;
   if(i!==null&&!await job(async()=>({r:(m=await getMap(i))?"ok":"lost"})))return;
   if(scr!=="maps"||moving())return;
   editing=true;openRow=naming=null;open("edit");
-  Editor.open(m,{sh:list.sh,names:list.maps.map(m=>m.n),learned:i!==null&&i===S.map?map:null,moving,ask:lookUp,onSave:sendMap,
+  Editor.open(m,{sh:list.sh,names:list.maps.map(m=>m.n),learned:i!==null&&i===S.map?map:null,moving,docked:()=>parkedIn(i),ask:lookUp,onSave:sendMap,
     onClose:()=>{if(editing){editing=false;show("maps");history.back()}}})}
 function mapRow(m){
   const r=el("div","row"),top=el("div","top"),use=el("button","use press","",()=>useMap(m)),more=el("button","more press","…",()=>{openRow=openRow===m.i?null:m.i;naming=null;sure=0;update()});
