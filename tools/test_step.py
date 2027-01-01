@@ -122,10 +122,29 @@ class Astray(Head):      # it changes, but she gets no nearer
 for d, n, most in ((FWD, 100, 3 + 2 * 1.0), (LEFT, 45, 3 + 2 * .75)):
     h = one(d, n, 12, head=Astray()); t = h.ended[0][0] - S if h.ended else 99; check("her place changes, never nearer: the time is up", h.info()[:2] == ("blocked", 4) and most - .1 < t < most + .2 and stands(), h.info(), "%.1f s" % t)
 # the Pico's own stuck check (nose up: she stops and wiggles) takes a while and must not end the step
-h = one(FWD, 500, 20, pitch=2.2); check("nose up, she wiggles, all fine: goes on to the end", h.info()[0] == "done" and near(W.x, 500, 25), h.info(), "x %.0f, %.1f s" % (W.x, h.ended[0][0] - S if h.ended else -1))
+def turned(h, t=0): q = [abs(q[3] - at(S + t)[3]) for q in W.trail if q[0] > S + t]; return max(q)      # deg, the most she was ever off her heading at the start
+CORNERS = [(f, l) for f in (80, -59) for l in (59, -59)]      # her shell, from the middle between her wheels
+def swept(t=0):      # mm: how far a corner of her shell got from where it was at the start
+    p = lambda q, c: (q[1] + c[0] * math.cos(math.radians(q[3])) - c[1] * math.sin(math.radians(q[3])), q[2] + c[0] * math.sin(math.radians(q[3])) + c[1] * math.cos(math.radians(q[3])))
+    a = at(S + t); return max(math.dist(p(q, c), p(a, c)) for q in W.trail if q[0] >= S + t for c in CORNERS)
+for pit in (2.0, 2.5, 3.0):      # from 1 s on: what her nose does at switch-on is level to her
+    for d, n in ((FWD, 500), (FWD, 300)):
+        h = one(d, n, 20, [(1, lambda h: setattr(W, "pitch", pit))]); check("nose up %.1f deg, %d cm, she wiggles, all fine: goes on to the end" % (pit, n / 10), h.info()[0] == "done" and near(W.x, n, 25) and 5 < turned(h) < 25, h.info(), "x %.0f, %.1f s, at most %.1f deg off" % (W.x, h.ended[0][0] - S if h.ended else -1, turned(h)))
+# one wheel blocked. Going back she'd turn round and round, and nothing of hers looks for an edge then. Forward her own steering keeps her
+# within ~20 deg, she swings there with all her stops on until the time is up
+def one_wheel(w, d, n, first=0):
+    t = 5 if first else 0; each = lambda h: W.us > (S + t - .2) * 1e6 and setattr(W, w, 0.0)
+    return run(([(0, lambda h: h.go(LEFT if first > 0 else RIGHT, abs(first)))] if first else []) + [(t, lambda h: h.go(d, n))], t + 12, each=each), t
 for side, w in (("left", "vl"), ("right", "vr")):
-    for d, n in ((FWD, 300), (BACK, 200), (LEFT, 90)):
-        h = one(d, n, 16, each=lambda h: W.us > (S - 1) * 1e6 and setattr(W, w, 0.0)); check("only the %s wheel blocked, %s: ends by itself" % (side, ("forward", "back", "left")[d]), h.info()[0] in ("blocked", "done") and stands() and clean(h) and h.ended[0][0] - S < 11, h.info(), "%.1f s, x %.0f y %.0f h %.0f" % (h.ended[0][0] - S if h.ended else -1, W.x, W.y, W.h))
+    for d, n in ((FWD, 300), (BACK, 200)):
+        for first in (0, 179, -179):      # from her switch-on heading, and across 180 / -180, where her own number jumps
+            h, t = one_wheel(w, d, n, first); e = h.ended[-1]
+            check("only the %s wheel blocked, %s%s: %s" % (side, ("forward", "back")[d], ", from %d deg" % first if first else "", "over at ~30 deg" if d == BACK else "over by time"), len(h.ended) == 1 + bool(first) and e[1:3] == ("blocked", 4) and (30 <= turned(h, t) < 45 and e[0] - S - t < 2.5 if d == BACK else turned(h, t) < 30) and stands() and still_from(e[0] + .5) and clean(h), h.info(), "%.1f s, %.0f deg off, a corner of her got %.0f mm away" % (e[0] - S - t, turned(h, t), swept(t)))
+    h = one(LEFT, 90, 16, each=lambda h: W.us > (S - 1) * 1e6 and setattr(W, w, 0.0)); check("only the %s wheel blocked, turning: ends by itself" % side, h.info()[0] in ("blocked", "done") and stands() and clean(h) and h.ended[0][0] - S < 7, h.info(), "%.1f s, x %.0f y %.0f h %.0f" % (h.ended[0][0] - S if h.ended else -1, W.x, W.y, W.h))
+# good straight steps along that jump
+for first in (179, -179):
+    for d, n in ((FWD, 300), (BACK, 200)):
+        h = run([(0, lambda h: h.go(LEFT if first > 0 else RIGHT, abs(first))), (5, lambda h: h.go(d, n))], 12); a = at(S + 5); check("%s from %d deg: there" % (("forward", "back")[d], first), [e[1] for e in h.ended] == ["done"] * 2 and near(far(a, (0, W.x, W.y)), n, MM) and turned(h, 5) < 5, h.info(), "at most %.1f deg off" % turned(h, 5))
 
 # "something in front" for a single heartbeat (she says so for 10 ms as she sets off), read again and again: two heartbeats count, not two reads
 class Ghost(Head):

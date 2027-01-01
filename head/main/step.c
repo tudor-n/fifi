@@ -20,6 +20,7 @@ enum { W_NONE, W_LEFT, W_RIGHT, W_FRONT, W_STUCK, W_LIFTED, W_BATTERY, W_SENSOR,
 #define LEAD_DEG 1.2f
 #define SILENT (300 * MS)       // no heartbeat = over. From half of that on the sticks are let go: she stands by then
 #define WAIT (1000 * MS)        // to get going
+#define ASTRAY 300              // 0.1 deg off the heading a straight step began with: a wheel is blocked. Her stuck check's wiggle: up to 16 deg
 #define NOWHERE (1500 * MS)     // in DRIVE and her place stays the same: nothing at her back would stop her
 #define ROLL (300 * MS)         // after a step until her heartbeat says she stands
 #define OURS (3000 * MS)        // after a step the Pico stays in DRIVE for 1.5 s, and for as long as it talks
@@ -30,7 +31,7 @@ static volatile bool hold;
 static int64_t ended = -OURS;
 // the step that's on. Everything under mux, link_drive() too: whatever step_feed() was about to send, a stop comes after it
 static struct {
-    int dir, amount, last;      // last: heading, 0.1 deg
+    int dir, amount, last;      // last: heading, 0.1 deg. Going straight: the one at the start
     int64_t t0, beat, heard, wait, limit;       // heard: the last good read. wait: since when she should be getting going
     int64_t went; int wx, wy, wh;       // her place changed last, and where that was
     float x, y, co, si, done;
@@ -100,7 +101,7 @@ static void feed(const body_t *b, bool news, bool touch, int64_t now)
         return;
     }
     if (abs(b->x - s.wx) + abs(b->y - s.wy) >= 3 || abs(turn(s.wh, b->h)) >= 20) here(b, now);      // any change: in her own stuck check she wiggles
-    if (now - s.t0 > s.limit || (s.drove && now - s.went > NOWHERE)) { over(STEP_BLOCKED, W_STUCK); return; }
+    if (now - s.t0 > s.limit || (s.drove && now - s.went > NOWHERE) || (!turning() && abs(turn(s.last, b->h)) > ASTRAY)) { over(STEP_BLOCKED, W_STUCK); return; }
     float left = s.amount - s.done;
     if (!s.letting && left <= (turning() ? LEAD_DEG : LEAD_MM)) { over(STEP_DONE, W_NONE); return; }
 
