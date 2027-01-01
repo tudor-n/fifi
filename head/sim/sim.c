@@ -93,6 +93,7 @@ static void menu_checks(void)
     body = (body_t){.online = true, .state = ST_IDLE, .mv = 8000, .mood = 255}; run(2500);
     screens_command("menu"); run(500);
     check("menu: Drive, Send her, Keyboard route", row("Drive", 0) && row("Send her", 1) && row("Keyboard route", 2));
+    check("menu: her version in the corner", find(lv_screen_active(), "fi2.5.7"));
     lv_obj_t *note = find(lv_screen_active(), "from her corner");
     check("  with today's note on the keyboard route", note && lv_obj_get_parent(note) == lv_obj_get_parent(find(lv_screen_active(), "Keyboard route")));
     cmds = 0; tap(240, 220); run(500); tap(240, 304); run(500); tap(8, 190); run(500);
@@ -535,6 +536,7 @@ int main(int c, char **v)
     tap(200, 240); tap(200, 240); run(900); check("double tap, Pico alive = menu", face_now() == FACE_MENU); shot("menu");
     tap(240, 60); run(500); check("tap her eyes closes it", face_now() == FACE_IDLE); body = (body_t){0}; run(300);
     swipe(240, 400, 0, -250); run(900); check("swipe up = status", face_now() == FACE_STATUS); shot("status-offline");
+    check("status: her version in the corner", find(lv_screen_active(), "fi2.5.7"));
     body = (body_t){.online = true, .state = ST_IDLE, .mv = 8000}; run(900); shot("status-online"); body = (body_t){0};
     swipe(240, 100, 0, 250); run(500); check("swipe down closes it", face_now() == FACE_IDLE);
     swipe(240, 400, 0, -250); run(500); tap(250, 40); run(900); shot("themes-appy");          // third tab

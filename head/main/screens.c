@@ -101,6 +101,12 @@ static void brand(const char *tag)
     label(sheet, 28, 24, "fifi", &inter_sb_22, TH.on_bg, 0);
     if (tag) label(sheet, 74, 27, tag, &inter_20, theme_word(TH.caution, TH.bg), 0);
 }
+static void version(int y)                          // small, on the right: from the git tags, see version.sh
+{
+    lv_obj_t *v = label(sheet, 0, 0, esp_app_get_description()->version, &inter_20, TH.muted, 0);
+    if (!TH.own) lv_obj_set_style_text_opa(v, LV_OPA_60, 0);      // the owner's own colours may be just readable as they are
+    lv_obj_align(v, LV_ALIGN_TOP_RIGHT, -28, y);
+}
 
 // ---- the sheets ----
 static lv_obj_t *v_time, *v_ring, *v_pct, *v_sign, *v_state, *v_val[3], *v_dot[3], *v_dbg[8];
@@ -199,6 +205,7 @@ static void open_menu(void)
 {
     new_sheet(S_MENU, FACE_MENU);
     brand(NULL);
+    version(27);
     for (int i = 0; i < SCREENS + PLACES; i++) {    // the new screens first, then the fixed routes
         lv_obj_t *b = box(sheet, 16, 140 + 84 * i, 448, 76, 16, TH.surface);
         lv_obj_align(label(b, 0, 0, i < SCREENS ? NEW[i].name : PLACE[i - SCREENS].name, &inter_sb_30, TH.on_surface, -1), LV_ALIGN_LEFT_MID, 28, 0);
@@ -395,6 +402,7 @@ static void open_status(void)
     static const char *T[3] = {"Bottle", "Lift", "Safety"};
     new_sheet(S_STATUS, FACE_STATUS);
     tabs(0);
+    version(214);                                   // level with "On battery": her eyes are in the corner
     v_pct = label(sheet, 24, 146 - inter_sb_136.line_height / 2, "", &inter_sb_136, TH.on_bg, -5);
     v_sign = label(sheet, 0, 0, "%", &inter_sb_52, TH.muted, 0);
     v_state = label(sheet, 30, 214, "", &inter_sb_20, TH.on_bg, 0);
