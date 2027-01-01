@@ -1,4 +1,4 @@
-// WiFi + updates over WiFi.
+// Her web server: the phone page + updates over WiFi. The WiFi itself: wifi.c
 //   GET  /                       the phone page (web/page.html), open to everybody on this WiFi
 //   GET  /ws                     its WebSocket: driving, drawn routes, her state. Only from her own page (Origin)
 //   GET  /font, /font2           the page's letters
@@ -17,11 +17,9 @@
 #include <string.h>
 #include <sys/socket.h>
 #include "esp_app_desc.h"
-#include "esp_event.h"
 #include "esp_heap_caps.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
-#include "esp_netif.h"
 #include "esp_ota_ops.h"
 #include "esp_random.h"
 #include "esp_system.h"
@@ -36,6 +34,7 @@
 #include "maps.h"
 #include "screens.h"
 #include "settings.h"
+#include "wifi.h"
 #include "bsp/esp-bsp.h"
 #include "mbedtls/md.h"
 #include "mbedtls/sha256.h"
@@ -46,8 +45,6 @@
 #define CONFIRM_S 180
 #define BODY_MAX 8192
 static const char *TAG = "net";
-static const struct { const char *ssid, *pass; } nets[] = WIFI_NETWORKS;
-#define N_NETS (sizeof nets / sizeof nets[0])
 
 // ---- log ring ----
 #define LOG_N 16384
@@ -72,6 +69,7 @@ static int log_tee(const char *fmt, va_list ap)
 // ---- trial period of a new firmware ----
 static bool pending;
 static esp_timer_handle_t confirm_t;
+bool net_on_trial(void) { return pending; }
 static void not_confirmed(void *a)
 {
     ESP_LOGE(TAG, "new firmware not confirmed: back to the old one");
@@ -91,37 +89,9 @@ void net_early(void)
     }
 }
 
-// ---- WiFi: keeps trying forever, all known networks in turn ----
-static esp_timer_handle_t retry_t, calm_t;
-static unsigned net_i, fails;
-static char ip[16] = "-";
-static void join(void *a)
-{
-    wifi_config_t c = {0};
-    strncpy((char *)c.sta.ssid, nets[net_i].ssid, sizeof c.sta.ssid);
-    strncpy((char *)c.sta.password, nets[net_i].pass, sizeof c.sta.password);
-    c.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
-    c.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
-    c.sta.pmf_cfg.capable = true;
-    esp_wifi_set_config(WIFI_IF_STA, &c);
-    esp_wifi_connect();
-}
-static void on_event(void *a, esp_event_base_t base, int32_t id, void *data)
-{
-    if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) join(NULL);
-    else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
-        strcpy(ip, "-");
-        if (++fails % 3 == 0) net_i = (net_i + 1) % N_NETS;
-        ESP_LOGW(TAG, "WiFi lost / not joined, reason %d, try %u", ((wifi_event_sta_disconnected_t *)data)->reason, fails);
-        esp_timer_stop(retry_t);
-        esp_timer_start_once(retry_t, (fails < 5 ? 1 : 10) * 1000000LL);
-    } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
-        fails = 0;
-        snprintf(ip, sizeof ip, IPSTR, IP2STR(&((ip_event_got_ip_t *)data)->ip_info.ip));
-        ESP_LOGI(TAG, "WiFi up, %s = http://fifi.local", ip);
-    }
-}
-static void calm(void *a) { esp_wifi_set_ps(WIFI_PS_MIN_MODEM); }
+// ---- WiFi: wifi.c ----
+extern esp_timer_handle_t calm_t;       // going off: back to saving power
+#define ip wifi_state().ip
 
 // ---- signed requests ----
 static char nonce[33];
@@ -505,19 +475,7 @@ void net_start(void)
         e = nvs_flash_init();
     }
     ESP_ERROR_CHECK(e);
-    ESP_ERROR_CHECK(esp_netif_init());
-    ESP_ERROR_CHECK(esp_event_loop_create_default());
-    esp_netif_set_hostname(esp_netif_create_default_wifi_sta(), "fifi");
-    const esp_timer_create_args_t a = {.callback = join, .name = "join"}, c = {.callback = calm, .name = "calm"};
-    ESP_ERROR_CHECK(esp_timer_create(&a, &retry_t));
-    ESP_ERROR_CHECK(esp_timer_create(&c, &calm_t));
-    wifi_init_config_t w = WIFI_INIT_CONFIG_DEFAULT();
-    ESP_ERROR_CHECK(esp_wifi_init(&w));
-    esp_wifi_set_storage(WIFI_STORAGE_RAM);
-    esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_event, NULL);
-    esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_event, NULL);
-    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
-    ESP_ERROR_CHECK(esp_wifi_start());
+    wifi_start();
     ESP_ERROR_CHECK(mdns_init());
     mdns_hostname_set("fifi");
     mdns_service_add(NULL, "_http", "_tcp", 80, NULL, 0);

@@ -66,6 +66,29 @@ void store_settings_save(settings_t s)
     ESP_LOGI("store", "volume %d, brightness %d %s", s.volume, s.light, e == ESP_OK ? "saved" : "NOT saved");
 }
 
+// ---- the password of her own network (wifi.c). Never in a log line ----
+bool store_spot_load(char pass[11])
+{
+    nvs_handle_t h;
+    size_t n = 11;
+    if (nvs_open("fifi", NVS_READONLY, &h) != ESP_OK) return false;
+    bool ok = nvs_get_str(h, "spot", pass, &n) == ESP_OK;
+    nvs_close(h);
+    return ok;
+}
+bool store_spot_save(const char *pass)
+{
+    nvs_handle_t h;
+    esp_err_t e = nvs_open("fifi", NVS_READWRITE, &h);
+    if (e == ESP_OK) {
+        e = nvs_set_str(h, "spot", pass);
+        if (e == ESP_OK) e = nvs_commit(h);
+        nvs_close(h);
+    }
+    ESP_LOGI("store", "her own network's password %s", e == ESP_OK ? "saved" : "NOT saved");
+    return e == ESP_OK;
+}
+
 // ---- her maps: which one she's on. The maps themselves: maps.c ----
 int store_map_nr(void)
 {

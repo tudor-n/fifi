@@ -10,3 +10,5 @@ bool store_map_nr_save(int i);              // slow (flash): only from map_task
 int store_old_map(uint8_t *out, int max);   // the older firmware's map: its length, 0 = none, or damaged, -1 = can't be read now. Read only
 bool store_settings_load(settings_t *s);    // false = nothing saved, or damaged
 void store_settings_save(settings_t s);     // slow (flash): only from map_task
+bool store_spot_load(char pass[11]);        // the password of her own network, false = none yet
+bool store_spot_save(const char *pass);     // slow (flash): only from map_task
