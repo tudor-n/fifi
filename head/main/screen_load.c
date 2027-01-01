@@ -7,6 +7,7 @@
 #include "map.h"
 #include "mapview.h"
 #include "sheets.h"
+#include "touch.h"
 
 LV_FONT_DECLARE(inter_sb_30)
 LV_FONT_DECLARE(inter_sb_20)
@@ -54,7 +55,7 @@ static void cross(lv_event_t *e)
     int x = (a.x1 + a.x2) / 2, y = (a.y1 + a.y2) / 2;
     lv_draw_line_dsc_t d;
     lv_draw_line_dsc_init(&d);
-    d.color = lv_color_hex(TH.eye);
+    d.color = lv_color_hex(TH.on_surface);
     d.width = 5;
     d.round_start = d.round_end = 1;
     for (int k = -1; k < 2; k += 2) {
@@ -66,7 +67,7 @@ static void cross(lv_event_t *e)
 static void note(const char *s)         // "" = what a tap does
 {
     set_text(v_note, s[0] ? s : l.things ? "Tap one to take it out" : "");
-    lv_obj_set_style_text_color(v_note, lv_color_hex(s[0] ? TH.caution : TH.muted), 0);
+    lv_obj_set_style_text_color(v_note, lv_color_hex(s[0] ? theme_word(TH.caution, TH.bg) : TH.muted), 0);
     note_till = s[0] ? now_ms() + NOTE_MS : 0;
 }
 static void draw(void)
@@ -80,7 +81,7 @@ static void draw(void)
     l = load_get();
     for (int i = 0; i < n_was && i < l.things; i++) if (was[i] != l.thing[i].id) slid = now_ms();
     drawn++;
-    label(s, 28, 22, "In me", &inter_sb_30, TH.eye, -1);
+    label(s, 28, 22, "In me", &inter_sb_30, TH.on_bg, -1);
     v_note = label(s, 28, 62, "", &inter_20, TH.caution, 0);
     lv_obj_t *x = box(s, 392, 16, 72, 72, 16, TH.surface);
     lv_obj_add_event_cb(x, cross, LV_EVENT_DRAW_MAIN_END, NULL);
@@ -90,9 +91,9 @@ static void draw(void)
         lv_obj_t *b = box(s, 16 + 228 * (i % 2), 96 + 76 * (i / 2), 220, 72, 16, TH.surface);
         bool both = a->name[0] && a->kind[0];
         text_fit(load_says(a), t, sizeof t, &inter_sb_20, 188);
-        lv_obj_align(label(b, 0, 0, t, &inter_sb_20, TH.eye, 0), LV_ALIGN_LEFT_MID, 16, both ? -11 : 0);
+        lv_obj_align(label(b, 0, 0, t, &inter_sb_20, TH.on_surface, 0), LV_ALIGN_LEFT_MID, 16, both ? -11 : 0);
         text_fit(a->kind, t, sizeof t, &inter_15, 188);
-        if (both) lv_obj_align(label(b, 0, 0, t, &inter_15, TH.muted, 0), LV_ALIGN_LEFT_MID, 16, 14);
+        if (both) lv_obj_align(label(b, 0, 0, t, &inter_15, TH.muted_s, 0), LV_ALIGN_LEFT_MID, 16, 14);
         set_btn(i, b, TH.surface);
     }
     if (!l.things) lv_obj_align(label(s, 0, 0, l.presets ? "Nothing yet. Tap below to put something in" : "Nothing yet", &inter_20, TH.muted, 0), LV_ALIGN_CENTER, 0, 0);
@@ -108,12 +109,23 @@ static void draw(void)
         text_fit(is_more ? "More" : p, t, sizeof t, &inter_sb_20, w - 16);
         uint32_t c = is_more ? TH.surface : TH.primary;
         lv_obj_t *b = box(s, 16 + (w + 8) * i, 404, w, 72, 36, c);
-        lv_obj_center(label(b, 0, 0, t, &inter_sb_20, is_more ? TH.eye : TH.on_primary, 0));
+        lv_obj_center(label(b, 0, 0, t, &inter_sb_20, is_more ? TH.on_surface : TH.on_primary, 0));
         set_btn(B_PRESET + i, b, c);
     }
     note("");
 }
 
+static void colours(void)               // TH has changed: the same page, and a finger on it still sees what it touched
+{
+    unsigned d = drawn, r = rev;
+    int64_t till = note_till;
+    char s[64];
+    snprintf(s, sizeof s, "%s", till ? lv_label_get_text(v_note) : "");
+    draw();
+    if (r == rev) drawn = d;
+    note(s);
+    note_till = till;
+}
 static void load_open(void)
 {
     page = 0;
@@ -127,7 +139,7 @@ static bool load_touch(void)
     lv_point_t p;
     lv_indev_get_point(lv_indev_active(), &p);
     int i = hit(p);
-    under = i >= 0 && i < LOAD_MAX && slid && last - slid < SLID_MS ? 0 : drawn * 32 + i + 1;
+    under = i >= 0 && i < LOAD_MAX && slid && touch_at() - slid < SLID_MS ? 0 : drawn * 32 + i + 1;
     return false;                       // the frame does the rest: if she moves, it stops her
 }
 static void load_tap(int i, lv_point_t p)
@@ -153,4 +165,4 @@ static void load_tick_(void)
     if (rev != load_rev()) draw();      // the phone or Appy
     if (note_till && now > note_till) note("");
 }
-const screen_t SCREEN_LOAD = {.open = load_open, .tap = load_tap, .tick = load_tick_, .touch = load_touch};
+const screen_t SCREEN_LOAD = {.open = load_open, .tap = load_tap, .tick = load_tick_, .touch = load_touch, .draw = colours};

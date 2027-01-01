@@ -1,11 +1,11 @@
 #!/bin/sh
-# All the display's tests on the PC: the maps (shapes, flash records, the list, the WebSocket), the body link, then pictures + touch
+# All the display's tests on the PC: the maps (shapes, flash records, the list, the picture, the WebSocket), the body link, then pictures + touch
 # checks of its screens.  ./run.sh OUTDIR (build files: /tmp/fifi_sim or $SIM_BUILD)
+# SIM_FLAGS=-DALL_PICTURES: every screen in all built-in and five hard own themes too (350 MB)
 set -e
 cd "$(dirname "$0")"; L=../managed_components/lvgl__lvgl; B=${SIM_BUILD:-/tmp/fifi_sim}; O=${1:?where to put the pictures}
 mkdir -p "$B/inc" "$O"
-for t in mapdef rec maps ws; do sh ./$t.sh "$B/$t"; done      # each with fake headers of its own, so a folder of its own
-for t in load appy; do sh ./$t.sh "$B/$t"; done
+for t in mapdef rec maps mapview ws theme themes wifi load appy; do sh ./$t.sh "$B/$t"; done      # each with fake headers of its own, so a folder of its own
 cat > "$B/inc/lv_conf.h" <<E
 #pragma once
 #define LV_CONF_H
@@ -18,6 +18,7 @@ cat > "$B/inc/lv_conf.h" <<E
 #define LV_LOG_PRINTF 1
 #define LV_BUILD_EXAMPLES 0
 #define LV_BUILD_DEMOS 0
+#define LV_USE_QRCODE 1
 E
 echo '#pragma once
 #include <stdint.h>
@@ -30,7 +31,8 @@ echo '#pragma once
 #include <string.h>
 #define MALLOC_CAP_SPIRAM 0
 static inline void *sim_malloc(size_t n) { void *p = malloc(n); return p ? memset(p, 0x11, n) : p; }      // as on her: whatever was there before
-#define heap_caps_malloc(n, c) sim_malloc(n)
+extern int sim_no_mem;                          /* sim_hotspot.c: 1 = the next allocations find nothing */
+#define heap_caps_malloc(n, c) (sim_no_mem ? NULL : sim_malloc(n))
 #define heap_caps_calloc(n, s, c) calloc(n, s)
 #define heap_caps_free(p) free(p)
 #define heap_caps_get_free_size(c) 58000' > "$B/inc/esp_heap_caps.h"
@@ -41,13 +43,15 @@ typedef int portMUX_TYPE;
 #define portENTER_CRITICAL(m) (void)(m)
 #define portEXIT_CRITICAL(m) (void)(m)' > "$B/inc/freertos/FreeRTOS.h"
 echo '#pragma once
-#define ESP_LOGI(...) (void)TAG' > "$B/inc/esp_log.h"
-echo '#pragma once
 typedef int SemaphoreHandle_t;
 #define portMAX_DELAY 0
 #define xSemaphoreCreateMutex() 1
 #define xSemaphoreTake(m, t) (void)(m)
 #define xSemaphoreGive(m) (void)(m)' > "$B/inc/freertos/semphr.h"
+echo '#pragma once
+#define ESP_LOGI(...) (void)TAG
+#define ESP_LOGW(...) (void)TAG
+#define ESP_LOGE(...) (void)TAG' > "$B/inc/esp_log.h"
 echo '#pragma once
 #include <stdint.h>
 uint32_t esp_rom_crc32_le(uint32_t crc, const uint8_t *buf, uint32_t len);' > "$B/inc/esp_rom_crc.h"
@@ -62,6 +66,5 @@ gcc -O1 -g -fsanitize=address,undefined -Wall -Wno-unused-parameter -I"$B/link" 
 "$B/link_test"
 F="-O1 -g -fsanitize=address,undefined -DLV_CONF_INCLUDE_SIMPLE -DLV_LVGL_H_INCLUDE_SIMPLE -I$B/inc -I$L"
 find $L/src -name '*.c' | xargs -P 12 -I{} sh -c 'o='"$B"'/o_$(echo {} | tr / _).o; [ -f $o ] || gcc -O1 -w -DLV_CONF_INCLUDE_SIMPLE -I'"$B/inc"' -I'"$L"' -c {} -o $o'
-V=; [ ! -f ../main/mapview.c ] || V=../main/mapview.c                        # real in the sim: the Send her screen's picture of the map
-gcc $F -Wall -Wno-unused-parameter sim.c sim_drive.c sim_send.c sim_load.c ../main/battery.c ../main/face.c ../main/screens.c ../main/screen_drive.c ../main/screen_send.c ../main/screen_load.c ../main/load.c ../main/mapdef.c $V ../main/settings.c ../main/fonts/*.c "$B"/*.o -lm -lpthread -o "$B/sim"
+gcc $F $SIM_FLAGS -Wl,--wrap=view_draw -Wall -Wno-unused-parameter sim.c sim_drive.c sim_send.c sim_hotspot.c sim_load.c ../main/battery.c ../main/face.c ../main/theme.c ../main/themes.c ../main/screens.c ../main/screen_drive.c ../main/screen_send.c ../main/screen_hotspot.c ../main/screen_load.c ../main/load.c ../main/mapdef.c ../main/mapview.c ../main/settings.c ../main/fonts/*.c "$B"/*.o -lm -lpthread -o "$B/sim"
 "$B/sim" "$O"

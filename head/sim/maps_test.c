@@ -29,7 +29,8 @@ static body_t body;
 body_t link_body(void) { return body; }
 void link_send(uint8_t c, uint8_t a) { if (c == CMD_STOP) body.state = ST_IDLE; }
 bool link_path(const int16_t (*xy)[2], int n, uint8_t mode) { return true; }
-bool theme_set(const char *name) { return false; }
+esp_err_t nvs_get_str(nvs_handle_t n, const char *key, char *v, size_t *len) { return ESP_FAIL; }      // themes_test.c has the themes
+esp_err_t nvs_set_str(nvs_handle_t n, const char *key, const char *v) { return ESP_FAIL; }
 static bool moving(void) { return link_moving(body) || h.map_info().nav == NAV_GOING; }
 
 // ---- rules every call has to keep, whatever the test is about
@@ -454,6 +455,11 @@ static void putting(void)
       h.maps_use(0); run(3000); check("  another map has none", !h.map_info().has_dock); h.maps_use(i); run(3000); check("  and back", h.map_info().has_dock); h.maps_put(0); }
     mapdef_t d = desk("No start"); d.starts = 0;
     check("a map without a start point: saved, but not used", save(&d, 255, NULL, 0, &j) == M_OK && h.maps_use(j) == M_BAD);
+    d = desk("Dock only"); d.starts = 0; d.has_dock = true; d.dock = (spot_t){-201, 581, -900};
+    { int k; char js[MAPS_LIST_MAX], *p; bool ok = save(&d, 255, NULL, 0, &k) == M_OK && h.maps_use(k) == M_OK; run(3000);
+      check("  a dock is enough: used, lost, and put in it she knows where she is", ok && h.maps_state().cur == k && h.map_info().lost && h.maps_put(0) == M_BAD && h.maps_put_dock() == M_OK && !h.map_info().lost && h.map_info().x == -201);
+      h.maps_list(js, sizeof js); p = strstr(js, "Dock only"); check("  the list says which has a dock", p && strstr(p, "\"s\":0") && strstr(p, "\"d\":1}") && strstr(strstr(js, "No start"), "\"d\":0}") < p);
+      h.maps_use(i); run(3000); h.maps_put(0); }
     check("no such map", h.maps_use(9) == M_BAD && h.maps_use(-1) == M_BAD && h.maps_use(10) == M_BAD && h.maps_delete(9) == M_BAD && h.maps_copy(255) == M_BAD && !h.maps_get(-1, buf) && !h.maps_get(10, buf));
     quiet(); boot(); on();
     check("the map she was on is the one after a restart, and she's lost", h.maps_state().cur == i && h.map_info().lost);

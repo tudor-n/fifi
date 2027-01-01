@@ -1,5 +1,6 @@
 #include "step.h"
 #include "map.h"
+#include "net.h"
 #include "touch.h"
 #include <math.h>
 #include <stdlib.h>
@@ -29,7 +30,10 @@ enum { W_NONE, W_LEFT, W_RIGHT, W_FRONT, W_STUCK, W_LIFTED, W_BATTERY, W_SENSOR,
 static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
 static step_t info;
 static volatile bool hold;
+static volatile bool soon;
 static int64_t ended = -OURS;
+static int64_t halted = -1;         // the last step_stop()
+static unsigned halts;          // step_stop() so far
 // the step that's on. Everything under mux, link_drive() too: whatever step_feed() was about to send, a stop comes after it
 static struct {
     int dir, amount, last;      // last: heading, 0.1 deg. Going straight: the one at the start
@@ -112,16 +116,16 @@ static void feed(const body_t *b, bool news, bool touch, int64_t now)
     link_drive(s.dir == STEP_FWD ? k : s.dir == STEP_BACK ? -k : 0, s.dir == STEP_LEFT ? -k : s.dir == STEP_RIGHT ? k : 0, 1);
 }
 
-bool step_go(int dir, int amount)
+bool step_go(int dir, int amount, unsigned seen)
 {
     if (dir < STEP_FWD || dir > STEP_RIGHT || amount < 1 || amount > (dir == STEP_FWD ? 500 : dir == STEP_BACK ? 200 : 180)) return false;
-    if (!touch_alive() || map_info().nav == NAV_GOING) return false;
+    if (!touch_alive() || map_info().nav == NAV_GOING || net_updating()) return false;
     portENTER_CRITICAL(&mux);
     body_t b = link_body();
     int64_t now = esp_timer_get_time();
     // standing in the DRIVE of the step before: she may go again. Not when somebody else's sticks move her in it
     bool ours = b.state == ST_DRIVE && !b.starting && now - ended < OURS && !link_steer() && (!b.speed || now - ended < ROLL);
-    bool ok = info.what != STEP_ON && b.online && (ours || !link_moving(b)) && b.state != ST_LOWBATT && b.state != ST_BOOT && b.state != ST_UPDATE;
+    bool ok = seen == halts && info.what != STEP_ON && b.online && (ours || !link_moving(b)) && b.state != ST_LOWBATT && b.state != ST_BOOT && b.state != ST_UPDATE;
     if (ok) {
         s.dir = dir; s.amount = amount;
         s.t0 = s.beat = s.heard = s.wait = now;
@@ -137,8 +141,25 @@ bool step_go(int dir, int amount)
 void step_stop(void)
 {
     portENTER_CRITICAL(&mux);
+    halts++;
+    soon = false;
+    halted = esp_timer_get_time();
     if (info.what == STEP_ON) over(STEP_TOUCHED, W_NONE);
     portEXIT_CRITICAL(&mux);
+}
+unsigned step_stops(void)
+{
+    portENTER_CRITICAL(&mux);
+    unsigned n = halts;
+    portEXIT_CRITICAL(&mux);
+    return n;
+}
+int64_t step_stopped(void)
+{
+    portENTER_CRITICAL(&mux);
+    int64_t t = halted;
+    portEXIT_CRITICAL(&mux);
+    return t < 0 ? -1 : t / 1000;
 }
 step_t step_info(void)
 {
@@ -155,5 +176,13 @@ void step_feed(const body_t *b)
     if (info.what == STEP_ON) feed(&c, b, touch, esp_timer_get_time());
     portEXIT_CRITICAL(&mux);
 }
-void step_hold(bool on) { hold = on; }
+void step_hold(bool on)
+{
+    portENTER_CRITICAL(&mux);
+    if (on && !hold) link_drive(0, 0, 255);     // a phone may be driving her just now: that ends here
+    hold = on;
+    portEXIT_CRITICAL(&mux);
+}
 bool step_held(void) { return hold; }
+void step_soon(bool on) { soon = on; }
+bool step_busy(void) { return soon || step_info().what == STEP_ON; }

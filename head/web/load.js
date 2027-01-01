@@ -8,29 +8,30 @@ const Load = (() => {
   let list = null, lv = null, asked = 0, busy = false, naming = null, name = "", said = null, shown = new Map(), presetsFor = "";
   ROOT.innerHTML = `<style>
 #load .scroll{flex:1;min-height:0;overflow-y:auto;scrollbar-width:none;margin-top:8px}
-#load .row{background:var(--surface);border-radius:16px;margin-bottom:8px;padding:8px 8px 8px 16px}
+#load .row{background:var(--surface);color:var(--onSurface);border-radius:16px;margin-bottom:8px;padding:8px 8px 8px 16px}
 #load .top{display:flex;align-items:center;gap:8px;min-height:52px}
 #load .top>div{flex:1;min-width:0}
 #load .top span{display:block;font-weight:600;font-size:18px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#load .top small{display:block;font-size:14px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#load .row .chip,#load .pre .chip{background:var(--bg);padding:0 16px}
+#load .top small{display:block;font-size:14px;color:var(--mutedS);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#load .row .chip,#load .pre .chip{background:var(--bg);color:var(--onBg);padding:0 16px}
 #load form{display:flex;gap:8px}#load .row form{padding:4px 0 4px}
-#load input{flex:1;min-width:0;font:inherit;letter-spacing:inherit;color:inherit;background:var(--surface);border:0;border-radius:22px;height:44px;padding:0 18px;-webkit-user-select:text;user-select:text}
-#load .row input{background:var(--bg);margin-left:-8px}
+#load input{flex:1;min-width:0;font:inherit;letter-spacing:inherit;color:var(--onSurface);background:var(--surface);border:0;border-radius:22px;height:44px;padding:0 18px;-webkit-user-select:text;user-select:text}
+#load .row input{background:var(--bg);color:var(--onBg);margin-left:-8px}
+#load input::placeholder{color:var(--mutedS);opacity:1}
 #load input:focus{outline:2px solid var(--accent);outline-offset:-2px}
 #load button:disabled{opacity:.4}
 #lput,#lpresets{display:flex;flex-wrap:wrap;gap:8px}
 #lput .chip{background:var(--primary);color:var(--onPrimary);font-weight:600}
 #lput .chip,#lpresets .pre{max-width:100%;overflow:hidden;text-overflow:ellipsis}
-#lpresets .pre{display:flex;align-items:center;height:44px;border-radius:22px;background:var(--surface);padding-left:18px}
+#lpresets .pre{display:flex;align-items:center;height:44px;border-radius:22px;background:var(--surface);color:var(--onSurface);padding-left:18px}
 #lpresets .pre span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#lpresets .pre button{width:44px;height:44px;flex:none;color:var(--muted);font-size:20px}
+#lpresets .pre button{width:44px;height:44px;flex:none;color:var(--mutedS);font-size:20px}
 #load form.new{margin:8px 0 4px}
 #load .none{color:var(--muted);padding:16px 8px}
 #lnote{min-height:30px;flex:none}
-#toLoad{display:flex;align-items:center;justify-content:space-between;gap:16px;flex:none;height:52px;margin-top:12px;padding:0 20px;border-radius:26px;background:var(--surface);font-weight:500}
+#toLoad{display:flex;align-items:center;justify-content:space-between;gap:16px;flex:none;height:52px;margin-top:12px;padding:0 20px;border-radius:26px;background:var(--surface);color:var(--onSurface);font-weight:500}
 #toLoad span{flex:none}
-#toLoad b{font-weight:500;color:var(--muted);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#toLoad b{font-weight:500;color:var(--mutedS);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media (max-height:640px){#toLoad{height:44px}}
 @media (max-height:480px){#toLoad{height:40px;margin-top:8px}}
 </style>

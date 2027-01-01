@@ -2,7 +2,7 @@
 // What counts is the map that arrives at the pretend fifi. Where to touch comes from the canvas's data-view (middle, px per mm).
 import fs from "node:fs"; import path from "node:path"; import { fileURLToPath } from "node:url";
 import { start } from "./harness.mjs";
-const { her, got, set, book, wall, sleep, cdp, js, size, shot, touch, mid, tap, txt, check, errors, end } = await start(8125, 9334);
+const { her, got, set, book, wall, sleep, cdp, js, size, shot, touch, mid, calm, tap, txt, check, errors, end } = await start(8125, 9334);
 const M = globalThis.MapDef, SH = [80, 59, 59], str = JSON.stringify;
 
 // #edit and sendMap come from the page once it has the Maps list; until then this stands in for them. The back button is
@@ -21,7 +21,7 @@ const prep = () => js(`(() => {
     let learned = null;
     if (cells) { const b = await tellHer("m"), d = new DataView(b); learned = { x0: d.getInt16(2, true), y0: d.getInt16(4, true), w: d.getInt16(6, true), h: d.getInt16(8, true), u: new Uint8Array(b, 10) }; }
     Editor.close(); history.pushState("edit", ""); showIt(); shut = 0;
-    Editor.open(map, { sh: [80, 59, 59], names, learned, moving: () => !!S && ([2, 3, 8].includes(S.st) || S.nav === 1), onSave: b => saveIt(b), ask: t => askIt(t), onClose: () => { shut++; } });
+    Editor.open(map, { sh: [80, 59, 59], names, learned, docked: () => window.parkedIn?.(map?.i ?? null), moving: () => !!S && ([2, 3, 8].includes(S.st) || S.nav === 1), onSave: b => saveIt(b), ask: t => askIt(t), onClose: () => { shut++; } });
   };
 })()`);
 await prep();
@@ -33,8 +33,8 @@ const isOpen = () => js(`!!document.querySelector("#esave")`);
 // the map's point on the screen: x up, y left
 const px = async (x, y) => { const [vx, vy, k, l, t, w, h] = await js(`(()=>{const c=document.querySelector("#edit canvas"),b=c.getBoundingClientRect();return[...c.dataset.view.split(",").map(Number),b.left,b.top,b.width,b.height]})()`); return [l + w / 2 - (y - vy) * k, t + h / 2 - (x - vx) * k]; };
 const scale = async () => +(await js(`document.querySelector("#edit canvas").dataset.view`)).split(",")[2];
-const drag = async (a, b, n = 8) => { await touch("touchStart", [a]); for (let i = 1; i <= n; i++) { await sleep(16); await touch("touchMove", [[a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n]]); } await sleep(30); await touch("touchEnd", []); await sleep(120); };
-const poke = async p => { await touch("touchStart", [p]); await sleep(40); await touch("touchEnd", []); await sleep(120); };
+const drag = async (a, b, n = 8) => { await calm(); await touch("touchStart", [a]); for (let i = 1; i <= n; i++) { await sleep(16); await touch("touchMove", [[a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n]]); } await sleep(30); await touch("touchEnd", []); await sleep(120); };
+const poke = async p => { await calm(); await touch("touchStart", [p]); await sleep(40); await touch("touchEnd", []); await sleep(120); };
 const move = async (a, b) => drag(await px(...a), await px(...b));
 const tool = t => tap(`#etools [data-t=${t}]`), rect = r => [r.x0, r.y0, r.x1, r.y1].join();
 const type = async (n, t) => { await js(`document.querySelectorAll("#etype input")[${n}].select(); document.querySelectorAll("#etype input")[${n}].focus()`); await cdp("Input.insertText", { text: t }); };
@@ -202,7 +202,7 @@ await save(); set({ st: 3 }); await sleep(500); set({ st: 1 }); await sleep(500)
 { const m = await save(); check("  then it goes", m.rects.length === 2 && !(await isOpen()) && book().maps[0].rects.length === 2); }
 fresh(plain({ rev: 4 })); await edit(plain({ rev: 3 })); await tool("thing"); await save(); await sleep(200); await shot("old");
 check('"old": asks', await txt("#eask .big") === "Changed on another phone. Save as a new map?" && await isOpen(), await txt("#eask .big"));
-const answer = async n => { const p = await js(`(()=>{const b=document.querySelectorAll("#eask button")[${n}]?.getBoundingClientRect();return b&&[b.x+b.width/2,b.y+b.height/2]})()`); if (p) await poke(p); await sleep(400); };
+const answer = async n => { await calm(); const p = await js(`(()=>{const b=document.querySelectorAll("#eask button")[${n}]?.getBoundingClientRect();return b&&[b.x+b.width/2,b.y+b.height/2]})()`); if (p) await poke(p); await sleep(400); };
 await answer(0); check("  Not now: still there, her map as it was", await isOpen() && book().maps.length === 1 && book().maps[0].rects.length === 1);
 await save(); await sleep(200); await answer(1); check("  Save as new: two maps, two names", !(await isOpen()) && book().maps.length === 2 && book().maps[1].rects.length === 2 && book().maps[0].rects.length === 1 && book().maps[1].name === "Desk 1 2", str(book().maps.map(m => m.name)));
 
@@ -238,13 +238,120 @@ fresh(plain({ rev: 65535 })); before = book().maps[0]; await edit(before); await
 check("  an old map: not taken for another phone's change", !(await isOpen()) && book().maps.length === 1 && more(revOf(0), before.rev) && book().maps[0].rects.length === 2, before.rev, str(book().maps));
 fresh(); await edit(); await js("window.real = saveIt; saveIt = async () => ({ r: 'lost' })"); await tap("#esave"); await sleep(200); check("never got there", await say() === NO && book().maps.length === 1); await js("saveIt = real"); await tap("#esave"); await sleep(900); check("  Save again: it's there, once", book().maps.length === 2 && !(await isOpen()), book().maps.length);
 
-// ---- the dock's spot: the editor neither shows nor changes it, and it goes back out as it came ----
+// ---- the dock's spot: what's done to other things leaves it as it came ----
 { const DOCK = [-500, 200, 900], docked = (more = {}) => plain({ rects: [{ k: 1, x0: -700, y0: -700, x1: 300, y1: 700 }], dock: DOCK, ...more }), kept = m => str(m?.dock) === str(DOCK);
   fresh(docked()); await edit(book().maps[0]); await tool("thing"); let m = await save(); check("dock: goes back out as it came", m.rects.length === 2 && kept(m) && kept(book().maps[0]), str(m.dock));
   await edit(book().maps[0]); await tool("thing"); await tool("start"); await tap("#eundo"); await tap("#eundo"); await tap("#elearn"); m = await save(); check("  after an undo", m.rects.length === 2 && m.learn === 1 && !m.starts.A && kept(m), str(m));
   fresh(docked({ rev: 4 })); await edit(docked({ rev: 3 })); await tool("thing"); await save(); await sleep(200); await answer(1); await sleep(300); m = last(); check("  saved as new", m.i === 255 && m.rects.length === 2 && kept(m) && book().maps.length === 2 && kept(book().maps[1]), str(m));
   fresh(docked()); const was = revOf(0); await edit(book().maps[0]); await tool("thing"); set({ silent: true }); await tap("#esave"); await sleep(3400); set({ silent: false }); await sleep(1800); await tool("thing"); await tap("#esave"); await sleep(1200);
   m = last(); check("  after a lost answer, and drawn on", saves() === 2 && m.rects.length === 3 && kept(m) && kept(book().maps[0]) && revOf(0) === was + 2 && !(await isOpen()), saves(), was, revOf(0), str(m)); }
+
+// ---- her dock, moved and turned like a start point ----
+{ const AT = [-103, -207, 37], docked = (dock = AT, more = {}) => plain({ dock, ...more });
+  const open = async (...a) => { fresh(docked(...a)); await edit(book().maps[0]); };
+  const dk = () => str(last()?.dock), send = async () => { await save(); return dk(); }, chosen = async () => (await say()).includes("The dock has moved here");
+  const knobAt = async ([x, y, h]) => { const [px0, py0] = await px(x, y), a = h * Math.PI / 1800, r = Math.max(80 * await scale() + 26, 54); return [px0 - r * Math.sin(a), py0 - r * Math.cos(a)]; };
+  const turnTo = async (from, h) => { const [x, y] = await px(from[0], from[1]), a = h * Math.PI / 1800; await drag(await knobAt(from), [x - 80 * Math.sin(a), y - 80 * Math.cos(a)]); };
+  // the colour on the canvas at a point of the map, and what a theme's colour would be there
+  const col = async (x, y) => { const [X, Y] = await px(x, y); return js(`(()=>{const c=document.querySelector("#edit canvas"),b=c.getBoundingClientRect(),r=c.width/b.width;return"#"+[...c.getContext("2d").getImageData(Math.round((${X}-b.left)*r),Math.round((${Y}-b.top)*r),1,1).data].slice(0,3).map(v=>v.toString(16).padStart(2,"0")).join("").toUpperCase()})()`); };
+  const as = s => js(`(${s}).slice(0,7).toUpperCase()`), WALL = [-268, -300];      // 68 mm behind a dock at -200, -300 that looks up
+
+  await open([-200, -300, 0]); await shot("dock"); check("dock: drawn, in the grey of the start points' kind", await col(...WALL) === await as("T.mutedS"), await col(...WALL));
+  await poke(await px(-200, -300)); await shot("dock-selected"); check("  a tap selects it: how to put the real one there", await chosen() && (await say()).startsWith("Put the real dock like this"), await say());
+  check("  in the selected colour, no Delete, nothing changed", await col(...WALL) === await as("seenAs(T.ok)") && await off("#edel") && await off("#eundo") && !(await js("Editor.changed()")), await col(...WALL));
+  await tap("#eback"); check("  leaves without asking", !(await isOpen()));
+  await open(); await poke(await px(AT[0], AT[1])); await poke(await knobAt(AT)); check("tapped, its knob too: sent as it was", await send() === str(AT), dk());
+
+  await open(); await move([AT[0], AT[1]], [AT[0], AT[1] + 300]); check("dragged: moved at once, selected", await chosen() && await js("Editor.changed()"), await say()); await shot("dock-moved");
+  check("  Save sends the new spot, to the cm, the heading exactly as it was", await send() === "[-100,90,37]" && str(book().maps[0].dock) === "[-100,90,37]", dk());
+  await open(); await poke(await px(AT[0], AT[1])); await turnTo(AT, 900); await shot("dock-turned"); check("turned by the knob: x and y exactly as they were", await send() === "[-103,-207,900]", dk());
+  await open(); await poke(await px(AT[0], AT[1])); await turnTo(AT, -900); await move([AT[0], AT[1]], [AT[0] + 100, AT[1]]); await tap("#eundo"); check("Undo takes back the move", await send() === "[-103,-207,-900]", dk());
+  await open(); await move([AT[0], AT[1]], [0, 300]); await tap("#eundo"); check("  and all of it: nothing to lose, no more Undo", !(await js("Editor.changed()")) && await off("#eundo"));
+  check("  sent as it came", await send() === str(AT), dk());
+  await open(); await move([AT[0], AT[1]], [0, 300]); await tap("#eback"); check("moved: Leave without saving?", await isOpen() && await txt("#eask .big") === "Leave without saving?"); await answer(0); check("  left: hers as it was", str(book().maps[0].dock) === str(AT) && saves() === 0);
+  await open(); set({ silent: true }); await move([AT[0], AT[1]], [0, 300]); await tap("#esave"); await sleep(3400); set({ silent: false }); await sleep(1800); await move([0, 300], [0, 400]); await tap("#esave"); await sleep(1200);
+  check("only the dock, the answer lost, moved again: one map, with the last spot", !(await isOpen()) && book().maps.length === 1 && str(book().maps[0].dock) === "[0,400,37]", str(book().maps[0].dock), await say());
+  fresh(docked(AT, { rev: 4 })); await edit(docked(AT, { rev: 3 })); await move([AT[0], AT[1]], [0, 300]); await save(); await sleep(200); await answer(1); await sleep(900);
+  check("Save as a new map: the moved dock in it, the old one as it was", book().maps.length === 2 && str(book().maps[1].dock) === "[0,300,37]" && str(book().maps[0].dock) === str(AT), str(book().maps.map(m => m.dock)));
+
+  // a start point on top of it: each can be picked, and each moves alone
+  const both = () => open([-100, -200, 0], { starts: { A: [-100, -200, 0] } }), isA = async () => /^(Put her on )?A[:,]/.test(await say());
+  await both(); await poke(await px(-100, -200)); await shot("dock-under-A"); check("a start point on the dock: first the start point", await isA(), await say());
+  await poke(await px(-100, -200)); check("  tapped again: the dock", await chosen(), await say()); await poke(await px(-100, -200)); check("  and again: the start point", await isA(), await say());
+  await move([-100, -200], [0, 200]); { const m = await save(); check("  the selected start point moves alone", str(m.starts.A) === "[0,200,0]" && str(m.dock) === "[-100,-200,0]", str(m.starts), str(m.dock)); }
+  await both(); await poke(await px(-100, -200)); await poke(await px(-100, -200)); await move([-100, -200], [0, 200]);
+  { const m = await save(); check("  the selected dock moves alone", str(m.starts.A) === "[-100,-200,0]" && str(m.dock) === "[0,200,0]", str(m.starts), str(m.dock)); }
+
+  // room in front of it (280 mm out, DOCK_OUT in map.c) and a desk under it. Said, in the warning colour, but Save works
+  const warned = async (why, dock, more) => { await open(dock, more); const t = await say(); const no = await js(`document.querySelector("#einfo").classList.contains("no")`);
+    check(`${why[0]}: said, Save still works`, t === why[1] && no && !(await off("#esave")), t); };
+  const ROOM = "No room for her in front of the dock", OFF = "Her dock isn't on a desk";
+  await warned(["the desk ends in front of it", ROOM], [100, 0, 0]); await shot("dock-no-room"); check("  the dock in the warning colour", await col(32, 0) === await as("seenAs(T.caution)"), await col(32, 0));
+  await poke(await px(100, 0)); check("  still said when it's selected", await say() === ROOM, await say()); check("  and it's sent", await send() === "[100,0,0]" && !(await isOpen()), dk());
+  await warned(["something in front of it", ROOM], [-200, -300, 0], { rects: [DESK, { k: 2, x0: 100, y0: -350, x1: 150, y1: -250 }] });
+  await warned(["off the desk", OFF], [360, 0, 1800]); await shot("dock-off-desk");
+  await open([360, 0, 1800]); await move([360, 0], [200, 0]); check("  dragged back onto it: the warning goes", await chosen(), await say());
+  await open([-227, -612, 0]); check("73 mm from the desk's edge, as a real one: no warning", !(await js(`document.querySelector("#einfo").classList.contains("no")`)), await say());
+  await open([0, 0, 0], { rects: [] }); check("no desk drawn: nothing to be off", !(await js(`document.querySelector("#einfo").classList.contains("no")`)), await say());
+
+  await open(null); await poke(await px(-100, -200)); check("no dock: nothing there, the desk is what was tapped", await txt("#esize") === "140 x 60 cm" && !(await say()).includes("dock") && !(await js("Editor.changed()")), await say()); check("  sent without", await send() === "null", dk());
+
+  // the map's limits, and in sight when it's off the desks
+  await open([2950, 2950, 37], { rects: [{ k: 1, x0: 2400, y0: 2400, x1: 3000, y1: 3000 }] }); await move([2950, 2950], [3200, 3300]); check("no further than the map goes", await send() === "[3000,3000,37]", dk());
+  await open([900, 0, 0]); { const [, y] = await px(900, 0), [, cy, , ch] = await mid("#earea"); check("a dock off the desks is in sight", y > cy - ch / 2, y); }
+
+  // the words fit on a small phone, and an own theme
+  for (const [w, h] of [[390, 844], [320, 568]]) { await size(w, h); await open([-200, -300, 0], { starts: { A: [0, 300, 0] } }); await shot(`dock-${w}`);
+    await poke(await px(-200, -300)); await shot(`dock-${w}-selected`);
+    check(`${w}: the dock's words fit`, await chosen() && await js(`document.querySelector("#esay").getBoundingClientRect().height<=document.querySelector("#einfo").getBoundingClientRect().height`), await js(`document.querySelector("#esay").getBoundingClientRect().height`)); }
+  await size(390, 844);
+  await js(`THEMES.dockown=Theme.make(["#2B1420","#FFD9B0","#4A2436","#FF8800","#FFB347","#FF5A5A"])`); set({ th: "dockown" }); await sleep(500);
+  await open([-200, -300, 0]); await shot("dock-own-theme"); check("own theme: drawn in its grey", await col(...WALL) === await as("T.mutedS") && await js("theme") === "dockown", await col(...WALL), await as("T.mutedS"));
+  await poke(await px(-200, -300)); await shot("dock-own-theme-selected");
+  await open([100, 0, 0]); await shot("dock-own-theme-no-room"); set({ th: "appy" }); await sleep(500);
+  // a wobble is a tap, a second finger takes a drag back, and a map with no dock key at all
+  const wobble = async p => { await touch("touchStart", [p]); await sleep(30); for (const d of [[3, 3.9], [-4.9, 0], [0, -4.9]]) await touch("touchMove", [[p[0] + d[0], p[1] + d[1]]]); await touch("touchEnd", []); await sleep(150); };
+  await open(); await wobble(await px(AT[0], AT[1])); check("5 px of wobble on the dock selects it, no more", await chosen() && !(await js("Editor.changed()")), await say());
+  await wobble(await knobAt(AT)); check("  on its knob too", await chosen() && !(await js("Editor.changed()")) && await off("#eundo")); check("  sent as it was", await send() === str(AT), dk());
+  await open(); { const a = await px(AT[0], AT[1]), to2 = [a[0] + 60, a[1] + 40]; await touch("touchStart", [a]); for (let i = 1; i <= 5; i++) await touch("touchMove", [[a[0] + 12 * i, a[1] + 8 * i]]);
+    await touch("touchStart", [to2, [a[0] - 90, a[1] - 90]]); await touch("touchMove", [to2, [a[0] - 120, a[1] - 120]]); await touch("touchEnd", []); await sleep(200);
+    check("a second finger: the dock's drag is taken back", !(await js("Editor.changed()")) && await off("#eundo")); check("  sent as it was", await send() === str(AT), dk()); }
+  { const bare = plain(); delete bare.dock; got.length = 0; await js(`openIt(${str(bare)}, [], false)`); await sleep(350);
+    await tool("thing"); await tap("#eundo"); check("no dock key: opens, nothing to lose after an undo", !(await js("Editor.changed()")) && errors.length === 0, errors); await tool("thing"); check("  sent without", await send() === "null" && last().rects.length === 2, dk()); }
+
+  // the selected dock's knob lies over a start point
+  await open([-200, -300, 0]); { const over = -200 + Math.round(((await px(-200, -300))[1] - (await knobAt([-200, -300, 0]))[1]) / await scale());
+    await open([-200, -300, 0], { starts: { A: [over, -300, 0] } }); await poke(await px(-200, -300)); await shot("dock-knob-over-A");
+    const [x, y] = await knobAt([-200, -300, 0]), c = await js(`(()=>{const v=document.querySelector("#edit canvas"),b=v.getBoundingClientRect(),r=v.width/b.width;return"#"+[...v.getContext("2d").getImageData(Math.round((${x}-9-b.left)*r),Math.round((${y}+3-b.top)*r),1,1).data].slice(0,3).map(v=>v.toString(16).padStart(2,"0")).join("").toUpperCase()})()`);
+    check("the selected dock's knob is drawn over a start point", await chosen() && c === await as("seenAs(T.ok)"), c, await say()); }
+
+  // she stands in it: it stays where it is, or her next trip would turn inside the real one
+  const D = [-200, -300, 0], SHE = "She's in her dock. Drive her out to move it", at = (x, y, h, more = {}) => set({ x, y, h, lost: 0, st: 1, nav: 0, td: 0, ...more });
+  const inIt = async (dock = D, more) => { fresh(docked(dock, more)); at(...dock); await sleep(300); await edit(book().maps[0]); await sleep(500); };
+  await inIt(); await poke(await px(-200, -300)); await shot("dock-parked"); check("she's in it: it's selected, and says why it stays", await say() === SHE, await say());
+  { const [x, y] = await knobAt(D); check("  no knob", await js(`(()=>{const v=document.querySelector("#edit canvas"),b=v.getBoundingClientRect(),r=v.width/b.width;return[...v.getContext("2d").getImageData(Math.round((${x}-9-b.left)*r),Math.round((${y}+3-b.top)*r),1,1).data].slice(0,3).join()})()`) !== "46,196,182"); }
+  await move([-200, -300], [0, 300]); check("  dragged: as it was", !(await js("Editor.changed()")) && await off("#eundo") && await say() === SHE, await say()); await turnTo(D, 900); check("  turned at the knob's place: as it was", !(await js("Editor.changed()")) && await off("#eundo"));
+  await tool("thing"); check("  the rest can be drawn and saved", await send() === str(D) && !(await isOpen()), dk());
+  fresh(docked(D)); at(0, 300, 0); await sleep(300); await edit(book().maps[0]); await sleep(500); await move([-200, -300], [-200, -100]); at(...D); await sleep(500);
+  check("moved, then she got into the real one: said", await say() === SHE, await say()); got.length = 0; await tap("#esave"); await sleep(300); check("  Save says it, sends nothing", await say() === SHE && saves() === 0 && await isOpen() && str(book().maps[0].dock) === str(D), await say(), saves());
+  at(0, 300, 0); await sleep(500); check("  driven out: it moves again", await say() !== SHE); check("  and is sent", await send() === "[-200,-100,0]" && !(await isOpen()), dk());
+  fresh(docked(D)); at(0, 300, 0); await sleep(300); await edit(book().maps[0]); await sleep(500); await move([-200, -300], [-200, -100]); at(...D); await sleep(500); await tap("#eundo"); check("  or Undo, and Save works", await send() === str(D) && !(await isOpen()), dk());
+  fresh(docked(D)); at(0, 300, 0); await sleep(300); await edit(book().maps[0]); await sleep(500); { const a = await px(-200, -300); await touch("touchStart", [a]); for (let i = 1; i <= 5; i++) await touch("touchMove", [[a[0] + 12 * i, a[1]]]); at(...D); await sleep(500);
+    await touch("touchMove", [[a[0] + 90, a[1]]]); await touch("touchEnd", []); await sleep(200); check("she gets in under the finger: the drag is taken back", !(await js("Editor.changed()")) && await off("#eundo")); await poke(await px(-200, -300)); check("  and it says why", await say() === SHE, await say()); }
+  // how near counts: map.c's in_dock()
+  { fresh(docked([0, 0, 900])); await edit(book().maps[0]); await sleep(500); const is = async (x, y, h, more) => { at(x, y, h, more); await sleep(250); return js("!!window.parkedIn?.(0)"); };
+    const yes = [[0, 0, 900], [0, 254, 900], [0, -59, 900], [44, 100, 900], [-44, 100, 900], [0, 0, 1149], [0, 0, 651]], no = [[0, 256, 900], [0, -61, 900], [46, 100, 900], [-46, 100, 900], [0, 0, 1151], [0, 0, 649]];
+    const a = [], b = []; for (const p of yes) a.push(await is(...p)); for (const p of no) b.push(await is(...p));
+    check("in it: 60 mm behind to 255 out, 45 to a side, 25 degrees", a.every(v => v) && !b.some(v => v), str(a), str(b));
+    await open([0, 0, 1800]); await sleep(300); check("  turned past half round", await is(0, 0, -1790));
+    await open([0, 0, 900]); await sleep(300);
+    check("  not when she's lost", !(await is(0, 0, 900, { lost: 1 })));
+    check("  docked by her own report, wherever she counts herself", await is(400, 400, 0, { st: 4, td: 1, nav: 2 }));
+    check("  not at the end of any other way", !(await is(400, 400, 0, { st: 4, td: 0, nav: 2 })));
+    fresh(docked(D), docked(D, { i: 1 })); set({ cur: 1 }); at(...D); await edit(book().maps[0]); await sleep(600); check("  not on another map than she's on", !(await js("!!window.parkedIn?.(0)"))); await poke(await px(-200, -300)); check("  so that one's dock moves", await chosen(), await say()); }
+  // through the page's own Edit
+  fresh(docked(D)); at(...D); await sleep(500); await js("Editor.close()"); await js(`show("maps");edit(0)`); await sleep(900); await poke(await px(-200, -300)); check("opened from her maps: the same", await say() === SHE, await say()); await tap("#eback"); await sleep(300);
+  at(0, 0, 0); await sleep(300); await prep(); }
 
 // ---- she starts to move ----
 fresh(plain()); await edit(book().maps[0]); await tool("thing"); { const a = await px(0, 0); await touch("touchStart", [a]); for (let i = 1; i < 6; i++) await touch("touchMove", [[a[0] + 10 * i, a[1]]]);
@@ -291,6 +398,6 @@ for (const t of ["fifi", "system", "appy-mono", "appy"]) { set({ th: t }); await
 await edit(plain({ name: "<b>x</b>" })); check("a name is text", await txt("#ename") === "<b>x</b>");
 const file = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "editor.js"), "utf8");
 check("no line of its own to her", !file.includes("WebSocket"));
-check("goes into the page", !/<\/script|<!--/i.test(file) && file.length < 34000, file.length);
+check("goes into the page", !/<\/script|<!--/i.test(file) && file.length < 37000, file.length);
 check("no page errors", errors.length === 0, errors);
 await end();

@@ -11,6 +11,7 @@
 #include "map.h"
 #include "maps.h"
 #include "mapview.h"
+#include "net.h"
 #include "touch.h"
 
 LV_FONT_DECLARE(inter_sb_26)
@@ -38,7 +39,7 @@ static struct {
     uint16_t px[MAP_W * MAP_H];
 } *mem;
 typedef struct { int cur, lost, same, free, map; unsigned rev, lv; } now_t;     // what the page depends on (ints only: compared as bytes)
-typedef struct { unsigned ver, rev; int cur, x, y, h, high, line; } drawn_t;      // what the picture shows (the same)
+typedef struct { unsigned ver, rev; int cur, x, y, h, high, line; theme_t th; } drawn_t;      // what the picture shows (the same)
 static now_t now;
 static drawn_t key;
 static view_t view;
@@ -154,10 +155,20 @@ static void mark(const pen_t *p, int k, uint32_t c)     // a start point: its le
     dot(p, m, 16, c);
     lv_draw_label_dsc_t d;
     lv_draw_label_dsc_init(&d);
-    d.font = &inter_sb_20; d.color = C(TH.surface); d.align = LV_TEXT_ALIGN_CENTER; d.text = L[k];
+    d.font = &inter_sb_20; d.color = C(theme_word(TH.surface, c)); d.align = LV_TEXT_ALIGN_CENTER; d.text = L[k];
     int h = inter_sb_20.line_height;
     lv_area_t b = {m.x - 16, m.y - h / 2, m.x + 15, m.y - h / 2 + h - 1};
     lv_draw_label(p->l, &d, &b);
+}
+static void ring(const pen_t *p, int k, uint32_t c)
+{
+    spot_t s = place(k);
+    lv_point_t m = at(p, s.x, s.y);
+    lv_draw_rect_dsc_t d;
+    lv_draw_rect_dsc_init(&d);
+    d.radius = LV_RADIUS_CIRCLE; d.bg_opa = 0; d.border_width = 3; d.border_color = C(c);
+    lv_area_t a = {m.x - 22, m.y - 22, m.x + 21, m.y + 21};
+    lv_draw_rect(p->l, &d, &a);
 }
 static void line_at(int i, int *x, int *y)              // point i of the line, on the map
 {
@@ -171,27 +182,31 @@ static void over(lv_event_t *e)
     lv_obj_get_coords(lv_event_get_target(e), &a);
     pen_t p = {lv_event_get_layer(e), a.x1, a.y1};
     spot_t her = {key.x, key.y, key.h};
-    if (now.lost && now.same) { map_info_t i = map_info(); shell(&p, (spot_t){i.x, i.y, i.h}, TH.muted, true); }      // "Not moved" = here
-    for (int k = 0; k < STARTS; k++) if (has(k)) mark(&p, k, k == (now.lost ? pick : goal) ? TH.ok : TH.muted);
-    if (goal == DOCK) shell(&p, place(DOCK), TH.ok, false);
+    const uint32_t ok = view_seen(TH.ok), grey = view_seen(TH.muted), hole = theme_word(TH.surface, ok);
+    if (now.lost && now.same) { map_info_t i = map_info(); shell(&p, (spot_t){i.x, i.y, i.h}, grey, true); }      // "Not moved" = here
+    const int chosen = now.lost ? pick : goal;
+    for (int k = 0; k < STARTS; k++) if (has(k)) mark(&p, k, k == chosen ? ok : grey);
+    if (chosen >= 0 && chosen < STARTS && has(chosen) && view_alike(ok, grey)) ring(&p, chosen, ok);        // an own theme: the colour doesn't tell
+    if (goal == DOCK) shell(&p, place(DOCK), ok, false);
     if (goal != NONE) {                                 // dots from her to it
         lv_point_t m = at(&p, her.x, her.y), g = at(&p, gx, gy);
         float L = hypotf(g.x - m.x, g.y - m.y);
-        for (int i = 14; i < L - 20; i += 14) dot(&p, (lv_point_t){m.x + (g.x - m.x) * i / L, m.y + (g.y - m.y) * i / L}, 3, TH.ok);
-        if (goal == SPOT) { dot(&p, g, 16, TH.ok); dot(&p, g, 5, TH.surface); }
+        for (int i = 14; i < L - 20; i += 14) dot(&p, (lv_point_t){m.x + (g.x - m.x) * i / L, m.y + (g.y - m.y) * i / L}, 3, ok);
+        if (goal == SPOT) { dot(&p, g, 16, ok); dot(&p, g, 5, hole); }
     }
     lv_point_t was = {0};
     for (int i = 0, x, y; i < line_n; i++) {
         line_at(i, &x, &y);
         lv_point_t m = at(&p, x, y);
-        if (i) stroke(&p, was.x, was.y, m.x, m.y, 7, TH.ok);
-        if (i == line_n - 1) { dot(&p, m, 10, TH.ok); dot(&p, m, 4, TH.surface); }
+        if (i) stroke(&p, was.x, was.y, m.x, m.y, 7, ok);
+        if (i == line_n - 1) { dot(&p, m, 10, ok); dot(&p, m, 4, hole); }
         was = m;
     }
-    if (!now.lost || pick != NONE) shell(&p, her, TH.eye, true);
+    if (!now.lost || pick != NONE) shell(&p, her, view_seen(TH.on_bg), true);
 }
 
-// ---- the picture under that: from tick(), never in a tap, twice a second at most ----
+// ---- the picture under that: from tick(), never in a tap, twice a second at most. Other colours: at once, the
+// marks on it have them already, but while a finger drags one on a phone drawing it takes a fifth of the time at most ----
 static view_t widen(view_t v, int x0, int y0, int x1, int y1)       // so that this is on it too, mm
 {
     const float edge = 20, far = MAP_N / 2 * MAP_CELL;     // px round it; the grid ends there
@@ -204,14 +219,18 @@ static view_t widen(view_t v, int x0, int y0, int x1, int y1)       // so that t
 }
 static void picture(int64_t t)
 {
-    if (!mem || !img || t - pic_at < 500) return;
+    static int took;                                // ms, the last time it was drawn
+    if (!mem || !img) return;
+    bool anew = key.high && memcmp(&key.th, &TH, sizeof TH);
+    if (t - pic_at < (anew ? LV_MIN(500, 5 * took) : 500)) return;
+    int64_t since = ms();
     map_info_t i = map_info();
     drawn_t k;
     memset(&k, 0, sizeof k);
     spot_t s = {i.x, i.y, i.h};
     if (now.lost && pick != NONE) s = place(pick);
     else if (now.lost && !now.same) s = mem->d.n_rect ? (spot_t){(mem->d.rect[0].x0 + mem->d.rect[0].x1) / 2, (mem->d.rect[0].y0 + mem->d.rect[0].y1) / 2, 0} : (spot_t){0};     // nowhere: not drawn
-    k.ver = i.ver; k.rev = now.rev; k.cur = now.cur; k.x = s.x; k.y = s.y; k.h = s.h; k.high = now.lost ? LOST_H : MAP_H; k.line = line_n ? line_no : 0;
+    k.ver = i.ver; k.rev = now.rev; k.cur = now.cur; k.x = s.x; k.y = s.y; k.h = s.h; k.high = now.lost ? LOST_H : MAP_H; k.line = line_n ? line_no : 0; k.th = TH;
     if (!memcmp(&k, &key, sizeof k)) return;
     bool other = k.ver != key.ver || k.rev != key.rev || k.cur != key.cur || !key.high;
     key = k;
@@ -221,7 +240,7 @@ static void picture(int64_t t)
     if (now.lost && now.same) { x0 = LV_MIN(x0, i.x - 80); y0 = LV_MIN(y0, i.y - 80); x1 = LV_MAX(x1, i.x + 80); y1 = LV_MAX(y1, i.y + 80); }
     for (int n = 0, x, y; n < line_n; n++) { line_at(n, &x, &y); x0 = LV_MIN(x0, x); y0 = LV_MIN(y0, y); x1 = LV_MAX(x1, x); y1 = LV_MAX(y1, y); }
     v = widen(v, x0, y0, x1, y1);
-    if (other || memcmp(&v, &view, sizeof v)) { view = v; view_draw(v, &mem->d, mem->cells, &TH, mem->px); }
+    if (other || anew || memcmp(&v, &view, sizeof v)) { view = v; view_draw(v, &mem->d, mem->cells, mem->px); took = ms() - since; }
     pic.header = (lv_image_header_t){.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565, .w = MAP_W, .h = k.high, .stride = MAP_W * 2};
     pic.data = (const uint8_t *)mem->px;
     pic.data_size = MAP_W * 2 * k.high;
@@ -247,17 +266,11 @@ static void words(char *s, int max)                 // under the map's name
     else if (goal != NONE) { snprintf(s, max, "To %c", 'A' + goal); return; }
     snprintf(s, max, "%s", t);
 }
-static lv_obj_t *cut(lv_obj_t *l, int w)            // one line, "..." when it's longer
-{
-    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_size(l, w, lv_obj_get_style_text_font(l, 0)->line_height);
-    return l;
-}
 static void button(lv_obj_t *s, int i, int x, int y, int w, int h, const char *t, const lv_font_t *f, bool main, bool on)     // off: dimmed, and it isn't found by a finger
 {
     uint32_t c = main && on ? TH.primary : TH.surface;
     lv_obj_t *b = box(s, x, y, w, h, 16, c);
-    lv_obj_center(label(b, 0, 0, t, f, !on ? TH.muted : main ? TH.on_primary : TH.eye, -1));
+    lv_obj_center(label(b, 0, 0, t, f, !on ? TH.muted_s : main ? TH.on_primary : TH.on_surface, -1));
     if (on) set_btn(i, b, c);
 }
 static void map_page(lv_obj_t *s)
@@ -268,13 +281,13 @@ static void map_page(lv_obj_t *s)
     lv_obj_t *b = box(s, 16, 6, 368, 72, 16, TH.surface);
     set_btn(B_TOP, b, TH.surface);
     name_plain(mem->d.name, t, sizeof t);
-    cut(label(b, 20, 6, now.lost ? "Where is she?" : *t ? t : "Maps", &inter_sb_26, TH.eye, -1), 304);
+    cut(label(b, 20, 6, now.lost ? "Where is she?" : *t ? t : "Maps", &inter_sb_26, TH.on_surface, -1), 304);
     words(told, sizeof told);
-    sub = cut(label(b, 20, 40, told, &inter_20, TH.muted, 0), 304);
+    sub = cut(label(b, 20, 40, told, &inter_20, TH.muted_s, 0), 304);
     lv_obj_t *v = lv_line_create(b);
     lv_line_set_points(v, V, 3);
     lv_obj_set_style_line_width(v, 3, 0);
-    lv_obj_set_style_line_color(v, C(TH.muted), 0);
+    lv_obj_set_style_line_color(v, C(TH.muted_s), 0);
     lv_obj_set_style_line_rounded(v, true, 0);
     lv_obj_set_pos(v, 338, 27);
 
@@ -300,14 +313,14 @@ static void map_page(lv_obj_t *s)
         used += k == DOCK ? 2 : 1;
         int w = room * used / n - from;
         bool ok = fits(k);
-        uint32_t c = k != pick ? TH.surface : ok ? TH.primary : TH.muted;
+        uint32_t c = k != pick ? TH.surface : ok ? theme_word(TH.primary, TH.surface) : TH.muted_s;      // (the picked one has to show)
         b = box(s, x, 296, w, 72, 16, c);
         char letter[2] = {'A' + k};
-        lv_obj_center(label(b, 0, 0, k == DOCK ? "Dock" : letter, &inter_sb_26, k == pick ? ok ? TH.on_primary : TH.surface : ok ? TH.eye : TH.muted, 0));
+        lv_obj_center(label(b, 0, 0, k == DOCK ? "Dock" : letter, &inter_sb_26, k == pick ? ok ? theme_word(TH.on_primary, c) : TH.surface : ok ? TH.on_surface : TH.muted_s, 0));
         set_btn(B_ROW + k, b, c);
         x += w + 8;
     }
-    if (!n) lv_obj_align(label(s, 0, 0, "Draw a start point on the phone first", &inter_20, TH.eye, 0), LV_ALIGN_TOP_MID, 0, 332 - inter_20.line_height / 2);
+    if (!n) lv_obj_align(label(s, 0, 0, "Draw a start point on the phone first", &inter_20, TH.on_bg, 0), LV_ALIGN_TOP_MID, 0, 332 - inter_20.line_height / 2);
     if (now.same) button(s, B_LEFT, 16, 384, 220, 80, "Not moved", &inter_sb_26, false, now.free);
     button(s, B_GO, now.same ? 244 : 16, 384, now.same ? 220 : 448, 80, "She's here", &inter_sb_26, true, now.free && pick != NONE && fits(pick));
 }
@@ -327,9 +340,9 @@ static void list_page(lv_obj_t *s)
     leaves = (n + 3) / 4;
     if (leaf < 0) leaf = on / 4;                    // just opened: where hers is
     if (leaf >= leaves) leaf = 0;
-    cut(label(s, 28, 42 - inter_sb_26.line_height / 2, use_at ? "One moment" : maps ? "Maps" : "Routes", &inter_sb_26, TH.eye, -1), 240);
+    cut(label(s, 28, 42 - inter_sb_26.line_height / 2, use_at ? "One moment" : maps ? "Maps" : "Routes", &inter_sb_26, TH.on_bg, -1), 240);
     if (leaves > 1) button(s, B_TOP, 280, 6, 104, 72, "More", &inter_sb_26, false, true);
-    if (!n) lv_obj_align(label(s, 0, 0, maps ? "Draw a map on the phone first" : "No saved lines. Draw one on the phone", &inter_20, TH.eye, 0), LV_ALIGN_CENTER, 0, 0);
+    if (!n) lv_obj_align(label(s, 0, 0, maps ? "Draw a map on the phone first" : "No saved lines. Draw one on the phone", &inter_20, TH.on_bg, 0), LV_ALIGN_CENTER, 0, 0);
     for (int i = 0, k = 0, r = 0; i < (maps ? MAPS : SAVED); i++) {
         int pts = listed(i, name);
         if (!pts || k++ / 4 != leaf) continue;
@@ -339,15 +352,15 @@ static void list_page(lv_obj_t *s)
         maps_row_t m = {0};
         if (maps) m = maps_row(i);
         bool dim = maps && !here && !m.starts && !m.dock;
-        cut(label(b, 24, 12, t, &inter_sb_26, dim ? TH.muted : TH.eye, -1), here ? 310 : 400);
+        cut(label(b, 24, 12, t, &inter_sb_26, dim ? TH.muted_s : TH.on_surface, -1), here ? 310 : 400);
         if (!maps) line_text(t, sizeof t, mem->line, pts + 1);
         else {
             int q = __builtin_popcount(m.starts);
             if (q) snprintf(t, sizeof t, "%s%d start point%s", m.learn ? "Auto learn, " : "", q, q == 1 ? "" : "s");
             else snprintf(t, sizeof t, "%s", !m.dock ? "No start point yet" : m.learn ? "Auto learn, dock" : "Dock");
         }
-        cut(label(b, 24, 48, t, &inter_20, TH.muted, 0), here ? 310 : 400);
-        if (here) lv_obj_align(label(b, 0, 0, "in use", &inter_20, TH.eye, 0), LV_ALIGN_RIGHT_MID, -24, 0);
+        cut(label(b, 24, 48, t, &inter_20, TH.muted_s, 0), here ? 310 : 400);
+        if (here) lv_obj_align(label(b, 0, 0, "in use", &inter_20, TH.on_surface, 0), LV_ALIGN_RIGHT_MID, -24, 0);
         set_btn(B_ROW + r, b, TH.surface);
         row[r++] = i;
     }
@@ -364,26 +377,32 @@ static void draw(void)
         lv_obj_t *l = lv_line_create(b);
         lv_line_set_points(l, X[i], 2);
         lv_obj_set_style_line_width(l, 4, 0);
-        lv_obj_set_style_line_color(l, C(TH.eye), 0);
+        lv_obj_set_style_line_color(l, C(TH.on_surface), 0);
         lv_obj_set_style_line_rounded(l, true, 0);
         lv_obj_set_pos(l, 26, 26);
     }
     if (!mem) {
-        label(s, 28, 42 - inter_sb_26.line_height / 2, "Send her", &inter_sb_26, TH.eye, -1);
-        lv_obj_align(label(s, 0, 0, "Didn't work. Try again", &inter_20, TH.eye, 0), LV_ALIGN_CENTER, 0, 0);
+        label(s, 28, 42 - inter_sb_26.line_height / 2, "Send her", &inter_sb_26, TH.on_bg, -1);
+        lv_obj_align(label(s, 0, 0, "Didn't work. Try again", &inter_20, TH.on_bg, 0), LV_ALIGN_CENTER, 0, 0);
         return;
     }
     if (page == P_MAP) map_page(s); else list_page(s);
+    struct { int page, leaf, go; now_t now; } is;   // what its buttons do
+    static __typeof__(is) was;
+    memset(&is, 0, sizeof is);
+    is.page = page; is.leaf = leaf; is.go = goal != NONE || line_n || pick != NONE; is.now = now;
+    if (memcmp(&is, &was, sizeof is)) sheet_changed(is.page != was.page || is.now.lost != was.now.lost);
+    was = is;
     if (!said) return;
     panel = box(s, 24, 0, 432, 10, 16, TH.surface);     // over the end of the map or the list
     lv_obj_set_style_border_width(panel, 2, 0);
     lv_obj_set_style_border_color(panel, C(TH.muted), 0);
-    b = label(panel, 18, 12, said, &inter_sb_22, TH.eye, 0);
+    b = label(panel, 18, 12, said, &inter_sb_22, TH.on_surface, 0);
     lv_obj_set_width(b, 392);
     lv_obj_update_layout(b);
     int h = 12 + lv_obj_get_height(b);
     if (said2) {
-        b = label(panel, 18, h + 4, said2, &inter_20, TH.muted, 0);
+        b = label(panel, 18, h + 4, said2, &inter_20, TH.muted_s, 0);
         lv_obj_set_width(b, 392);
         lv_obj_update_layout(b);
         h += 4 + lv_obj_get_height(b);
@@ -434,7 +453,7 @@ static void watch(lv_timer_t *timer)
     }
     if (b.state == ST_ROUTE) trip.left = t;
     int64_t finger = t - lv_display_get_inactive_time(NULL);        // the last touch. She stops for it, asks and waits; then she drives on or it's over
-    if (trip.moved && b.state == ST_ROUTE && !b.waiting && (b.speed || b.mood == FACE_DRIVING || b.mood == FACE_TURN_L || b.mood == FACE_TURN_R) && t - finger > 1000) trip.drove = t;
+    if (trip.moved && b.state == ST_ROUTE && !b.waiting && (b.speed > 0 || b.mood == FACE_DRIVING || b.mood == FACE_TURN_L || b.mood == FACE_TURN_R) && t - finger > 1000) trip.drove = t;
     bool touched = finger > trip.drove;
     if (trip.line ? i.nav == NAV_GOING || b.state == ST_DRIVE || b.state == ST_GESTURE : i.nav == NAV_NONE || i.bx != trip.bx || i.by != trip.by || i.to_dock != trip.dock) { forget(); return; }     // somebody else's by now
     bool on = trip.line ? b.starting || b.state == ST_ROUTE : i.nav == NAV_GOING;
@@ -465,6 +484,7 @@ static void go(void)
         if (r == M_BAD && pick != DOCK) say("That didn't work", "She doesn't fit there any more"); else if (r != M_OK) refused(r);
         return;
     }
+    if (net_updating()) { say(NOT_NOW, NULL); return; }
     uint8_t was = link_body().why;
     map_blind(false);
     bool ok = line_n ? link_path(mem->line, line_n, 1) : goal == DOCK ? map_dock(1) : map_go(gx, gy, 1);
@@ -581,4 +601,4 @@ static void open_send(void)                         // from the menu
     open_up();
 }
 
-const screen_t SCREEN_SEND = {open_send, on_tap, tick, closed, NULL};
+const screen_t SCREEN_SEND = {open_send, on_tap, tick, closed, NULL, draw};

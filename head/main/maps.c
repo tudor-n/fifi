@@ -343,6 +343,7 @@ static int other(int i)                             // the first map that isn't 
     for (int k = 0; k < MAPS; k++) if (k != i && map[k].there) return k;
     return -1;
 }
+static bool has_place(int i) { return map[i].def.starts || map[i].def.has_dock; }      // somewhere to put her on it. Under LOCK
 static void use(int i)
 {
     if (i != cur && !leave()) return;
@@ -351,7 +352,7 @@ static void use(int i)
     LOCK();
     const char *why = NULL;
     if (i == cur) lv++;                             // she's on it
-    else why = map[i].def.starts ? go_to(i, n) : "it has no start point any more";
+    else why = has_place(i) ? go_to(i, n) : "it has no start point or dock any more";
     done(why);
 }
 static void delete(int i)
@@ -427,7 +428,7 @@ static maps_r ask(int what, int i)
     if (!ready) return M_BUSY;
     if (moving()) return M_MOVING;
     LOCK();
-    maps_r r = job ? M_BUSY : what != J_NEW && !is(i) ? M_BAD : what == J_USE && i != cur && !map[i].def.starts ? M_BAD :      // nowhere to put her
+    maps_r r = job ? M_BUSY : what != J_NEW && !is(i) ? M_BAD : what == J_USE && i != cur && !has_place(i) ? M_BAD :      // nowhere to put her
                (what == J_COPY || what == J_NEW) && free_place() < 0 ? M_FULL : M_OK;
     if (r == M_OK) { job_i = i; job = what; }
     unlock();
@@ -556,7 +557,7 @@ int maps_list(char *out, int max)
         for (int i = 0, some = 0; i < MAPS; i++) {
             if (!map[i].there) continue;
             const mapdef_t *d = &map[i].def;            // no " or \ in a name: mapdef.c
-            n = add(out, max, n, "%s{\"i\":%d,\"n\":\"%s\",\"a\":%d,\"s\":%d,\"k\":%d}", some++ ? "," : "", i, d->name, d->learn, __builtin_popcount(d->starts), map[i].learned);
+            n = add(out, max, n, "%s{\"i\":%d,\"n\":\"%s\",\"a\":%d,\"s\":%d,\"k\":%d,\"d\":%d}", some++ ? "," : "", i, d->name, d->learn, __builtin_popcount(d->starts), map[i].learned, d->has_dock);
         }
         on = cur;
         v = lv;

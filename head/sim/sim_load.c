@@ -6,6 +6,7 @@
 #include "../main/screens.h"
 #include "../main/sheets.h"
 #include "../main/store.h"
+#include "../main/themes.h"
 #include "sim.h"
 
 bool store_load_read(void *b, int n) { return false; }
@@ -80,4 +81,26 @@ void sim_load(void)
     static const char *const N[] = {"appy", "appy-mono", "fifi", "fifi-black", "system"};
     for (int i = 0; i < 5; i++) { char f[40]; snprintf(f, 40, "theme %s", N[i]); screens_command(f); screens_command("load"); run(900); snprintf(f, 40, "load-%s", N[i]); shot(f); }
     check("from the PC: load", up()); screens_command("theme appy"); empty(); load_start(); idle(); body = (body_t){0}; run(500);
+}
+
+// every theme, and a phone that picks colours while it's open
+void sim_load_themes(void)
+{
+    idle(); empty(); load_put("Cola", "Drink", 0); load_put("Tape", "", 0); two(1100); run(500);
+    pt = (lv_point_t){THING(0)}; fingers = 1; for (int i = 0; i < 5; i++) { pick_colours(); run(60); } fingers = 0; run(100);
+    check("a phone picks colours under the finger: it still takes that one out", up() && TH.own && load_get().things == 1 && !strcmp(load_get().thing[0].name, "Tape"));
+    while (load_get().things < 8) load_put("", "Drink", 0);
+    load_preset_add("Charger"); load_preset_add("Last"); run(600); tap(PRESET(3, 4)); run(300); tap(PRESET(0, 4)); run(100); pick_colours(); run(100);
+    check("  the page of presets and what she says stay", find(lv_screen_active(), "Last") && find(lv_screen_active(), "She's full. Take something out first"));
+    run(4000); check("  that for a while only", !find(lv_screen_active(), "She's full. Take something out first")); themes_end(); idle();
+    for (int i = WEAR_FROM; i < WEARS; i++) {
+        wear(i); empty(); load_start(); while (load_get().things) load_take(load_get().thing[0].id, 0);
+        two(1100); run(600); seen("load-empty", i);
+        load_put("Cola", "Drink", 0); load_put("", "Tool", 0); run(600); seen("load-two", i);
+        screens_command("status"); run(900); seen("status-carrying", i); idle();
+        while (load_get().things < 8) load_put("Tape", "Tool", 0);
+        load_preset_add("Charger"); load_preset_add("Last"); two(1100); tap(PRESET(0, 4)); run(300); seen("load-full", i); idle();
+    }
+    wear(-1); empty(); while (load_get().things) load_take(load_get().thing[0].id, 0);
+    idle(); body = (body_t){0}; run(500);
 }

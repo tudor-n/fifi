@@ -4,7 +4,7 @@ set -e
 cd "$(dirname "$0")"; B=${1:-$(mktemp -d)}; mkdir -p "$B/inc/freertos"
 echo 'typedef int lv_obj_t;' > "$B/inc/lvgl.h"
 for h in esp_heap_caps esp_random esp_rom_crc esp_timer freertos/FreeRTOS freertos/semphr; do echo '#include "load_fake.h"' > "$B/inc/$h.h"; done
-gcc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -Wextra -Wno-unused-parameter -I"$B/inc" -I. -I../main load_test.c ../main/load.c ../main/mapview.c -lm -o "$B/load_test"
+gcc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -Wextra -Wno-unused-parameter -I"$B/inc" -I. -I../main load_test.c ../main/load.c ../main/mapview.c ../main/theme.c -lm -o "$B/load_test"
 ASAN_OPTIONS=detect_leaks=0 "$B/load_test" "$B"
 python3 - "$B" <<'P'
 import json, sys

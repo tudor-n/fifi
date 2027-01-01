@@ -15,7 +15,9 @@
 #include "load.h"
 #include "settings.h"
 #include "store.h"
+#include "themes.h"
 #include "touch.h"
+#include "wifi.h"
 
 static const char *TAG = "fifi";
 
@@ -24,9 +26,13 @@ static void map_task(void *arg)                 // plans her ways; keeps the map
     while (1) {
         vTaskDelay(pdMS_TO_TICKS(100));
         map_tick();
-        if (!link_moving(link_body()) && map_info().nav != NAV_GOING) settings_tick();     // writing flash stalls the chip: not while she drives, it waits
+        if (!link_moving(link_body()) && map_info().nav != NAV_GOING) {     // writing flash stalls the chip: not while she drives, it waits
+            settings_tick();
+            wifi_tick();
+            load_tick();
+        }
         maps_tick();
-        if (!link_moving(link_body()) && map_info().nav != NAV_GOING) load_tick();         // flash, as above
+        themes_tick();
     }
 }
 
@@ -40,7 +46,7 @@ void app_main(void)
     }
     bsp_display_lock(0);
     store_init();
-    store_theme_load();
+    themes_start();
     settings_load();                             // before the link: her first "fifi" is already at this volume
     load_start();
     lv_obj_t *scr = lv_screen_active();

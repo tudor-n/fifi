@@ -79,7 +79,8 @@ class Fifi:
         for i in range(n):
             try:
                 s = json.loads(self.raw("GET", "/status", timeout=5)[1])
-                if not s["ip"].startswith("-") and os.path.isdir(os.path.dirname(CACHE)): open(CACHE, "w").write(s["ip"])
+                # not on her own network: that address would only be in the way at home
+                if not s["ip"].startswith("-") and s.get("net") != "hotspot" and os.path.isdir(os.path.dirname(CACHE)): open(CACHE, "w").write(s["ip"])
                 return s
             except (ConnectionError, ValueError) as e:
                 if i == n - 1: raise Fail("she doesn't answer (%s)" % e)

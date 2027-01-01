@@ -75,7 +75,7 @@ static spot_t spot(in_t *in)
     return s;
 }
 // 1-16 characters of well formed UTF-8, none below 0x20, no " or backslash
-static bool name_ok(const uint8_t *s, int n)
+bool mapdef_name_ok(const uint8_t *s, int n)
 {
     int chars = 0;
     for (int i = 0; i < n; chars++) {
@@ -104,7 +104,7 @@ static void read_def(in_t *in, mapdef_t *d, uint8_t *id)    // d is all zeros
     if (rev) d->rev = rev[0] | rev[1] << 8;
     int n = num(in, 1, sizeof d->name - 1);
     const uint8_t *name = take(in, n);
-    if (!name || !name_ok(name, n)) { in->bad = true; return; }
+    if (!name || !mapdef_name_ok(name, n)) { in->bad = true; return; }
     memcpy(d->name, name, n);
 
     d->n_rect = num(in, 0, RECTS);

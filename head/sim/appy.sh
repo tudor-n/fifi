@@ -27,7 +27,7 @@ esp_err_t httpd_resp_set_type(httpd_req_t *r, const char *s);
 esp_err_t httpd_resp_set_hdr(httpd_req_t *r, const char *k, const char *v);
 esp_err_t httpd_resp_send(httpd_req_t *r, const char *b, int n);
 H
-gcc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -Wextra -Wno-unused-parameter -I"$B/inc" -I. -I../main appy_test.c ../main/appy.c ../main/load.c ../main/mapview.c -lm -o "$B/appy_test"
+gcc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -Wextra -Wno-unused-parameter -I"$B/inc" -I. -I../main appy_test.c ../main/appy.c ../main/load.c ../main/mapview.c ../main/theme.c -lm -o "$B/appy_test"
 ASAN_OPTIONS=detect_leaks=0 "$B/appy_test" "$B"
 python3 - "$B" <<'P'
 import json, sys

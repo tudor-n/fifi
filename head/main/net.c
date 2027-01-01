@@ -1,4 +1,4 @@
-// WiFi + updates over WiFi.
+// Her web server: the phone page + updates over WiFi. The WiFi itself: wifi.c
 //   GET  /                       the phone page (web/page.html), open to everybody on this WiFi
 //   GET  /ws                     its WebSocket: driving, drawn routes, her state. Only from her own page (Origin)
 //   GET  /font, /font2           the page's letters
@@ -17,11 +17,9 @@
 #include <string.h>
 #include <sys/socket.h>
 #include "esp_app_desc.h"
-#include "esp_event.h"
 #include "esp_heap_caps.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
-#include "esp_netif.h"
 #include "esp_ota_ops.h"
 #include "esp_random.h"
 #include "esp_system.h"
@@ -38,6 +36,9 @@
 #include "screens.h"
 #include "load.h"
 #include "settings.h"
+#include "step.h"
+#include "themes.h"
+#include "wifi.h"
 #include "bsp/esp-bsp.h"
 #include "mbedtls/md.h"
 #include "mbedtls/sha256.h"
@@ -48,8 +49,6 @@
 #define CONFIRM_S 180
 #define BODY_MAX 8192
 static const char *TAG = "net";
-static const struct { const char *ssid, *pass; } nets[] = WIFI_NETWORKS;
-#define N_NETS (sizeof nets / sizeof nets[0])
 
 // ---- log ring ----
 #define LOG_N 16384
@@ -71,18 +70,63 @@ static int log_tee(const char *fmt, va_list ap)
     return old_vprintf(fmt, ap);
 }
 
+// ---- an update coming in: nothing of the display's may start her (the screens and h_ws ask net_updating()), and her WiFi stays as it is
+// until it's through (wifi_hotspot) ----
+static bool ota_in;                     // for the display: from before its first byte to the restart, or until it fails. Before any other restart too
+static uint32_t body_until;             // for the Pico, many short requests: 10 s after the last one, in seconds since she was switched on
+static int64_t piled;                   // one has failed: until then
+static void body_came_for(int s) { body_until = esp_timer_get_time() / 1000000 + s + 1; }      // + 1: whole seconds, rounded down
+static void body_came(void) { body_came_for(10); }
+static void update_failed(void) { ota_in = false; body_until = 0; piled = esp_timer_get_time() + 2000000; }
+bool net_updating(void) { return ota_in || esp_timer_get_time() / 1000000 < body_until; }
+// A phone's. What it asked for meanwhile has waited in the server's line and is old by now: after a failed one it isn't carried out either
+static bool no_orders(void) { return net_updating() || esp_timer_get_time() < piled; }
+
+// ---- every restart of the display's: she has to stand first. For the ~4 s until it's back no touch and no phone could stop her ----
+#define STOP_US 700000                  // for the stop to be written and acted on, and for the answer to get out
+#define STAND_US 2500000                // she still moves: stopped again, but no longer than this: after 3 s the PC looks whether the new one runs
+static esp_timer_handle_t leave_t;
+static int64_t leave_by;
+static void (*leave_how)(void);         // comes back only when it didn't work
+static bool moving(void) { return link_moving(link_body()); }
+static bool busy(void) { return moving() || map_info().nav == NAV_GOING || step_busy(); }       // a way being planned and a tapped arrow set her off too
+static void stop_her(void) { map_stop(); step_stop(); link_drive(0, 0, 255); link_send(CMD_STOP, 0); }       // needs no display lock: that one may be stuck
+static void leave(void *a)              // a timer's: never waits in here
+{
+    if (busy() && esp_timer_get_time() < leave_by) {
+        stop_her();                     // something set off just before the first one
+        esp_timer_start_once(leave_t, 200000);
+        return;
+    }
+    leave_how();
+    ESP_LOGE(TAG, "the restart didn't work");
+    update_failed();
+}
+static void leave_soon(void (*how)(void))
+{
+    ota_in = true;                      // first this: nothing starts after the stop
+    stop_her();
+    leave_how = how;
+    leave_by = esp_timer_get_time() + STAND_US;
+    esp_timer_start_once(leave_t, STOP_US);
+}
+static void back(void) { esp_ota_mark_app_invalid_rollback_and_reboot(); }
+
 // ---- trial period of a new firmware ----
 static bool pending;
 static esp_timer_handle_t confirm_t;
+bool net_on_trial(void) { return pending; }
 static void not_confirmed(void *a)
 {
     ESP_LOGE(TAG, "new firmware not confirmed: back to the old one");
-    esp_ota_mark_app_invalid_rollback_and_reboot();
+    leave_soon(back);
 }
 void net_early(void)
 {
     ring = heap_caps_calloc(1, LOG_N, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     if (ring) old_vprintf = esp_log_set_vprintf(log_tee);
+    const esp_timer_create_args_t l = {.callback = leave, .name = "leave"};
+    ESP_ERROR_CHECK(esp_timer_create(&l, &leave_t));          // now: later there may be no memory for it
     esp_ota_img_states_t st;
     pending = esp_ota_get_state_partition(esp_ota_get_running_partition(), &st) == ESP_OK && st == ESP_OTA_IMG_PENDING_VERIFY;
     if (pending) {
@@ -92,38 +136,6 @@ void net_early(void)
         ESP_LOGW(TAG, "new firmware on trial, %d s to confirm", CONFIRM_S);
     }
 }
-
-// ---- WiFi: keeps trying forever, all known networks in turn ----
-static esp_timer_handle_t retry_t, calm_t;
-static unsigned net_i, fails;
-static char ip[16] = "-";
-static void join(void *a)
-{
-    wifi_config_t c = {0};
-    strncpy((char *)c.sta.ssid, nets[net_i].ssid, sizeof c.sta.ssid);
-    strncpy((char *)c.sta.password, nets[net_i].pass, sizeof c.sta.password);
-    c.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
-    c.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
-    c.sta.pmf_cfg.capable = true;
-    esp_wifi_set_config(WIFI_IF_STA, &c);
-    esp_wifi_connect();
-}
-static void on_event(void *a, esp_event_base_t base, int32_t id, void *data)
-{
-    if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) join(NULL);
-    else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
-        strcpy(ip, "-");
-        if (++fails % 3 == 0) net_i = (net_i + 1) % N_NETS;
-        ESP_LOGW(TAG, "WiFi lost / not joined, reason %d, try %u", ((wifi_event_sta_disconnected_t *)data)->reason, fails);
-        esp_timer_stop(retry_t);
-        esp_timer_start_once(retry_t, (fails < 5 ? 1 : 10) * 1000000LL);
-    } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
-        fails = 0;
-        snprintf(ip, sizeof ip, IPSTR, IP2STR(&((ip_event_got_ip_t *)data)->ip_info.ip));
-        ESP_LOGI(TAG, "WiFi up, %s = http://fifi.local", ip);
-    }
-}
-static void calm(void *a) { esp_wifi_set_ps(WIFI_PS_MIN_MODEM); }
 
 // ---- signed requests ----
 static char nonce[33];
@@ -151,9 +163,7 @@ static bool signed_ok(httpd_req_t *r, char sha[65])
     uint8_t d = 0;
     for (int i = 0; i < 64; i++) d |= want[i] ^ got[i];
     if (d) return false;
-    esp_wifi_set_ps(WIFI_PS_NONE);      // quick answers while the PC is working with her
-    esp_timer_stop(calm_t);
-    esp_timer_start_once(calm_t, 60 * 1000000LL);
+    wifi_awake();                       // quick answers while the PC is working with her
     return true;
 }
 static int recv_some(httpd_req_t *r, char *b, int n)
@@ -183,15 +193,6 @@ static uint8_t *body_in(httpd_req_t *r)
     if (strcmp(sha, is)) { free(b); fail(r, "400 Bad Request", "body damaged"); return NULL; }
     return b;
 }
-static void restart(void *a) { esp_restart(); }
-static void restart_soon(void)
-{
-    static esp_timer_handle_t t;
-    const esp_timer_create_args_t a = {.callback = restart, .name = "restart"};
-    if (!t) esp_timer_create(&a, &t);
-    esp_timer_start_once(t, 700000);
-}
-static bool moving(void) { return link_moving(link_body()); }
 
 // ---- handlers ----
 static esp_err_t h_status(httpd_req_t *r)
@@ -202,11 +203,13 @@ static esp_err_t h_status(httpd_req_t *r)
     wifi_ap_record_t ap = {0};
     esp_wifi_sta_get_ap_info(&ap);
     body_t b = link_body();
+    wifi_state_t w = wifi_state();
+    bool spot = w.what == W_SPOT_START || w.what == W_SPOT;
     snprintf(s, sizeof s,
-             "{\"app\":\"%s\",\"slot\":\"%s\",\"trial\":%s,\"up_s\":%lld,\"reset\":%d,\"ip\":\"%s\",\"rssi\":%d,"
+             "{\"app\":\"%s\",\"slot\":\"%s\",\"trial\":%s,\"up_s\":%lld,\"reset\":%d,\"ip\":\"%s\",\"net\":\"%s\",\"rssi\":%d,"
              "\"theme\":\"%s\",\"heap\":%u,\"body\":{\"answers\":%s,\"online\":%s,\"state\":%d,\"mv\":%d,\"reads_ok\":%u,\"reads_bad\":%u,\"resent\":%u}}",
              sha, esp_ota_get_running_partition()->label, pending ? "true" : "false",
-             esp_timer_get_time() / 1000000, (int)esp_reset_reason(), ip, ap.rssi, theme_name(), (unsigned)esp_get_free_internal_heap_size(),
+             esp_timer_get_time() / 1000000, (int)esp_reset_reason(), w.ip, spot ? "hotspot" : "home", ap.rssi, theme_name(), (unsigned)esp_get_free_internal_heap_size(),
              b.answers ? "true" : "false", b.online ? "true" : "false", b.state, b.mv, b.ok, b.bad, b.resent);
     httpd_resp_set_type(r, "application/json");
     return httpd_resp_sendstr(r, s);
@@ -231,12 +234,9 @@ static esp_err_t h_log(httpd_req_t *r)
     free(c);
     return e;
 }
-static esp_err_t h_ota(httpd_req_t *r)
+static esp_err_t ota_take(httpd_req_t *r, const char *sha)
 {
-    char sha[65] = "", is[65];
-    if (!signed_ok(r, sha)) return fail(r, "403 Forbidden", "bad signature");
-    if (pending) return fail(r, "409 Conflict", "the running firmware isn't confirmed yet");
-    if (moving()) return fail(r, "409 Conflict", "she's moving");
+    char is[65];
     const esp_partition_t *p = esp_ota_get_next_update_partition(NULL);
     if (!p || r->content_len < 1024 || r->content_len > p->size) return fail(r, "400 Bad Request", "wrong size");
     esp_ota_handle_t h;
@@ -265,14 +265,27 @@ static esp_err_t h_ota(httpd_req_t *r)
     if (esp_ota_end(h) != ESP_OK || esp_ota_set_boot_partition(p) != ESP_OK) return fail(r, "400 Bad Request", "not a valid firmware");
     ESP_LOGI(TAG, "new firmware in %s, restarting", p->label);
     httpd_resp_sendstr(r, "ok");
-    restart_soon();
+    leave_soon(esp_restart);
     return ESP_OK;
+}
+static esp_err_t h_ota(httpd_req_t *r)
+{
+    char sha[65] = "";
+    if (!signed_ok(r, sha)) return fail(r, "403 Forbidden", "bad signature");
+    if (ota_in) return fail(r, "409 Conflict", "she's about to restart");
+    if (pending) return fail(r, "409 Conflict", "the running firmware isn't confirmed yet");
+    ota_in = true;                              // before the look: her own screen looks at this one before it starts her
+    if (busy()) { ota_in = false; return fail(r, "409 Conflict", "she's moving"); }
+    esp_err_t e = ota_take(r, sha);
+    if (e != ESP_OK) update_failed();           // whatever it was: everything works again
+    return e;
 }
 static esp_err_t h_confirm(httpd_req_t *r)
 {
     uint8_t *b = body_in(r);
     if (!b) return ESP_FAIL;
     free(b);
+    if (ota_in) return fail(r, "409 Conflict", "she's about to restart");
     if (pending) {
         if (esp_ota_mark_app_valid_cancel_rollback() != ESP_OK) return fail(r, "500 Internal Server Error", "can't confirm");
         esp_timer_stop(confirm_t);
@@ -281,26 +294,33 @@ static esp_err_t h_confirm(httpd_req_t *r)
     }
     return httpd_resp_sendstr(r, "ok");
 }
-static void rollback(void *a) { esp_ota_mark_app_invalid_rollback_and_reboot(); }
 static esp_err_t h_rollback(httpd_req_t *r)
 {
     uint8_t *b = body_in(r);
     if (!b) return ESP_FAIL;
     free(b);
+    if (ota_in) return fail(r, "409 Conflict", "she's about to restart");
     if (!esp_ota_check_rollback_is_possible()) return fail(r, "409 Conflict", "no older firmware");
+    ota_in = true;
+    if (busy()) { ota_in = false; return fail(r, "409 Conflict", "she's moving"); }
     httpd_resp_sendstr(r, "ok");
-    static esp_timer_handle_t t;
-    const esp_timer_create_args_t a = {.callback = rollback, .name = "rollback"};
-    if (!t) esp_timer_create(&a, &t);
-    return esp_timer_start_once(t, 700000);
+    leave_soon(back);
+    return ESP_OK;
 }
 static esp_err_t h_enter(httpd_req_t *r)
 {
     uint8_t *b = body_in(r);
     if (!b) return ESP_FAIL;
     free(b);
-    if (moving()) return fail(r, "409 Conflict", "she's moving");
-    if (!link_enter_updater()) return fail(r, "409 Conflict", "the Pico didn't go into its updater (motors on, or no boot.py / updater.py?)");
+    if (ota_in) return fail(r, "409 Conflict", "she's about to restart");
+    uint32_t was = body_until;
+    body_came_for(13);                          // before too: getting there can take 12 s
+    if (busy()) { body_until = was; return fail(r, "409 Conflict", "she's moving"); }
+    if (!link_enter_updater()) {
+        update_failed();
+        return fail(r, "409 Conflict", "the Pico didn't go into its updater (motors on, or no boot.py / updater.py?)");
+    }
+    body_came();
     return httpd_resp_sendstr(r, "ok");
 }
 static esp_err_t h_face(httpd_req_t *r)           // a face or a screen, see screens_command
@@ -323,6 +343,7 @@ static esp_err_t h_body(httpd_req_t *r)
     bool ok = true;
     for (size_t p = 0; p < r->content_len && ok;) {
         uint8_t len = b[p];
+        body_came();
         ok = len > 0 && len <= LINK_REQ && p + 1 + len <= r->content_len && n + 1 + LINK_ANS <= BODY_MAX * 2;
         int k = ok ? link_rpc(b + p + 1, len, o + n + 1) : -1;
         if (k < 0) { ok = false; break; }
@@ -331,6 +352,7 @@ static esp_err_t h_body(httpd_req_t *r)
         p += 1 + len;
         if (o[n - k] != 0) break;               // the Pico said no: stop here, the PC reads why
     }
+    body_came();
     free(b);
     httpd_resp_set_type(r, "application/octet-stream");
     if (!ok) httpd_resp_set_hdr(r, "X-Link", "lost");
@@ -365,7 +387,9 @@ static esp_err_t ws_check(httpd_req_t *r)
     httpd_req_get_hdr_value_str(r, "Host", host, sizeof host);
     httpd_req_get_hdr_value_str(r, "Origin", origin, sizeof origin);
     snprintf(want, sizeof want, "http://%s", host);
-    if ((!strcmp(host, ip) || !strcmp(host, "fifi.local")) && !strcmp(origin, want)) {
+    wifi_state_t w = wifi_state();                  // of this moment: at home and in her own network it differs
+    bool hers = (w.ip[0] != '-' && !strcmp(host, w.ip)) || !strcmp(host, "fifi.local");       // "-" = she has no address
+    if (hers && !strcmp(origin, want)) {
         // a phone whose WiFi goes in the middle of a message: another one's Stop waits for this one read. The other pages keep their 5 s
         const struct timeval t = {.tv_sec = 1};
         if (setsockopt(httpd_req_to_sockfd(r), SOL_SOCKET, SO_RCVTIMEO, &t, sizeof t)) ESP_LOGW(TAG, "WebSocket: no timeout set");
@@ -434,14 +458,39 @@ static bool ws_load(httpd_req_t *r, const char *s, uint8_t *big, esp_err_t *e)
     *e = ws_r(r, how, -1);
     return true;
 }
+// Her colour themes. "t" = the list; "t,use,ID"; "t,try,COLOURS" = show it, for 5 s from the last one; "t,end" = back; "t,save,I,COLOURS,NAME"
+// (I 255 = a new one); "t,del,I". COLOURS = the six, 36 hex digits. Also while she moves. big: as above. false = none of these
+static bool six_in(const char *s, six_t *c)
+{
+    if (strspn(s, "0123456789abcdefABCDEF") != 36) return false;
+    for (unsigned k = 0, v; k < 18; k++) { sscanf(s + 2 * k, "%2x", &v); c->c[k / 3][k % 3] = v; }
+    return true;
+}
+static bool ws_themes(httpd_req_t *r, const char *s, uint8_t *big, esp_err_t *e)
+{
+    int i, at = 0, to = -1;
+    char more;
+    six_t c;
+    maps_r how = M_BAD;
+    if (s[0] != 't') return false;
+    if (!s[1]) { *e = ws_send(r, HTTPD_WS_TYPE_TEXT, big, themes_list((char *)big, THEMES_LIST_MAX)); return true; }
+    if (!strncmp(s, "t,use,", 6)) how = themes_use(s + 6);
+    else if (!strncmp(s, "t,try,", 6)) { if (six_in(s + 6, &c) && !s[42]) how = themes_try(&c); }
+    else if (!strcmp(s, "t,end")) { themes_end(); how = M_OK; }
+    else if (sscanf(s, "t,save,%d,%n", &i, &at) == 1 && at) { if (six_in(s + at, &c) && s[at + 36] == ',') how = themes_save(i, &c, s + at + 37, &to); }
+    else if (sscanf(s, "t,del,%d%c", &i, &more) == 1) how = themes_delete(i);
+    *e = ws_r(r, how, to);
+    return true;
+}
 static esp_err_t h_ws(httpd_req_t *r)
 {
     static char s[WS_MAX + 1];                      // one server task: one at a time
     static int driver = -1;                         // the phone that has the sticks
     static int64_t driver_at, awake;
+    static uint64_t pushing;                        // phones (bits) that pushed a stick while her own screen had them or an update came in: first they let go
     static int16_t xy[ROUTE_MAX][2];
     static uint8_t *big;                            // maps and lines, in and out
-    if (r->method == HTTP_GET) return ESP_OK;       // just connected
+    if (r->method == HTTP_GET) { pushing &= ~(1ULL << (httpd_req_to_sockfd(r) & 63)); return ESP_OK; }       // just connected
     httpd_ws_frame_t f = {0};
     if (httpd_ws_recv_frame(r, &f, 0) != ESP_OK) return ESP_FAIL;
     bool bin = f.type == HTTPD_WS_TYPE_BINARY;
@@ -454,9 +503,7 @@ static esp_err_t h_ws(httpd_req_t *r)
     int64_t now = esp_timer_get_time();
     if (now - awake > 10000000) {                   // quick answers while a phone is there
         awake = now;
-        esp_wifi_set_ps(WIFI_PS_NONE);
-        esp_timer_stop(calm_t);
-        esp_timer_start_once(calm_t, 60 * 1000000LL);
+        wifi_awake();
     }
     if (bin) {                                      // "D" = save this map, "R" = save this line
         int i = -1;
@@ -465,8 +512,7 @@ static esp_err_t h_ws(httpd_req_t *r)
     }
     s[f.len] = 0;
     esp_err_t e;
-    if (ws_maps(r, s, big, &e)) return e;
-    if (ws_load(r, s, big, &e)) return e;
+    if (ws_maps(r, s, big, &e) || ws_themes(r, s, big, &e) || ws_load(r, s, big, &e)) return e;
     // "p" = just tell me; "d,throttle,steering,mode" (mode + 4 = safety off, + 8 * n = n * 20 mm/s); "s" = stop; "r,mode,x,y,x,y,..." in mm, from where she stands;
     // "g,mode,x,y" = find your own way there (map); "h,mode" = into the dock; "m" = what she has seen of the map, please (binary answer);
     // "v,0..100,0|1" = volume (1 = say it, not while she moves); "b,10..100" = brightness; "z,0|1" = sleep when left alone, "zm,1..20" = after so many minutes. Any phone may set them
@@ -479,7 +525,12 @@ static esp_err_t h_ws(httpd_req_t *r)
         if (!o) return ESP_FAIL;
         return ws_send(r, HTTPD_WS_TYPE_BINARY, o, map_pack(o));
     }
-    if (s[0] == 's') { map_stop(); link_drive(0, 0, 255); link_send(CMD_STOP, 0); }       // anybody may stop her
+    const uint64_t bit = 1ULL << (me & 63);
+    bool stick = sscanf(s, "d,%d,%d", &a, &b) == 2, held = step_held(), shut = held || no_orders();
+    if (stick && !a && !b) pushing &= ~bit; else if (stick && shut) pushing |= bit;
+    if (s[0] == 's') { map_stop(); step_stop(); link_drive(0, 0, 255); link_send(CMD_STOP, 0); }       // anybody may stop her
+    else if (shut && s[0] && strchr("drgh", s[0])) refused = !stick;       // the arrows are open on her own screen, or an update comes in: no phone moves her
+    else if (stick && pushing & bit) {}
     else if (s[0] == 'd' && sscanf(s, "d,%d,%d,%d", &a, &b, &c) == 3 && abs(a) <= 100 && abs(b) <= 100 && c > 0 && c < 255 && ((c & 3) == 1 || (c & 3) == 2)) {
         if (mine) {
             if (a || b || driver == me) { driver = me; driver_at = now; }
@@ -506,18 +557,24 @@ static esp_err_t h_ws(httpd_req_t *r)
     else if (s[0] == 'b' && sscanf(s, "b,%d", &a) == 1 && a >= 10 && a <= 100) settings_light(a);
     else if (!strcmp(s, "z,0") || !strcmp(s, "z,1")) settings_sleep(s[2] == '1');
     else if (s[0] == 'z' && sscanf(s, "zm,%d%c", &a, &(char){0}) == 1 && a >= 1 && a <= WAIT_MAX) settings_wait(a);
+    if (!held && s[0] && strchr("drgh", s[0]) && step_held()) {     // they opened in the middle of this: what was let through is taken back
+        map_stop();
+        link_drive(0, 0, 255);
+        if (stick) pushing |= a || b ? bit : 0; else { link_send(CMD_STOP, 0); refused = true; }
+    }
     body_t k = link_body();
     map_info_t i = map_info();
     settings_t set = settings_get();
     maps_state_t m = maps_state();
+    themes_state_t t = themes_state();
     int n = snprintf(s, sizeof s,
                      "{\"on\":%d,\"st\":%d,\"f\":%d,\"mv\":%d,\"pc\":%d,\"ld\":%u,\"x\":%d,\"y\":%d,\"h\":%d,\"v\":%d,\"fr\":%d,\"l\":%d,\"r\":%d,"
-                     "\"why\":%d,\"tof\":%d,\"busy\":%d,\"no\":%d,\"th\":\"%s\","
+                     "\"why\":%d,\"tof\":%d,\"busy\":%d,\"no\":%d,\"th\":\"%s\",\"tv\":%u,\"tc\":\"%s\","
                      "\"lost\":%d,\"nav\":%d,\"tr\":%d,\"bx\":%d,\"by\":%d,\"ver\":%u,\"vol\":%d,\"li\":%d,\"nap\":%d,\"nm\":%d,"
-                     "\"map\":%d,\"rev\":%u,\"lv\":%u,\"learn\":%d,\"kp\":%d,\"sv\":%d,\"dk\":%d,\"td\":%d}",
+                     "\"map\":%d,\"rev\":%u,\"lv\":%u,\"learn\":%d,\"kp\":%d,\"sv\":%d,\"dk\":%d,\"td\":%d,\"let\":%d,\"scr\":%d}",
                      k.online, k.state, face_now(), k.mv, k.mv > 3000 ? battery_percent() : -1, load_rev(), i.x, i.y, i.h, k.speed, k.front, k.left, k.right,
-                     k.why, k.flags & 1, !mine, refused, theme_name(), i.lost, i.nav, i.tries, i.bx, i.by, i.ver, set.volume, set.light, set.sleep, set.wait,
-                     m.cur, m.rev, m.lv, m.learn, i.lost && i.same_ok, m.unsaved, i.has_dock, i.to_dock);
+                     k.why, k.flags & 1, !mine, refused, t.id, t.tv, t.c, i.lost, i.nav, i.tries, i.bx, i.by, i.ver, set.volume, set.light, set.sleep, set.wait,
+                     m.cur, m.rev, m.lv, m.learn, i.lost && i.same_ok, m.unsaved, i.has_dock, i.to_dock, !!(pushing & bit), step_held());
     return ws_send(r, HTTPD_WS_TYPE_TEXT, s, n);
 }
 
@@ -529,19 +586,7 @@ void net_start(void)
         e = nvs_flash_init();
     }
     ESP_ERROR_CHECK(e);
-    ESP_ERROR_CHECK(esp_netif_init());
-    ESP_ERROR_CHECK(esp_event_loop_create_default());
-    esp_netif_set_hostname(esp_netif_create_default_wifi_sta(), "fifi");
-    const esp_timer_create_args_t a = {.callback = join, .name = "join"}, c = {.callback = calm, .name = "calm"};
-    ESP_ERROR_CHECK(esp_timer_create(&a, &retry_t));
-    ESP_ERROR_CHECK(esp_timer_create(&c, &calm_t));
-    wifi_init_config_t w = WIFI_INIT_CONFIG_DEFAULT();
-    ESP_ERROR_CHECK(esp_wifi_init(&w));
-    esp_wifi_set_storage(WIFI_STORAGE_RAM);
-    esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_event, NULL);
-    esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_event, NULL);
-    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
-    ESP_ERROR_CHECK(esp_wifi_start());
+    wifi_start();
     ESP_ERROR_CHECK(mdns_init());
     mdns_hostname_set("fifi");
     mdns_service_add(NULL, "_http", "_tcp", 80, NULL, 0);

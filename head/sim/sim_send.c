@@ -8,7 +8,9 @@
 #include "../main/maps.h"
 #include "../main/mapview.h"
 #include "../main/screens.h"
+#include "../main/settings.h"
 #include "../main/sheets.h"
+#include "../main/themes.h"
 
 // ---- the fakes ----
 static mapdef_t map[MAPS];
@@ -59,7 +61,7 @@ static void count(void) { twice += link_moving(body) || mapi.nav == NAV_GOING; }
 static bool sets_off(int x, int y, int mode, bool dock)
 {
     count();
-    went.n++; went.x = x; went.y = y; went.mode = mode; went.dock += dock; went.blind = blind;
+    went.n++; starts += !deaf; went.x = x; went.y = y; went.mode = mode; went.dock += dock; went.blind = blind;
     if (deaf) return false;
     mapi.nav = NAV_GOING; mapi.bx = x; mapi.by = y; mapi.to_dock = dock; mapi.ver++;
     return true;
@@ -82,12 +84,17 @@ int map_pack(uint8_t *o)
 bool link_path(const int16_t (*xy)[2], int n, uint8_t mode)
 {
     count();
-    line.n++; line.points = n; line.mode = mode; line.blind = blind;
+    line.n++; starts += !deaf; line.points = n; line.mode = mode; line.blind = blind;
     if (n <= ROUTE_MAX) memcpy(line.xy, xy, 4 * n);
     if (deaf) return false;
     body.starting = true;
     return true;
 }
+
+// how long she takes to draw a map, ms, and how often she did (run.sh: --wrap)
+static int slow, draws;
+void __real_view_draw(view_t v, const mapdef_t *d, const uint8_t *c, uint16_t *px);
+void __wrap_view_draw(view_t v, const mapdef_t *d, const uint8_t *c, uint16_t *px) { draws++; us += slow * 1000; __real_view_draw(v, d, c, px); }
 
 // ---- the stage ----
 #define TOP 40                                      // y of the top row, and its two buttons
@@ -210,7 +217,7 @@ static void spots(void)
     mapi.x = 300; mapi.y = -100; run(1000); body.state = ST_STOPPED; run(1000); check("  and after: To A as before", reads("To A") && lit("Go")); shot("send-moved");
     body = (body_t){0}; run(300); check("offline: says so", reads("Body's not answering") && !lit("Go")); idle(); run(300);
     body.state = ST_LOWBATT; run(300); check("low battery closes it", face_now() == FACE_LOW && !reads("Go"));
-    SCREEN_SEND.open(); run(700); check("  opened on a low battery: says that, no Go", reads(why_text(6)) && !reads("Not while she's moving") && !lit("Go") && inside(scr())); shot("send-low"); sheet_close(); idle(); run(2500);
+    run(2500); tap(240, 240); tap(240, 240); run(500); tap(240, 286); run(700); check("  opened from the menu on a low battery: says that, no Go", reads(why_text(6)) && !reads("Not while she's moving") && !lit("Go") && inside(scr())); shot("send-low"); sheet_close(); idle(); run(2500);
 }
 // ---- the picture: in place, twice a second at most ----
 static void pictures(void)
@@ -269,6 +276,9 @@ static void endings(void)
         check(T[i], i == 2 ? reads("She stopped") && reads(why_text(5)) : face());
         sheet_close(); run(300);
     }
+    // touched, and then she backs away from what she's at: that isn't driving on
+    reset(); to_a(); moves(); body.speed = 100; body.mood = FACE_DRIVING; run(1500); tap(240, 240); body.mood = FACE_IDLE; body.speed = -60; run(3000); body.speed = 0; ends(ST_STOPPED, 5, NAV_STOPPED); run(1000);
+    check("touched, backs off, picked up: nothing comes", face()); sheet_close(); run(300);
     // an edge, then thinking, and map.c gives up waiting for her after 4 s: nobody stopped her
     reset(); to_a(); moves(); body.state = ST_STOPPED; body.why = 3; run(4300); ends(ST_STOPPED, 3, NAV_STOPPED); check("no other way set off within 4 s: She stopped", reads("She stopped") && reads(why_text(3)));
     reset(); to_a(); moves(); body.state = ST_STOPPED; body.why = 3; run(2000); ends(ST_STOPPED, 3, NAV_STOPPED); run(1000); check("  ended sooner: somebody's Stop, nothing", face());
@@ -277,10 +287,26 @@ static void endings(void)
     reset(); to_a(); moves(); mapi.nav = NAV_NONE; body.state = ST_IDLE; run(1000); check("put down by a phone: nothing", face());
     reset(); to_a(); moves(); SCREEN_DRIVE.open(); run(300); face_t f = face_now(); ends(ST_STOPPED, 5, NAV_STOPPED); run(1000);
     check("another screen is open then: it stays, and nothing comes later", face_now() == f && !reads("She stopped")); screens_command("auto"); run(2000); check("  really", face());
+    // the same with a sheet of the old kind, before she ends and the words would come: it stays too (sheet_free)
+    static const char *const OPEN[] = {"menu", "status", "settings"}, *const HAS[] = {"Send her", "Carrying", "Volume"};
+    char f2[80];
+    for (int i = 0; i < 3; i++) {
+        reset(); to_a(); moves(); body.state = ST_STOPPED; body.why = 5; mapi.nav = NAV_STOPPED; run(70); screens_command(OPEN[i]); run(1000);
+        snprintf(f2, sizeof f2, "  %s is open as she stops: it stays", OPEN[i]); check(f2, reads(HAS[i]) && !reads("She stopped")); screens_command("auto"); run(2000); check("    nothing comes later", face());
+    }
     reset(); to_a(); moves(); body.state = ST_LOWBATT; run(300); ends(ST_LOWBATT, 6, NAV_STOPPED); run(1000); check("battery low on the way: nothing", face_now() == FACE_LOW);
     reset(); to_a(); moves(); body.state = ST_STOPPED; body.why = 5; mapi.nav = NAV_STOPPED; run(105); bool yet = face(); pt.x = 120; pt.y = 424; fingers = 1; run(400); fingers = 0; run(600);
     check("it comes back under a finger: that one taps nothing", yet && reads("She stopped") && reads("Go") && !reads("No saved lines. Draw one on the phone"));
     sheet_close(); run(300);
+}
+static void no_update(void)                  // one is coming in: nobody's sent anywhere
+{
+    reset(); dock(0); memset(&saved[0], 0, sizeof saved[0]); strcpy(saved[0].name, "Short"); saved[0].n = 1; saved[0].xy[0][0] = 300; open_it(); updating = true; starts = 0;
+    tap_mm(-100, 0, 0, 0); tap(GO); run(500); check("an update comes in: Go says why not", reads("Not during an update") && !went.n && reads("To A") && lit("Go") && inside(scr())); shot("send-update");
+    tap_mm(-120, -500, 0, 0); tap(GO); run(300); check("  the dock: the same", reads("Not during an update") && !went.n);
+    tap(LEFT); run(300); tap(240, 120); run(300); tap(GO); run(300); check("  a saved line too", reads("Not during an update") && !line.n && !starts && mapi.nav == NAV_NONE);
+    updating = false; tap(GO); run(300); check("  over: Go goes", line.n == 1 && starts == 1);
+    idle(); screens_command("auto"); run(6000); mapi.nav = NAV_NONE; updating = false;
 }
 // ---- where is she? ----
 static void lost(void)
@@ -332,6 +358,21 @@ static void docks(void)
 }
 // ---- the lists ----
 static bool row(const char *t, int i) { lv_area_t a; return area(t, &a) && a.x1 == 16 && a.x2 == 463 && a.y1 == 84 + 97 * i && a.y2 == 171 + 97 * i; }
+static void sleeping(void)                          // left alone (screens.c): not on a trip
+{
+    const settings_t was = settings_get();
+    settings_sleep(true); settings_wait(1);
+    reset(); to_a(); run(70000); check("sent off, she thinks for over a minute: awake", went.n == 1 && mapi.nav == NAV_GOING && face_now() != FACE_ASLEEP && reads("Finding a way. Hands off"));
+    moves(); cmds = 0; run(70000); check("  on her way: awake", face_now() != FACE_ASLEEP && !cmds);
+    body.waiting = true; run(70000); check("  touched, she waits there: awake", face_now() != FACE_ASLEEP); body.waiting = false;
+    mapi.nav = NAV_GOING; body.state = ST_IDLE; run(70000); check("  she thinks about the next way: awake", face_now() != FACE_ASLEEP);
+    moves(); ends(ST_IDLE, 10, NAV_THERE); run(50000); check("  there: not yet", face_now() != FACE_ASLEEP); run(13000); check("  then asleep", face_now() == FACE_ASLEEP && light == 10);
+    tap(240, 240); reset(); open_it(); tap_mm(-100, 0, 0, 0); run(300); bool ready = reads("Go"); run(62000);
+    check("a spot picked, left alone: asleep, her map closed", ready && face_now() == FACE_ASLEEP && !reads("Go") && !reads("To A") && mapi.nav == NAV_NONE && !went.n);
+    cmds = 0; tap(GO); run(2000); check("a touch where Go was only wakes her", face_now() == FACE_IDLE && !went.n && !line.n && cmds == 1 && sent(CMD_TOUCH) == 1);
+    reset(); open_it(); mapi.lost = true; run(300); run(62000); puts_ = 0; tap(GO); run(1500); check("  the same where She's here was", !puts_ && !went.n && face_now() == FACE_IDLE);
+    screens_command("auto"); settings_sleep(was.sleep); settings_wait(was.wait); run(500);
+}
 static void lists(void)
 {
     char t[49];
@@ -437,7 +478,7 @@ static void poor(void)
 }
 void sim_send(void)
 {
-    spots(); pictures(); endings(); lost(); docks(); lists(); routes(); poor();
+    spots(); pictures(); endings(); no_update(); lost(); docks(); sleeping(); lists(); routes(); poor();
     static const char *N[THEME_N] = {"appy", "appy-mono", "fifi", "fifi-black", "system"};
     for (int i = THEME_N - 1; i >= 0; i--) {
         char f[40];
@@ -446,7 +487,7 @@ void sim_send(void)
         mapi.lost = true; run(700); snprintf(f, sizeof f, "send-lost-%s", N[i]); shot(f);
     }
     srand(5); reset(); memcpy(saved[0].xy, map[0].start, 12); twice = 0;      // (any three points)
-    for (int i = 0; i < 1500; i++) {                // random fingers while everything changes: no crash, no second trip while one is on
+    for (int i = 0; i < 3000; i++) {                // random fingers while everything changes: no crash, no second trip while one is on
         if (i % 20 == 0) { SCREEN_SEND.open(); run(450); }
         int k = rand() % 40;
         if (k == 0) mapi.lost = !mapi.lost;
@@ -456,13 +497,119 @@ void sim_send(void)
         else if (k == 4) { says = rand() % 6; deaf = rand() % 2; }
         else if (k == 5) { saved[0].n = rand() % 2 * 3; st.rev++; }
         tap(rand() % 480, rand() % 480);
-        if (k > 30) tap(GO);
+        if (k > 30) { run(60); tap(GO); }        // (Go has to be seen first)
     }
     mapi = (map_info_t){0}; idle(); screens_command("auto"); run(6000);
     check("random touches: she was sent off, never while on her way", went.n + line.n > 20 && !twice);
     printf("     sent off %d + %d times, %d on her way\n", went.n, line.n, twice);
-    check("Send her: idle again after 1500 random touches", face_now() == FACE_IDLE);
+    check("Send her: idle again after 3000 random touches", face_now() == FACE_IDLE);
     body = (body_t){0};
+}
+// ---- a phone picks colours, 16 a second, and every screen in every theme ----
+static bool seen_img = true;
+static bool whole(lv_obj_t *o)                      // the map's picture is there, not hidden
+{
+    if (lv_obj_check_type(o, &lv_image_class)) return !lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN);
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) if (whole(lv_obj_get_child(o, i))) return true;
+    return false;
+}
+static int fits_;                             // after how many of them the picture had the same colours as the marks
+static void picks(int ms) { for (; ms > 0; ms -= 60) { pick_colours(); run(65); seen_img &= whole(scr()); fits_ += pix(18, 86) == rgb(TH.bg); } }
+static void picking(void)
+{
+    reset(); open_it(); tap_mm(-100, 0, 0, 0); packs = 0; seen_img = true; picks(3000);
+    check("colours change: the chosen goal stays, the map never goes", reads("To A") && lit("Go") && seen_img && TH.own && packs <= 7);
+    fits_ = 0; picks(1800); check("  the marks don't stand on old colours", fits_ == 30);
+    for (int i = 0; i < 2; i++) {
+        slow = i ? 300 : 30; pick_colours(); run(700); draws = 0;
+        int64_t t = us; picks(6000); t = (us - t) / 1000;
+        printf("     (%d ms each: drawn %d times in %d ms)\n", slow, draws, (int)t);
+        check(i ? "  one that takes very long: still twice a second" : "  a map that takes long to draw: a fifth of the time at most", draws * (i ? 500 : 5 * slow) <= t + 500 && draws * (i ? 700 : 9 * slow) >= t && seen_img);
+    }
+    slow = 0;
+    run(600); int u, v; view_px(view(280), 380, 580, &u, &v); check("  and is drawn in the new ones", pix(18, 86) == rgb(TH.bg) && pix(16 + u, 84 + v) != rgb(TH.bg));
+    themes_end(); run(700); check("  over: in the old ones again", pix(18, 86) == rgb(TH.bg) && !TH.own && reads("To A"));
+    pick_colours(); run(60); tap(GO); check("  Go: to A, once", went.n == 1 && went.x == -100 && went.y == 0 && reads("Finding a way. Hands off"));
+    picks(1500); check("  while she thinks: not sent again, not stopped", went.n == 1 && mapi.nav == NAV_GOING && reads("Finding a way. Hands off") && !lit("Go"));
+    moves(); picks(600); check("  she sets off: her face", face()); ends(ST_STOPPED, 3, NAV_NEAR); check("  the trip's end still comes", reads("As close as she can get") && went.n == 1);
+    picks(600); check("    and the words stay", reads("As close as she can get") && reads("To A")); sheet_close(); run(300);
+    reset(); open_it(); pt.x = 216; pt.y = 250; fingers = 1; picks(240); fingers = 0; run(100); check("under a finger: one spot", lit("Go") && !went.n);
+    pt.x = 350; pt.y = 424; fingers = 1; picks(240); check("  on Go: not before it's lifted", !went.n); fingers = 0; run(100); check("  once", went.n == 1); mapi.nav = NAV_NONE; run(600);
+    reset(); mapi.lost = true; open_it(); tap(392, 332); picks(600); themes_end(); run(700); check("where is she: C stays picked", lit("C") && !lit("A") && !puts_);
+    reset(); for (int i = 1; i < 10; i++) { char t[24]; snprintf(t, sizeof t, "Desk number %d", i + 1); desk(i, t); }
+    open_it(); tap(NAME); run(300); tap(340, TOP); run(300); picks(600); check("the list stays on its second page", reads("Desk number 5") && !reads("Desk number 4") && used == -1);
+    tap(240, 220); picks(600); check("  a switch goes on waiting", used == 5 && reads("One moment")); used = -1; run(5000); check("  once", used == -1 && reads("Didn't work. Try again"));
+    reset(); strcpy(saved[0].name, "Square"); static const int16_t Q[3][2] = {{200, 0}, {200, 150}, {-50, 150}}; saved[0].n = 3; memcpy(saved[0].xy, Q, sizeof Q); st.lv++;
+    open_it(); tap(LEFT); run(300); picks(300); tap(240, 120); picks(600); check("a saved line stays picked", reads("60 cm, about 10 s") && lit("Go") && !line.n); themes_end(); run(700); check("  on the map too", greens() > 300);
+    tap(GO); picks(600); check("  sent once", line.n == 1 && line.points == 4 && !went.n); body.starting = false; screens_command("auto"); run(6000); themes_end(); run(200);
+}
+static int at_mm(int x, int y, int dx) { int u, v; view_px(view(280), x, y, &u, &v); return (84 + v) * 480 + 16 + u + dx; }        // the pixel of a place on the map
+static int apart(int a, int b) { return gap(a % 480, a / 480, b % 480, b / 480); }
+static bool drawn(int x, int y, int r, int back)    // something round there that can be seen against pixel `back`
+{
+    for (int k = at_mm(x, y, 0), v = -r; v <= r; v++) for (int u = -r; u <= r; u++) if (apart(k + 480 * v + u, back) >= READS) return true;
+    return false;
+}
+void sim_send_themes(void)
+{
+    picking();
+    for (int i = WEAR_FROM; i < WEARS; i++) {
+        const char *n = wear(i);
+        char f[80];
+        bool own = i >= THEME_N;
+#define OWN(what, ok) do { if (own) { snprintf(f, sizeof f, "  %s: %s", n, what); check(f, ok); } } while (0)
+        reset(); dock(0); open_it(); seen("send", i);
+        int desk_ = at_mm(300, 250, 0), a = at_mm(-100, 0, -12), edge = at_mm(300, 600, -2);
+        OWN("the edge, from the desk and from beside it", apart(edge, desk_) >= READS && apart(edge, edge - 8) >= READS);
+        OWN("an obstacle", apart(at_mm(300, -280, 0), desk_) >= READS);
+        OWN("a start point and its letter", apart(a, desk_) >= READS && drawn(-100, 0, 7, a));
+        OWN("the dock", drawn(-120, -500, 25, desk_)); OWN("she", drawn(0, 150, 20, desk_));
+        tap_mm(300, 300, 0, 0); run(600); seen("send-spot", i); OWN("the goal, its middle", apart(at_mm(300, 300, -10), desk_) >= READS && apart(at_mm(300, 300, -10), at_mm(300, 300, 0)) >= READS);
+        tap_mm(-120, -500, 0, 0); run(600); seen("send-to-dock", i); OWN("the dock as goal", drawn(-120, -500, 25, desk_));
+        deaf = true; tap(GO); run(300); seen("send-refused", i); deaf = false;
+        tap(8, 470); tap_mm(-100, 0, 0, 0); run(600); seen("send-to-a", i); int ring = apart(at_mm(-100, 0, 20), desk_), other = at_mm(100, 450, 0) - 12 * 480, chosen = at_mm(-100, 0, 12);
+        bool same = view_alike(view_seen(TH.ok), view_seen(TH.muted)); snprintf(f, sizeof f, "  %s: the chosen start point has a ring, or a colour of its own", n); check(f, same ? ring >= READS - 14 : ring < 30 && pix(chosen % 480, chosen / 480) != pix(other % 480, other / 480));
+        map[0].start[0] = (spot_t){390, 0, 0}; mapi.lost = true; st.rev++; run(900); tap(240, 262); run(600); seen("send-lost", i);
+        lv_area_t on, off; OWN("the place that's picked", area("Dock", &on) && area("B", &off) && gap(on.x1 + 12, 332, off.x1 + 12, 332) >= READS); tap(40, 332); run(600); seen("send-nofit", i);
+        reset(); map[0].n_rect = 0; map[0].n_line = 2; map[0].line[0] = (line_t){SHAPE_EDGE, 2, 0}; map[0].line[1] = (line_t){SHAPE_THING, 2, 2};
+        static const int16_t P[4][2] = {{-150, 500}, {520, 500}, {-150, -500}, {520, -500}}; memcpy(map[0].pt, P, sizeof P);
+        open_it(); seen("send-nodesk", i); int floor = at_mm(200, -60, 0);
+        int thing = at_mm(470, -60, 0);
+        OWN("lines drawn by hand: edge, obstacle", drawn(200, 500, 4, at_mm(200, 400, 0)) && drawn(200, -500, 4, at_mm(200, -400, 0)));
+        OWN("what she learned: an obstacle, an edge", apart(thing, floor) >= READS && drawn(490, -60, 2, floor));
+        desk(1, "Two"); desk(2, "Three"); map[1].starts = 0; st.lv++; run(300); tap(NAME); run(300); seen("send-list", i); OWN("  that is the list", reads("Maps")); tap(CROSS); run(200);
+        strcpy(saved[0].name, "Square"); static const int16_t Q[3][2] = {{200, 0}, {200, 150}, {-50, 150}}; saved[0].n = 3; memcpy(saved[0].xy, Q, sizeof Q); st.lv++; run(300);
+        tap(LEFT); run(300); seen("send-routes", i); OWN("  that are the routes", reads("Routes") && !reads("Go")); tap(240, 120); run(900); seen("send-route", i); OWN("  that is one on the map", reads("Go"));
+    }
+#undef OWN
+    wear(-1); mapi = (map_info_t){0}; idle(); screens_command("auto"); run(2500); body = (body_t){0};
+}
+// ---- every redraw slow: a finger from before the page could be seen ----
+static int came;                                    // when Go was there first
+static void comes_back(int t)                       // her trip ends badly; one tap while the page is drawn for the first time
+{
+    if (t == 100) { body.state = ST_STOPPED; body.why = 5; mapi.nav = NAV_STOPPED; mapi.ver++; }
+    if (came < 0 && reads("She stopped")) { came = t; pt.x = 350; pt.y = 424; }
+    fingers = came >= 0 && t >= came + 5 && t < came + 65;
+}
+void sim_send_late(void)
+{
+    static const finger_at ROW4[] = {{0, 1, GO}, {60, 0, GO}, {120, 1, GO}, {180, 0, GO}}, SPOT_GO[] = {{0, 1, 216, 250}, {60, 0, 216, 250}, {500, 1, GO}, {560, 0, GO}};
+    for (int i = 0; i < 8; i++) {
+        int T = TS[i], n = 0, back = 0, row4 = 0, go_ = 0;
+        char f[90];
+        for (int ph = 0; ph < T; ph += 10) {
+            n++;
+            reset(); to_a(); moves(); came = -1; play(T, ph, NULL, 0, 3000, comes_back); back += came >= 0 && !starts && reads("Go");
+            reset(); for (int k = 0; k < 4; k++) { snprintf(saved[k].name, sizeof saved[k].name, "Line %d", k); static const int16_t Q[3][2] = {{200, 0}, {200, 150}, {-50, 150}}; saved[k].n = 3; memcpy(saved[k].xy, Q, sizeof Q); }
+            st.lv++; open_it(); tap(LEFT); run(500); play(T, ph, ROW4, 4, 3000, NULL); row4 += !starts && reads("60 cm, about 10 s") && lit("Go");
+            reset(); open_it(); play(T, ph, SPOT_GO, 4, 1500, NULL); go_ += starts == 1 && went.n == 1;
+        }
+        snprintf(f, sizeof f, "  T %3d: a tap as Send her comes back: not on Go", T); check(f, back == n);
+        snprintf(f, sizeof f, "  T %3d: a double tap on the fourth line: not on Go", T); check(f, row4 == n);
+        if (T <= 110) { snprintf(f, sizeof f, "  T %3d: a spot, then Go: she goes", T); check(f, go_ == n); }
+    }
+    mapi = (map_info_t){0}; idle(); screens_command("auto"); run(2500); body = (body_t){0};
 }
 #undef heap_caps_malloc
 #define heap_caps_malloc(n, c) NULL

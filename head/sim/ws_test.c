@@ -11,6 +11,9 @@
 #include "map.h"
 #include "maps.h"
 #include "settings.h"
+#include "step.h"
+#include "themes.h"
+#include "wifi.h"
 
 // ---- what they need from ESP-IDF
 typedef int esp_err_t;
@@ -19,10 +22,6 @@ typedef int esp_err_t;
 #define ESP_LOGW(tag, ...) (void)(tag)
 #define MALLOC_CAP_SPIRAM 0
 #define heap_caps_malloc(n, c) malloc(n)
-#define WIFI_PS_NONE 0
-#define esp_wifi_set_ps(x) (void)0
-#define esp_timer_stop(t) (void)0
-#define esp_timer_start_once(t, us) (void)0
 #define HTTP_GET 1
 typedef enum { HTTPD_WS_TYPE_CONTINUE, HTTPD_WS_TYPE_TEXT, HTTPD_WS_TYPE_BINARY } httpd_ws_type_t;
 typedef struct { bool final, fragmented; httpd_ws_type_t type; uint8_t *payload; size_t len; } httpd_ws_frame_t;
@@ -69,6 +68,8 @@ static maps_r say;
 static bool same = true;
 body_t link_body(void) { return body; }
 static bool moving(void) { return link_moving(link_body()); }
+static bool shut;             // an update comes in (test_chain.py has the real one)
+static bool no_orders(void) { return shut; }
 void link_send(uint8_t c, uint8_t a) { note("send%d ", c); }
 void link_drive(int8_t t, int8_t s, uint8_t m) { note("drive%d,%d,%d ", t, s, m); }
 bool link_path(const int16_t (*xy)[2], int n, uint8_t m) { note("path%d ", n); return true; }
@@ -76,6 +77,10 @@ map_info_t map_info(void) { return mi; }
 void map_stop(void) { note("stop "); }
 void map_blind(bool on) { }
 bool map_go(int x, int y, uint8_t m) { note("go%d,%d ", x, y); return true; }
+static bool held;
+static int arrows_in;     // her arrows open after so many looks at them
+bool step_held(void) { bool was = held; if (arrows_in && !--arrows_in) held = true; return was; }
+void step_stop(void) { note("step_stop "); }
 bool map_same(void) { note("same "); return same; }
 int map_pack(uint8_t *o) { memset(o, 'M', MAP_PACK_MAX / 4); return 11; }
 settings_t settings_get(void) { return (settings_t){70, 80, 1, 3}; }
@@ -109,10 +114,41 @@ bool load_preset_remove(const char *n) { note("remove[%s] ", n); return !strcmp(
 int load_json(char *o, int max) { return snprintf(o, max, "{\"things\":[]}"); }
 static int face_now(void) { return 1; }
 static int battery_percent(void) { return 50; }
-static const char *theme_name(void) { return "appy"; }
-static const char *TAG = "net", *ip = "192.168.1.5";
-static bool log_unused(void) { return TAG && ip; }
+static themes_state_t ts = {"appy", 0, ""};
+themes_state_t themes_state(void) { return ts; }
+const char *theme_name(void) { return ts.id; }
+static const char *hex6(const six_t *c) { static char h[37]; for (int i = 0; i < 18; i++) sprintf(h + 2 * i, "%02x", c->c[i / 3][i % 3]); return h; }
+maps_r themes_use(const char *id) { note("t_use%s ", id); return say; }
+maps_r themes_try(const six_t *c) { note("try%s ", hex6(c)); return say; }
+void themes_end(void) { note("end "); }
+maps_r themes_save(int i, const six_t *c, const char *name, int *to) { note("t_save%d,%s,%s ", i, hex6(c), name); if (say == M_OK) *to = 5; return say; }
+maps_r themes_delete(int i) { note("t_delete%d ", i); return say; }
+int themes_list(char *o, int max) { memset(o, 't', max - 1); o[max - 1] = 0; return max - 1; }
+void wifi_awake(void) { }
+static wifi_state_t net = {W_HOME, 0, "192.168.1.5"};
+wifi_state_t wifi_state(void) { return net; }
+const char *wifi_password(void) { return "Secr3tPass"; }     // made up
+static const char *TAG = "net";
+static bool log_unused(void) { return TAG; }
 
+// what h_status() needs
+typedef struct { uint8_t app_elf_sha256[32]; } esp_app_desc_t;
+typedef struct { const char *label; } esp_partition_t;
+typedef struct { int8_t rssi; } wifi_ap_record_t;
+static const esp_app_desc_t *esp_app_get_description(void) { static esp_app_desc_t d; return &d; }
+static const esp_partition_t *esp_ota_get_running_partition(void) { static esp_partition_t p = {"ota_0"}; return &p; }
+static void esp_wifi_sta_get_ap_info(wifi_ap_record_t *a) { a->rssi = -50; }
+static int esp_reset_reason(void) { return 1; }
+static uint32_t esp_get_free_internal_heap_size(void) { return 58000; }
+static void hex(const uint8_t *in, int n, char *o) { for (int i = 0; i < n; i++) sprintf(o + 2 * i, "%02x", in[i]); }
+static bool pending;
+static esp_err_t httpd_resp_set_type(httpd_req_t *r, const char *t) { return ESP_OK; }
+static esp_err_t httpd_resp_sendstr(httpd_req_t *r, const char *s) { snprintf(out, sizeof out, "%s", s); return ESP_OK; }
+
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat"   // int64_t is "long" here, "long long" on her
+#include "net_status.inc"
+#pragma GCC diagnostic pop
 #include "net_ws.inc"
 
 static int bad;
@@ -146,12 +182,35 @@ int main(void)
     check("another website's page, or none: refused", !opens("192.168.1.5", "http://evil.example") && !opens("evil.example", "http://evil.example") && !opens("192.168.1.5", NULL) && !opens(NULL, NULL) && patience() == 5000);
     check("her own page may open it", opens("192.168.1.5", "http://192.168.1.5") && opens("fifi.local", "http://fifi.local"));
     check("  a phone that's gone in the middle of a message holds up the others for 1 s, not 5", patience() == 1000);
+    check("at home her own network's address is refused", !opens("192.168.4.1", "http://192.168.4.1"));
+    net = (wifi_state_t){W_SPOT, 1, "192.168.4.1"};                  // the address is looked up at each new connection
+    check("hotspot: 192.168.4.1 and fifi.local", opens("192.168.4.1", "http://192.168.4.1") && opens("fifi.local", "http://fifi.local"));
+    check("  the home address, another website, no or an empty header: refused", !opens("192.168.1.5", "http://192.168.1.5") && !opens("192.168.4.1", "http://evil.example") &&
+          !opens("evil.example", "http://evil.example") && !opens("192.168.4.2", "http://192.168.4.2") && !opens("192.168.4.1", NULL) && !opens(NULL, "http://192.168.4.1") &&
+          !opens("192.168.4.1", "") && !opens("", "http://") && !opens("", ""));
+    check("  Host and Origin have to be the same of the two, and exactly", !opens("192.168.4.1", "http://fifi.local") && !opens("fifi.local", "http://192.168.4.1") &&
+          !opens("192.168.4.1", "https://192.168.4.1") && !opens("192.168.4.1", "http://192.168.4.1.evil.example") && !opens("192.168.4.10", "http://192.168.4.10"));
+    net = (wifi_state_t){W_HOME_SEARCH, 0, "-"};
+    check("no address: \"-\" and \"\" are nobody's", !opens("-", "http://-") && !opens("", "http://") && !opens("", "") && !opens(NULL, NULL) && !opens("192.168.4.1", "http://192.168.4.1"));
+    static const struct { wifi_what what; const char *ip, *net; } S[] = {{W_HOME_SEARCH, "-", "home"}, {W_HOME, "192.168.1.5", "home"},
+        {W_SPOT_START, "-", "hotspot"}, {W_SPOT, "192.168.4.1", "hotspot"}, {W_SPOT_FAILED, "-", "home"}};
+    bool told = true;
+    for (int i = 0; i < 5; i++) {
+        char want[64];
+        net = (wifi_state_t){.what = S[i].what}; strcpy(net.ip, S[i].ip);
+        snprintf(want, sizeof want, "\"ip\":\"%s\",\"net\":\"%s\",\"rssi\":-50,", S[i].ip, S[i].net);
+        httpd_req_t r = {.method = HTTP_GET};
+        out[0] = 0;
+        told = told && h_status(&r) == ESP_OK && strstr(out, want) && !strstr(out, wifi_password()) && out[strlen(out) - 1] == '}';
+    }
+    check("/status: home or hotspot (starting too), never the password", told);
+    net = (wifi_state_t){W_HOME, 0, "192.168.1.5"};
     httpd_req_t hello = {.method = HTTP_GET};
     check("just connected: no answer", h_ws(&hello) == ESP_OK && !answers);
 
     check("p, nothing, and what she doesn't know: her state", state("p", "") && state("", "") && state("zz", ""));
     mi = (map_info_t){.lost = true, .same_ok = true}; text("p");
-    check("  with her map in it", strstr(out, "\"map\":4,\"rev\":65535,\"lv\":9,\"learn\":1,\"kp\":1,\"sv\":1,\"dk\":0,\"td\":0}"));
+    check("  with her map in it", strstr(out, "\"map\":4,\"rev\":65535,\"lv\":9,\"learn\":1,\"kp\":1,\"sv\":1,\"dk\":0,\"td\":0,\"let\":0,\"scr\":0}"));
     mi.same_ok = false; text("p"); bool no = strstr(out, "\"kp\":0"); mi = (map_info_t){.same_ok = true}; text("p");
     check("  \"she hasn't moved\" only when she's lost and the place is known", no && strstr(out, "\"kp\":0"));
 
@@ -174,6 +233,33 @@ int main(void)
     check("k: her lines, all of them", text("k") && out_type == HTTPD_WS_TYPE_BINARY && out_n == MAPS_LINES_MAX);
     check("m: what she has seen", text("m") && out_type == HTTPD_WS_TYPE_BINARY && out_n == 11);
 
+    #define SIX "0e1116EAF6F41E252D2EC4B62ec4b6FFB547"
+    #define LOW "0e1116eaf6f41e252d2ec4b62ec4b6ffb547"
+    check("t: the list of themes", text("t") && !did[0] && out_type == HTTPD_WS_TYPE_TEXT && out_n == THEMES_LIST_MAX - 1);
+    check("t,use", is("t,use,own3", "t_useown3 ", OK) && is("t,use,appy-mono", "t_useappy-mono ", OK));
+    check("t,try and t,end", is("t,try," SIX, "try" LOW " ", OK) && is("t,end", "end ", OK));
+    check("t,save: a new one, its number in the answer", is("t,save,255," SIX ",Sunset", "t_save255," LOW ",Sunset ", "{\"r\":\"ok\",\"i\":5}"));
+    check("  a comma and spaces in the name", is("t,save,3," SIX ", a, b ", "t_save3," LOW ", a, b  ", "{\"r\":\"ok\",\"i\":5}") && is("t,save,3," SIX ",", "t_save3," LOW ", ", "{\"r\":\"ok\",\"i\":5}"));
+    check("t,del", is("t,del,7", "t_delete7 ", OK));
+    static const char *const ODD[] = {"t,", "t,x", "tour", "t,use", "t,try", "t,try,", "t,try,0e1116", "t,try," SIX "0", "t,try," SIX ",", "t,try,0x" SIX, "t,try, e1116EAF6F41E252D2EC4B62ec4b6FFB547", "t,try,ge1116EAF6F41E252D2EC4B62ec4b6FFB547",
+        "t,end,1", "t,save", "t,save,255", "t,save,255,", "t,save,255," SIX, "t,save,255,0e1116,Sunset", "t,save,255," SIX "00,Sunset", "t,save,x," SIX ",Sunset", "t,save,," SIX ",Sunset", "t,del", "t,del,", "t,del,1x", "t,del,1,2"};
+    all = true;
+    for (size_t i = 0; i < sizeof ODD / sizeof ODD[0]; i++) if (!is(ODD[i], "", BAD)) { all = false; printf("     \"%s\": did \"%s\"\n", ODD[i], did); }
+    check("  anything else with t: bad, nothing done", all);
+    say = M_FULL; all = is("t,save,255," SIX ",Nine", "t_save255," LOW ",Nine ", "{\"r\":\"full\"}"); say = M_BAD; all = all && is("t,use,own7", "t_useown7 ", BAD) && is("t,del,7", "t_delete7 ", BAD); say = M_OK;
+    check("  refused: why, without a number", all);
+    body.state = ST_DRIVE; check("  while she drives too", is("t,try," SIX, "try" LOW " ", OK) && is("t,use,own3", "t_useown3 ", OK)); body.state = ST_IDLE;
+    check("state: a built-in theme", text("p") && strstr(out, "\"th\":\"appy\",\"tv\":0,\"tc\":\"\",\"lost\""));
+    ts = (themes_state_t){"own3", 4, "0E1116EAF6F41E252D2EC4B62EC4B6FFB547"};
+    check("  an own one", text("p") && strstr(out, "\"th\":\"own3\",\"tv\":4,\"tc\":\"0E1116EAF6F41E252D2EC4B62EC4B6FFB547\",\"lost\""));
+    body_t was = body;                          // every number as long as its type lets it be
+    body = (body_t){.online = true, .state = 200, .why = 200, .flags = 255, .x = INT16_MIN, .y = INT16_MIN, .h = INT16_MIN, .speed = INT32_MIN, .front = 200, .left = 200, .right = 200, .mv = 65535};
+    mi = (map_info_t){.lost = true, .same_ok = true, .has_dock = true, .to_dock = true};
+    mi.x = mi.y = mi.h = mi.bx = mi.by = INT32_MIN; mi.nav = 255; mi.tries = 255; mi.ver = UINT32_MAX; ts.id = "fifi-black"; ts.tv = UINT32_MAX;
+    check("  the longest one there can be fits", text("p") && out[out_n - 1] == '}' && out_n < WS_MAX - 100);
+    printf("     %d of %d bytes\n", out_n, WS_MAX);
+    body = was; mi = (map_info_t){0}; ts = (themes_state_t){"appy", 0, ""};
+
     static uint8_t big[70000];
     big[0] = 'D';
     check("D: 5300 bytes are taken", frame(HTTPD_WS_TYPE_BINARY, big, MAPS_IN_MAX, true, false) && !strcmp(did, "save5300 ") && !strcmp(out, "{\"r\":\"ok\",\"i\":3}"));
@@ -191,12 +277,43 @@ int main(void)
           !frame(HTTPD_WS_TYPE_TEXT, "u,1", 3, false, false) && !did[0]);
     check("a type that doesn't exist: closed", !frame((httpd_ws_type_t)5, "s", 1, true, false) && !did[0]);
 
-    char stop[40]; snprintf(stop, sizeof stop, "stop drive0,0,255 send%d ", CMD_STOP);
+    char stop[40]; snprintf(stop, sizeof stop, "stop step_stop drive0,0,255 send%d ", CMD_STOP);
     check("s stops her, as before", state("s", stop));
     now_us += 5000000;
     check("d, g, r, v, b as before", state("d,10,-5,1", "drive10,-5,1 ") && state("g,1,100,-50", "go100,-50 ") && state("r,1,0,0,10,10", "stop path2 ") && state("v,50,1", "vol50,1 ") && state("b,50", "light50 "));
     check("z,1 and z,0: sleep when alone; nothing else", state("z,1", "sleep1 ") && state("z,0", "sleep0 ") && state("z,2", "") && state("z", ""));
     check("zm,1..20: after how many minutes; nothing else", state("zm,1", "wait1 ") && state("zm,20", "wait20 ") && state("zm,0", "") && state("zm,21", "") && state("zm,5,1", "") && state("zm", "") && strstr(out, "\"nap\":1,\"nm\":3,"));
+    // the arrows are open on her own screen: no phone moves her, every phone stops her
+    held = true;
+    static const char *const MOVE[] = {"d,10,-5,1", "d,100,0,2", "d,100,0,5", "d,0,100,202", "r,1,0,0,10,10", "r,2,0,0,10,10", "g,1,100,-50", "g,2,100,-50", "h,1", "h,2"};
+    all = true;
+    for (int i = 0; i < 10; i++) { bool one = state(MOVE[i], "") && strstr(out, "\"scr\":1}") && !!strstr(out, "\"no\":1") == (MOVE[i][0] != 'd'); if (!one) printf("     %s: did \"%s\"\n", MOVE[i], did); all = all && one; }
+    check("her arrows are open: d, r, g, h do nothing, and she says who has the sticks", all);
+    check("  s stops her as ever", state("s", stop) && strstr(out, "\"scr\":1}"));
+    check("  looking, volume, maps: as ever", state("p", "") && state("v,50,0", "vol50,0 ") && state("b,50", "light50 ") && is("u,1", "use1 ", OK) && text("m") && out_n == 11);
+    held = false; now_us += 5000000;
+    check("  closed: a stick that was pushed all the time has to be let go first", state("d,50,0,1", "") && strstr(out, "\"scr\":0}") && state("d,50,0,1", "") && state("d,0,0,1", "drive0,0,1 ") && state("d,50,0,1", "drive50,0,1 "));
+    now_us += 5000000; held = true; text("d,50,0,1"); text("d,0,0,1"); held = false; check("  let go while they were open: goes at once", state("d,50,0,1", "drive50,0,1 "));
+    now_us += 5000000; held = true; text("d,50,0,1"); held = false; int first = sock[0]; sock[0] = sock[1]; no = state("d,50,0,1", "drive50,0,1 "); sock[0] = first; check("  another phone may", no);
+    now_us += 5000000; held = true; text("d,50,0,1"); held = false; text("d,50,0,1"); no = strstr(out, "\"let\":1"); text("p"); no = no && strstr(out, "\"let\":1");
+    sock[0] = sock[1]; text("p"); no = no && strstr(out, "\"let\":0"); sock[0] = first; check("  and she says it to the phone that has to let go, not to others", no);
+    text("d,0,0,1"); check("    let go: not any more", strstr(out, "\"let\":0"));
+    now_us += 5000000; held = true; text("d,50,0,1"); held = false; no = state("d,50,0,1", ""); h_ws(&hello); check("  a new phone on the same socket: nothing to let go of", no && state("d,50,0,1", "drive50,0,1 "));
+    text("d,0,0,1"); now_us += 5000000;
+    // an update comes in: the same, but her own screen hasn't got the sticks
+    shut = true; all = true;
+    for (int i = 0; i < 10; i++) { bool one = state(MOVE[i], "") && strstr(out, "\"scr\":0}") && !!strstr(out, "\"no\":1") == (MOVE[i][0] != 'd'); if (!one) printf("     %s: did \"%s\"\n", MOVE[i], did); all = all && one; }
+    check("an update comes in: d, r, g, h do nothing; s stops her", all && state("s", stop));
+    shut = false; now_us += 5000000; check("  over: a stick that was pushed all the time has to be let go first, the rest goes", state("d,50,0,1", "") && state("g,1,100,-50", "go100,-50 ") && state("d,0,0,1", "drive0,0,1 ") && state("d,50,0,1", "drive50,0,1 "));
+    text("d,0,0,1"); now_us += 5000000;
+    // her arrows open just after h_ws looked: whatever first let through is taken back
+    static const struct { const char *s, *did; } LATE[] = {{"d,50,0,1", "drive50,0,1 stop drive0,0,255 "}, {"r,1,0,0,10,10", "stop path2 stop drive0,0,255 send%d "}, {"g,1,100,-50", "go100,-50 stop drive0,0,255 send%d "}, {"h,1", "dock1 stop drive0,0,255 send%d "}};
+    for (int i = 0; i < 4; i++) {
+        char want[80]; snprintf(want, sizeof want, LATE[i].did, CMD_STOP); arrows_in = 1; no = state(LATE[i].s, want) && strstr(out, "\"scr\":1}") && !!strstr(out, "\"no\":1") == (i > 0);
+        char what[80]; snprintf(what, sizeof what, "her arrows open in the middle of %s: taken back", LATE[i].s); check(what, no); held = false; arrows_in = 0; text("d,0,0,1"); now_us += 5000000;
+    }
+    held = true; text("d,50,0,1"); held = false;
+    check("  that stick doesn't keep r, g and h away", (now_us += 5000000, state("g,1,100,-50", "go100,-50 ")));
     check("l: what's in her", is("l", "", "{\"things\":[]}"));
     check("lp, lx, ln, l+, l-", is("lp,Drink", "in[|Drink|1] ", OK) && is("lx,7", "out7,1 ", OK) && is("ln,7,Cola, cold", "name7[Cola, cold] ", OK) && is("ln,7,", "name7[] ", OK) && is("l+,A,b", "add[A,b] ", OK) && is("l-,Tool", "remove[Tool] ", OK));
     check("  not there (any more): bad", is("lx,8", "out8,1 ", BAD) && is("ln,8,x", "name8[x] ", BAD) && is("l-,x", "remove[x] ", BAD));
