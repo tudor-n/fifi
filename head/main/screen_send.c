@@ -48,13 +48,15 @@ static bool shown;
 static int page, leaf, leaves;                      // leaf: which four of a list
 static int row[4];                                  // the maps or lines in them
 static int goal = NONE, pick = NONE;                // where to; lost: where she is
-static int gx, gy, line_n;
+static int gx, gy, line_n, line_no;                 // line_no: another one for every line picked
 static int use_i;                                   // the map she's changing to, since use_at (0 = none)
 static int64_t use_at;
 static const char *said, *said2;                    // a big and a small line on top, until the next tap
 static lv_obj_t *img, *sub, *panel;
 static char told[49];                               // what sub says
-static struct { lv_timer_t *t; bool line, moved, over, dock; int bx, by; uint8_t why; int64_t at, heard; } trip;       // begun here, t = still on
+// begun here, t = still on. left: last seen on her way. over: seen ended, hand = she had been touched then. drove: a touch before this is settled, she has
+// driven on since
+static struct { lv_timer_t *t; bool line, moved, hand, dock; int bx, by; uint8_t why; int64_t at, heard, left, over, drove; } trip;
 
 static int64_t ms(void) { return esp_timer_get_time() / 1000; }
 static lv_color_t C(uint32_t c) { return lv_color_hex(c); }
@@ -82,7 +84,9 @@ static now_t look(void)
     map_info_t i = map_info();
     body_t b = link_body();
     n.cur = m.cur; n.rev = m.rev; n.lv = m.lv;
-    n.map = maps_row(m.cur).there;
+    static now_t was;                               // maps_row() may have to wait a moment: only when it can be different
+    if (!was.map || m.cur != was.cur || m.lv != was.lv) { was.cur = m.cur; was.lv = m.lv; was.map = maps_row(m.cur).there; }
+    n.map = was.map;
     n.lost = i.lost;
     n.same = i.lost && i.same_ok;
     n.free = b.online && !b.starting && i.nav != NAV_GOING && !trip.t && (b.state == ST_IDLE || b.state == ST_DOCKED || b.state == ST_STOPPED);
@@ -207,7 +211,7 @@ static void picture(int64_t t)
     spot_t s = {i.x, i.y, i.h};
     if (now.lost && pick != NONE) s = place(pick);
     else if (now.lost && !now.same) s = mem->d.n_rect ? (spot_t){(mem->d.rect[0].x0 + mem->d.rect[0].x1) / 2, (mem->d.rect[0].y0 + mem->d.rect[0].y1) / 2, 0} : (spot_t){0};     // nowhere: not drawn
-    k.ver = i.ver; k.rev = now.rev; k.cur = now.cur; k.x = s.x; k.y = s.y; k.h = s.h; k.high = now.lost ? LOST_H : MAP_H; k.line = line_n;
+    k.ver = i.ver; k.rev = now.rev; k.cur = now.cur; k.x = s.x; k.y = s.y; k.h = s.h; k.high = now.lost ? LOST_H : MAP_H; k.line = line_n ? line_no : 0;
     if (!memcmp(&k, &key, sizeof k)) return;
     bool other = k.ver != key.ver || k.rev != key.rev || k.cur != key.cur || !key.high;
     key = k;
@@ -235,7 +239,7 @@ static void words(char *s, int max)                 // under the map's name
     *s = 0;
     if (!b.online) t = "Body's not answering";
     else if (trip.t) t = trip.line ? "Off she goes. Hands off" : "Finding a way. Hands off";
-    else if (!now.free) t = b.state == ST_BOOT ? "Waking up" : b.state == ST_UPDATE ? "Updating" : "Not while she's moving";
+    else if (!now.free) t = b.state == ST_BOOT ? "Waking up" : b.state == ST_UPDATE ? "Updating" : b.state == ST_LOWBATT ? why_text(6) : "Not while she's moving";
     else if (now.lost) { if (pick != NONE && !fits(pick)) t = "She doesn't fit there any more"; else { name_plain(mem->d.name, s, max); return; } }
     else if (line_n) { line_text(s, max, mem->line, line_n); return; }
     else if (goal == DOCK) t = "To the dock";
@@ -402,6 +406,7 @@ static void open_up(void)
 {
     if (!mem) {
         mem = heap_caps_malloc(sizeof *mem, MALLOC_CAP_SPIRAM);
+        if (mem) mem->line[0][0] = mem->line[0][1] = 0;     // every line starts where she stands
         memset(&key, 0, sizeof key);
     }
     page = P_MAP;
@@ -427,12 +432,15 @@ static void watch(lv_timer_t *timer)
         trip.moved = true;
         if (shown) sheet_close();
     }
+    if (b.state == ST_ROUTE) trip.left = t;
+    int64_t finger = t - lv_display_get_inactive_time(NULL);        // the last touch. She stops for it, asks and waits; then she drives on or it's over
+    if (trip.moved && b.state == ST_ROUTE && !b.waiting && (b.speed || b.mood == FACE_DRIVING || b.mood == FACE_TURN_L || b.mood == FACE_TURN_R) && t - finger > 1000) trip.drove = t;
+    bool touched = finger > trip.drove;
     if (trip.line ? i.nav == NAV_GOING || b.state == ST_DRIVE || b.state == ST_GESTURE : i.nav == NAV_NONE || i.bx != trip.bx || i.by != trip.by || i.to_dock != trip.dock) { forget(); return; }     // somebody else's by now
-    bool touched = t - trip.at - lv_display_get_inactive_time(NULL) > 100;      // since Go
     bool on = trip.line ? b.starting || b.state == ST_ROUTE : i.nav == NAV_GOING;
     if (trip.line && !trip.moved && !touched && t - trip.at < 4000) on = true;
-    if (on) { trip.over = false; return; }
-    if (!trip.over) { trip.over = true; return; }   // twice: a heartbeat can be half old, half new
+    if (on) { trip.over = 0; return; }
+    if (!trip.over) { trip.over = t; trip.hand = touched; return; }   // twice: a heartbeat can be half old, half new
     bool why = why_text(b.why)[0] && b.why != 6 && b.why != 8 && b.why != 9;       // not for a touch, a phone's Stop or the battery
     if (!trip.line && i.nav == NAV_THERE) { forget(); return; }
     if (!trip.line && i.nav != NAV_STOPPED) {
@@ -440,11 +448,13 @@ static void watch(lv_timer_t *timer)
             [NAV_GAVE_UP] = {"She gave up", "Too many dead ends. Drive her closer, or pick another spot"}, [NAV_SHORT] = {"The desk ends sooner than you drew it", "Is she on the right start point?"}};
         over_with(T[i.nav][0], T[i.nav][1]);
     } else if (!trip.moved) {                       // she never set off. By a touch or a phone's Stop: that was meant
-        if (t - trip.at < 4000 || touched || (b.why != trip.why && (b.why == 8 || b.why == 9))) forget();
+        if (t - trip.at < 4000 || trip.hand || (b.why != trip.why && (b.why == 8 || b.why == 9))) forget();
         else over_with("She didn't start", why ? why_text(b.why) : "Try again");
     } else {
-        // an edge, a thing in the way, stuck: map.c looks for another way then. Ended by a Stop in the middle of that, the why is still the old one
-        if (!trip.line && ((b.why >= 1 && b.why <= 4) || b.why == 13 || b.why == 14)) why = false;
+        // an edge, a thing in the way, stuck: map.c looks for another way then. Ended in the middle of that, it was somebody's Stop (the why is
+        // still the old one), or map.c gave up because she didn't set off for 4 s. A phone's Stop after those 4 s looks the same: then she says it too
+        if (!trip.line && ((b.why >= 1 && b.why <= 4) || b.why == 13 || b.why == 14) && trip.over - trip.left < 4000) why = false;
+        if (trip.hand) why = false;                   // stopped by hand, whatever came after: picked up, mostly
         if (why) over_with("She stopped", why_text(b.why)); else forget();
     }
 }
@@ -461,7 +471,8 @@ static void go(void)
     if (!ok) { say("She didn't start", "Try again"); return; }
     map_info_t i = map_info();
     forget();
-    trip.line = line_n; trip.moved = trip.over = false; trip.dock = i.to_dock; trip.bx = i.bx; trip.by = i.by; trip.why = was; trip.at = trip.heard = ms();
+    trip.line = line_n; trip.moved = false; trip.over = 0; trip.dock = i.to_dock; trip.bx = i.bx; trip.by = i.by; trip.why = was; trip.at = trip.heard = trip.left = ms();
+    trip.drove = trip.at + 100;                     // the finger on Go itself doesn't count
     trip.t = lv_timer_create(watch, 100, NULL);
 }
 
@@ -493,8 +504,8 @@ static void tap_row(int i)
         char name[49];
         int n = maps_line(i, name, mem->line + 1);
         goal = NONE;
-        mem->line[0][0] = mem->line[0][1] = 0;
         line_n = n ? line_thin(mem->line, n + 1, ROUTE_MAX) : 0;
+        line_no++;
         if (line_n) page = P_MAP; else if (n) say("Too many bends", "Draw it a bit simpler on the phone");
         return;
     }
