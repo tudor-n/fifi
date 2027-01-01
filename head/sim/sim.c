@@ -99,7 +99,7 @@ static void menu_checks(void)
     body = (body_t){0}; run(500);
 }
 // a screen of the sim's own: what screens.c does with the new kind, whatever the real ones become
-static struct { int opens, taps, ticks, closes, touches, btn; lv_point_t at; bool eats; } pr;
+static struct { int opens, taps, ticks, closes, touches, btn; lv_point_t at; bool eats; int redraw, shut; } pr;    // redraw / shut: once, from its 1 tap, 2 tick, 3 touch
 static const screen_t PROBE, PROBE2;
 static void probe_open(void)
 {
@@ -108,10 +108,15 @@ static void probe_open(void)
     set_btn(NBTN - 1, b, TH.surface);
     pr.opens++;
 }
-static void probe_tap(int b, lv_point_t p) { pr.taps++; pr.btn = b; pr.at = p; }
-static void probe_tick(void) { pr.ticks++; }
+static void probe_acts(int from)
+{
+    if (pr.redraw == from) { pr.redraw = 0; probe_open(); }
+    if (pr.shut == from) { pr.shut = 0; sheet_close(); }
+}
+static void probe_tap(int b, lv_point_t p) { pr.taps++; pr.btn = b; pr.at = p; probe_acts(1); }
+static void probe_tick(void) { pr.ticks++; probe_acts(2); }
 static void probe_closed(void) { pr.closes++; sheet_close(); }        // (closing again from in here: harmless)
-static bool probe_touch(void) { pr.touches++; return pr.eats; }
+static bool probe_touch(void) { pr.touches++; probe_acts(3); return pr.eats; }
 static void bare_open(void) { sheet_new(&PROBE2, FACE_MENU); }
 static const screen_t PROBE = {probe_open, probe_tap, probe_tick, probe_closed, probe_touch}, PROBE2 = {.open = bare_open};
 static void later(lv_timer_t *t) { probe_open(); }
@@ -122,7 +127,7 @@ static void frame_checks(void)
     idle_body(); run(2500); cmds = 0;
     probe_open(); run(100); check("new screen: its eyes", face_now() == FACE_NONE && find(lv_screen_active(), "probe"));
     tap(90, 240); check("  a tap on its button, nothing of it to her as a tap", pr.taps == 1 && pr.btn == NBTN - 1 && sent(CMD_TOUCH) == 1);
-    tap(300, 40); tap(300, 40); run(600); check("  taps beside = -1, two quick ones are two, no menu", pr.taps == 3 && pr.btn == -1 && pr.at.x == 300 && pr.at.y == 40 && !sent(CMD_TAP) && face_now() == FACE_NONE);
+    run(500); tap(300, 40); tap(300, 40); run(600); check("  taps beside = -1, two quick ones are two, no menu", pr.taps == 3 && pr.btn == -1 && pr.at.x == 300 && pr.at.y == 40 && !sent(CMD_TAP) && face_now() == FACE_NONE);
     swipe(240, 100, 0, 250); swipe(240, 400, 0, -250); swipe(400, 120, -250, 0); run(300); check("  swipes don't close it or count", pr.taps == 3 && !pr.closes && face_now() == FACE_NONE);
     int n = pr.ticks; run(600); check("  ticks every 60 ms", pr.ticks - n >= 9 && pr.ticks - n <= 11);
     n = pr.touches; pt.x = 90; pt.y = 240; fingers = 1; run(40); check("  hears of a finger as it lands", pr.touches == n + 1); run(1000); check("  once", pr.touches == n + 1); fingers = 0; run(60);
@@ -157,6 +162,56 @@ static void frame_checks(void)
         screens_command("menu"); run(300); body.state = ST[i]; run(300); check("the menu still closes when she moves or stops", !find(lv_screen_active(), "Send her")); idle_body(); run(2500);
         screens_command("settings"); run(300); body.state = ST[i]; run(300); check("  so does settings", !find(lv_screen_active(), "Volume")); idle_body(); run(2500);
     }
+    body = (body_t){0}; run(500);
+}
+static void finger(int x, int y, int t) { pt.x = x; pt.y = y; fingers = 1; run(t); }
+static void lift(void) { fingers = 0; run(60); }
+static bool booped(void) { return face_now() == FACE_BOOP_L || face_now() == FACE_BOOP_R; }
+static void again_checks(void)
+{
+    idle_body(); screens_command("auto"); run(2500); pr.eats = false;
+    // the second tap of a double tap belongs to what was there before
+    tap(300, 40); probe_open(); pr.taps = 0; tap(90, 240); check("a double tap's second tap doesn't reach a screen just opened", !pr.taps);
+    run(500); tap(90, 240); tap(90, 240); tap(90, 240); check("  later quick taps all count", pr.taps == 3);
+    run(500); probe_open(); pr.taps = 0; tap(90, 240); tap(90, 240); check("  also right after it drew itself anew", pr.taps == 2);
+    pr.taps = 0; run(500); pr.redraw = 1; tap(90, 240); tap(90, 240); check("  and when a tap makes it draw anew", pr.taps == 2);
+    // drawing anew leaves the finger alone
+    run(500); pr.taps = 0; finger(90, 240, 100); probe_open(); run(60); lift(); check("redraw under a finger: it still taps", pr.taps == 1);
+    run(500); pr.taps = 0; pr.closes = 0; pr.redraw = 1; tap(90, 240); run(100); check("anew from its tap: once, not closed", pr.taps == 1 && !pr.closes && find(lv_screen_active(), "probe"));
+    run(500); pr.taps = 0; finger(90, 240, 100); pr.redraw = 2; run(120); lift(); check("anew from its tick, finger down: not closed, it still taps", !pr.redraw && pr.taps == 1 && !pr.closes);
+    run(500); pr.taps = 0; pr.redraw = 3; tap(90, 240); check("anew from its touch: it still taps", !pr.redraw && pr.taps == 1 && !pr.closes);
+    run(500); pr.taps = 0; pr.redraw = 3; pr.eats = true; tap(90, 240); check("  dealt with: it doesn't", !pr.redraw && !pr.taps); pr.eats = false;
+    // a screen that closes itself takes the finger with it
+    run(500); cmds = 0; pr.shut = 1; tap(90, 240); run(100); check("closes from its tap", pr.closes == 1 && face_now() == FACE_IDLE && !find(lv_screen_active(), "probe"));
+    run(900); probe_open(); run(500); finger(90, 240, 100); pr.shut = 2; run(120); lift(); check("closes from its tick, finger down: no boop", pr.closes == 2 && !booped());
+    run(600); check("  nothing told to her on the lift either", !sent(CMD_TAP));
+    run(900); probe_open(); run(500); finger(240, 400, 100); pr.shut = 2; run(120);
+    for (int y = 400; y >= 150; y -= 25) finger(240, y, 20);
+    lift(); run(300); check("  no swipe up to Status", face_now() == FACE_IDLE && !find(lv_screen_active(), "Bottle"));
+    probe_open(); run(500); cmds = 0; pr.shut = 3; tap(90, 240); check("closes from its touch: no boop", face_now() == FACE_IDLE); run(900); check("  no emote", !sent(CMD_TAP));
+    probe_open(); run(500); cmds = 0; body.state = ST_ROUTE; run(100); pr.shut = 3; tap(90, 240); check("  while she moves, not dealt with: she still stops", sent(CMD_PAUSE) == 1); idle_body(); run(2500);
+    cmds = 0; tap(100, 240); check("the next finger is as ever", booped()); run(900); check("  emote and all", sent(CMD_TAP) == 1);
+    // a screen arrives under a finger that's on a bar
+    screens_command("settings"); run(500); settings_volume(100, false); finger(240, 216, 100); pr.taps = 0; probe_open(); run(100); finger(400, 216, 700); lift();
+    check("screen arrives under a bar's finger: the bar lets go", settings_get().volume == 50 && !pr.taps && face_now() == FACE_NONE);
+    sheet_close(); settings_volume(100, false); run(2500);
+    // coming back wakes her screen
+    run(61000); int dim = light; probe_open(); run(100); check("a new screen wakes a dimmed screen", dim == 30 && light == 100);
+    sheet_close(); body = (body_t){0}; run(500);
+}
+static void free_checks(void)
+{
+    idle_body(); screens_command("auto"); run(2500); check("free: nothing open", sheet_free());
+    static const char *C[] = {"menu", "status", "settings", "themes", "bubble", "delivery", "debug", "tour"};
+    for (int i = 0; i < 8; i++) {
+        char f[40]; snprintf(f, 40, "  not with %s", C[i]);
+        screens_command(C[i]); run(100); check(f, !sheet_free());
+        screens_command("auto"); run(100);
+    }
+    probe_open(); run(100); check("  not with a screen open", !sheet_free()); sheet_close(); check("  free again once closed", sheet_free());
+    body.state = ST_LOWBATT; run(300); check("  not on a low battery", !sheet_free());
+    body.state = ST_ROUTE; run(300); check("  driving is no reason", sheet_free());
+    body = (body_t){.state = ST_LOWBATT}; run(300); check("  nor is an old state of a body that's gone", sheet_free());
     body = (body_t){0}; run(500);
 }
 static void why_checks(void)                           // her screen and the phone page say the same
@@ -368,6 +423,8 @@ int main(int c, char **v)
     screens_command("theme appy"); run(500);
     menu_checks();
     frame_checks();
+    again_checks();
+    free_checks();
     why_checks();
     screens_command("auto"); body = (body_t){0}; run(2500);
     sim_drive();

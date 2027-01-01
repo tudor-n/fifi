@@ -20,15 +20,17 @@ typedef struct {
     void (*open)(void);                 // draws into sheet_new()
     void (*tap)(int btn, lv_point_t p); // a tap, btn -1 = beside the buttons
     void (*tick)(void);                 // every 60 ms while it's open
-    void (*closed)(void);               // gone: by sheet_close(), another sheet, or low battery
+    void (*closed)(void);               // gone: by sheet_close(), another sheet, or low battery. Must not open a sheet
     bool (*touch)(void);                // finger down, before anything else. true = dealt with, that finger does nothing more
 } screen_t;
 extern const screen_t SCREEN_DRIVE, SCREEN_SEND;
 
 // A clean see-through page for screen s over her face, eyes = FACE_MENU (small on top) or FACE_NONE. Whatever was open closes;
-// called again by the screen that is open, only the page is new (no closed()). Fine from a timer of the screen's own. A finger
-// that's down at that moment taps nothing.
+// called again by the screen that is open, only the page is new (no closed(), and a finger that's down stays). Fine from a timer
+// of the screen's own. Under a screen that arrives or closes itself, the finger that's down does nothing more. Every call
+// wakes a dimmed screen. The second tap of a double tap doesn't reach a screen that has just arrived.
 // It stays while she moves. A touch then still stops her, unless touch() says it saw to it: only do that if it did.
 lv_obj_t *sheet_new(const screen_t *s, face_t eyes);
 void sheet_close(void);                 // back to her face
+bool sheet_free(void);                  // nothing open, no demo tour, battery not low: a screen may come back by itself now
 const char *why_text(uint8_t why);      // why she stopped, in the phone page's words (WHY in web/page.html). "" = nothing to say
