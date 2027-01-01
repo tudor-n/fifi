@@ -352,7 +352,7 @@ static void use(int i)
     LOCK();
     const char *why = NULL;
     if (i == cur) lv++;                             // she's on it
-    else why = has_place(i) ? go_to(i, n) : "it has no start point any more";
+    else why = has_place(i) ? go_to(i, n) : "it has no start point or dock any more";
     done(why);
 }
 static void delete(int i)
