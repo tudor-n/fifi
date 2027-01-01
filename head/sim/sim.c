@@ -820,6 +820,13 @@ int main(int c, char **v)
     run(300000); check("  never while she moves", face_now() == FACE_DRIVING && light == 60);
     BODY(.state = ST_IDLE); run(182000); settings_sleep(false); run(200); check("switched off on a phone while asleep: awake", face_now() == FACE_IDLE);
     settings_sleep(true); run(200); BODY(.state = ST_LOWBATT); run(200000); check("low battery: that face stays", face_now() == FACE_LOW);
+    // the face of her last stop stays asked for, long after it was shown: that doesn't keep her awake
+    BODY(.state = ST_STOPPED, .mood = FACE_STARTLED); run(170000); check("stopped (an edge): awake at 170 s", face_now() == FACE_IDLE); run(13000); check("  then asleep", face_now() == FACE_ASLEEP && light == 10);
+    BODY(.state = ST_ROUTE, .mood = FACE_DRIVING); run(200); check("  off again: awake", face_now() == FACE_DRIVING);
+    BODY(.state = ST_IDLE, .mood = FACE_IDLE); run(183000); check("stopped by a finger or a phone: asleep too", face_now() == FACE_ASLEEP);
+    BODY(.state = ST_ROUTE, .mood = FACE_DRIVING); run(200); BODY(.state = ST_DOCKED, .mood = FACE_ARRIVED); run(1500); check("in the dock: arrived first", face_now() == FACE_ARRIVED); run(183000); check("  then asleep", face_now() == FACE_ASLEEP);
+    BODY(.state = ST_STOPPED, .mood = FACE_STARTLED); run(300); check("startled awake: it shows", face_now() == FACE_STARTLED && light == 60); run(183000); check("  and asleep again", face_now() == FACE_ASLEEP);
+    BODY(.state = ST_IDLE, .mood = FACE_LIFT); run(300); check("lifted while asleep: it shows", face_now() == FACE_LIFT); run(200000); check("  and stays", face_now() == FACE_LIFT);
     BODY(.state = ST_IDLE); run(200); tap(200, 240); run(900); screens_command("settings"); run(500);
     tap(240, 366); check("her screen: a tap on the row switches it off", !settings_get().sleep); run(600); shot("settings-sleep-off");
     tap(240, 366); check("  and on", settings_get().sleep); swipe(240, 366, 150, 0); check("  a swipe over it doesn't", settings_get().sleep); screens_command("settings"); run(500);
