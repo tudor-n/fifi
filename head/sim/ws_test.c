@@ -96,10 +96,30 @@ static int face_now(void) { return 1; }
 static int battery_percent(void) { return 50; }
 static const char *theme_name(void) { return "appy"; }
 void wifi_awake(void) { }
-wifi_state_t wifi_state(void) { return (wifi_state_t){W_HOME, 0, "192.168.1.5"}; }
+static wifi_state_t net = {W_HOME, 0, "192.168.1.5"};
+wifi_state_t wifi_state(void) { return net; }
+const char *wifi_password(void) { return "Secr3tPass"; }     // made up
 static const char *TAG = "net";
 static bool log_unused(void) { return TAG; }
 
+// what h_status() needs
+typedef struct { uint8_t app_elf_sha256[32]; } esp_app_desc_t;
+typedef struct { const char *label; } esp_partition_t;
+typedef struct { int8_t rssi; } wifi_ap_record_t;
+static const esp_app_desc_t *esp_app_get_description(void) { static esp_app_desc_t d; return &d; }
+static const esp_partition_t *esp_ota_get_running_partition(void) { static esp_partition_t p = {"ota_0"}; return &p; }
+static void esp_wifi_sta_get_ap_info(wifi_ap_record_t *a) { a->rssi = -50; }
+static int esp_reset_reason(void) { return 1; }
+static uint32_t esp_get_free_internal_heap_size(void) { return 58000; }
+static void hex(const uint8_t *in, int n, char *o) { for (int i = 0; i < n; i++) sprintf(o + 2 * i, "%02x", in[i]); }
+static bool pending;
+static esp_err_t httpd_resp_set_type(httpd_req_t *r, const char *t) { return ESP_OK; }
+static esp_err_t httpd_resp_sendstr(httpd_req_t *r, const char *s) { snprintf(out, sizeof out, "%s", s); return ESP_OK; }
+
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat"   // int64_t is "long" here, "long long" on her
+#include "net_status.inc"
+#pragma GCC diagnostic pop
 #include "net_ws.inc"
 
 static int bad;
@@ -133,6 +153,29 @@ int main(void)
     check("another website's page, or none: refused", !opens("192.168.1.5", "http://evil.example") && !opens("evil.example", "http://evil.example") && !opens("192.168.1.5", NULL) && !opens(NULL, NULL) && patience() == 5000);
     check("her own page may open it", opens("192.168.1.5", "http://192.168.1.5") && opens("fifi.local", "http://fifi.local"));
     check("  a phone that's gone in the middle of a message holds up the others for 1 s, not 5", patience() == 1000);
+    check("at home her own network's address is refused", !opens("192.168.4.1", "http://192.168.4.1"));
+    net = (wifi_state_t){W_SPOT, 1, "192.168.4.1"};                  // the address is looked up at each new connection
+    check("hotspot: 192.168.4.1 and fifi.local", opens("192.168.4.1", "http://192.168.4.1") && opens("fifi.local", "http://fifi.local"));
+    check("  the home address, another website, no or an empty header: refused", !opens("192.168.1.5", "http://192.168.1.5") && !opens("192.168.4.1", "http://evil.example") &&
+          !opens("evil.example", "http://evil.example") && !opens("192.168.4.2", "http://192.168.4.2") && !opens("192.168.4.1", NULL) && !opens(NULL, "http://192.168.4.1") &&
+          !opens("192.168.4.1", "") && !opens("", "http://") && !opens("", ""));
+    check("  Host and Origin have to be the same of the two, and exactly", !opens("192.168.4.1", "http://fifi.local") && !opens("fifi.local", "http://192.168.4.1") &&
+          !opens("192.168.4.1", "https://192.168.4.1") && !opens("192.168.4.1", "http://192.168.4.1.evil.example") && !opens("192.168.4.10", "http://192.168.4.10"));
+    net = (wifi_state_t){W_HOME_SEARCH, 0, "-"};
+    check("no address: \"-\" and \"\" are nobody's", !opens("-", "http://-") && !opens("", "http://") && !opens("", "") && !opens(NULL, NULL) && !opens("192.168.4.1", "http://192.168.4.1"));
+    static const struct { wifi_what what; const char *ip, *net; } S[] = {{W_HOME_SEARCH, "-", "home"}, {W_HOME, "192.168.1.5", "home"},
+        {W_SPOT_START, "-", "hotspot"}, {W_SPOT, "192.168.4.1", "hotspot"}, {W_SPOT_FAILED, "-", "home"}};
+    bool told = true;
+    for (int i = 0; i < 5; i++) {
+        char want[64];
+        net = (wifi_state_t){.what = S[i].what}; strcpy(net.ip, S[i].ip);
+        snprintf(want, sizeof want, "\"ip\":\"%s\",\"net\":\"%s\",\"rssi\":-50,", S[i].ip, S[i].net);
+        httpd_req_t r = {.method = HTTP_GET};
+        out[0] = 0;
+        told = told && h_status(&r) == ESP_OK && strstr(out, want) && !strstr(out, wifi_password()) && out[strlen(out) - 1] == '}';
+    }
+    check("/status: home or hotspot (starting too), never the password", told);
+    net = (wifi_state_t){W_HOME, 0, "192.168.1.5"};
     httpd_req_t hello = {.method = HTTP_GET};
     check("just connected: no answer", h_ws(&hello) == ESP_OK && !answers);
 

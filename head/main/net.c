@@ -171,11 +171,13 @@ static esp_err_t h_status(httpd_req_t *r)
     wifi_ap_record_t ap = {0};
     esp_wifi_sta_get_ap_info(&ap);
     body_t b = link_body();
+    wifi_state_t w = wifi_state();
+    bool spot = w.what == W_SPOT_START || w.what == W_SPOT;
     snprintf(s, sizeof s,
-             "{\"app\":\"%s\",\"slot\":\"%s\",\"trial\":%s,\"up_s\":%lld,\"reset\":%d,\"ip\":\"%s\",\"rssi\":%d,"
+             "{\"app\":\"%s\",\"slot\":\"%s\",\"trial\":%s,\"up_s\":%lld,\"reset\":%d,\"ip\":\"%s\",\"net\":\"%s\",\"rssi\":%d,"
              "\"theme\":\"%s\",\"heap\":%u,\"body\":{\"answers\":%s,\"online\":%s,\"state\":%d,\"mv\":%d,\"reads_ok\":%u,\"reads_bad\":%u,\"resent\":%u}}",
              sha, esp_ota_get_running_partition()->label, pending ? "true" : "false",
-             esp_timer_get_time() / 1000000, (int)esp_reset_reason(), wifi_state().ip, ap.rssi, theme_name(), (unsigned)esp_get_free_internal_heap_size(),
+             esp_timer_get_time() / 1000000, (int)esp_reset_reason(), w.ip, spot ? "hotspot" : "home", ap.rssi, theme_name(), (unsigned)esp_get_free_internal_heap_size(),
              b.answers ? "true" : "false", b.online ? "true" : "false", b.state, b.mv, b.ok, b.bad, b.resent);
     httpd_resp_set_type(r, "application/json");
     return httpd_resp_sendstr(r, s);
@@ -342,7 +344,9 @@ static esp_err_t ws_check(httpd_req_t *r)
     httpd_req_get_hdr_value_str(r, "Host", host, sizeof host);
     httpd_req_get_hdr_value_str(r, "Origin", origin, sizeof origin);
     snprintf(want, sizeof want, "http://%s", host);
-    if ((!strcmp(host, wifi_state().ip) || !strcmp(host, "fifi.local")) && !strcmp(origin, want)) {
+    wifi_state_t w = wifi_state();                  // of this moment: at home and in her own network it differs
+    bool hers = (w.ip[0] != '-' && !strcmp(host, w.ip)) || !strcmp(host, "fifi.local");       // "-" = she has no address
+    if (hers && !strcmp(origin, want)) {
         // a phone whose WiFi goes in the middle of a message: another one's Stop waits for this one read. The other pages keep their 5 s
         const struct timeval t = {.tv_sec = 1};
         if (setsockopt(httpd_req_to_sockfd(r), SOL_SOCKET, SO_RCVTIMEO, &t, sizeof t)) ESP_LOGW(TAG, "WebSocket: no timeout set");
@@ -474,6 +478,13 @@ static esp_err_t h_ws(httpd_req_t *r)
     return ws_send(r, HTTPD_WS_TYPE_TEXT, s, n);
 }
 
+// mDNS sets itself up on her own network when that starts, but here it hears of it before ESP-IDF has brought the interface up
+// (ESP-IDF's handlers come with the first "on", after mDNS's) and may not answer there. So it's told again when a phone is there
+static void mdns_phone(void *a, esp_event_base_t base, int32_t id, void *data)
+{
+    mdns_netif_action(esp_netif_get_handle_from_ifkey("WIFI_AP_DEF"), MDNS_EVENT_ENABLE_IP4);
+}
+
 void net_start(void)
 {
     esp_err_t e = nvs_flash_init();
@@ -486,6 +497,7 @@ void net_start(void)
     ESP_ERROR_CHECK(mdns_init());
     mdns_hostname_set("fifi");
     mdns_service_add(NULL, "_http", "_tcp", 80, NULL, 0);
+    ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_AP_STACONNECTED, mdns_phone, NULL));
 
     httpd_config_t h = HTTPD_DEFAULT_CONFIG();
     h.stack_size = 8192;

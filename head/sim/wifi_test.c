@@ -353,6 +353,16 @@ static void t_power(void)
     esp_wifi_set_ps(WIFI_PS_NONE);
     wifi_hotspot(false); run(20 * S);
     check("home again saves power, as after switching her on", at_home() && ps == WIFI_PS_MIN_MODEM);
+    wifi_awake(); check("at home: awake for a minute", ps == WIFI_PS_NONE);
+    wifi_hotspot(true); run(40 * MS); forget(); wifi_awake();
+    check("  her network starting: wifi_awake() leaves the modem alone", is(W_SPOT_START) && !count("power saving") && !count("calm"));
+    run(70 * S); check("  the minute from home runs out in the hotspot: the modem is left alone", spot_open() && !count("power saving"));
+    forget(); wifi_awake(); run(70 * S); check("  her network on: wifi_awake() too", !count("power saving") && !count("calm"));
+    wifi_hotspot(false); run(20 * S); check("  home: saves power", at_home() && ps == WIFI_PS_MIN_MODEM);
+    wifi_awake(); bool awake = ps == WIFI_PS_NONE; run(59 * S); awake = awake && ps == WIFI_PS_NONE; run(2 * S);
+    check("  and a minute of quick answers again", awake && ps == WIFI_PS_MIN_MODEM);
+    wifi_awake(); run(1 * S); wifi_hotspot(true); run(1 * S); wifi_hotspot(false); run(20 * S); wifi_awake(); run(45 * S);
+    check("  an older minute doesn't cut a new one short", at_home() && ps == WIFI_PS_NONE);
 }
 static void t_quick(void)
 {

@@ -230,7 +230,7 @@ const say=m=>{if(ws&&ws.readyState===1&&(m==="s"||ws.bufferedAmount<200)){ws.sen
 const BOOT=0,IDLE=1,GESTURE=2,ROUTE=3,DOCKED=4,STOPPED=5,LOW=6,UPDATE=7,DRIVE=8;
 const WHY=["","The desk ends under her left corner","The desk ends under her right corner","Something's in front of her","Her wheels are stuck","She's been lifted or isn't standing level","Her battery is low","One of her sensors isn't answering","You touched her","Stopped from the phone","","Something went wrong","She's stuck at an edge. Pull her back a little","Something's at her left corner","Something's at her right corner","Her left corner sensor reads oddly. Is she at an edge, or has it moved?","Her right corner sensor reads oddly. Is she at an edge, or has it moved?","She couldn't get into the dock. Is it in its place, and nothing in front of it?"];
 function words(){
-  if(!link())return["No connection","Is she switched on, and is your phone on the same WiFi?"];
+  if(!link())return["No connection","Is she switched on, and is your phone on the same WiFi, or on her own?"];
   if(!S.on)return["Body's not answering","Her display works, the rest of her doesn't. Switch her off and on."];
   const w=WHY[S.why]||"";
   if(S.nav===1&&S.st!==ROUTE)return[S.tr?"Finding another way":"Finding a way",S.tr?"What she just met is on her map now":""];

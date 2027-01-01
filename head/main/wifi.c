@@ -63,9 +63,11 @@ static void join(void *a)
     esp_err_t e = ask();
     if (e != ESP_OK) missed(e);                         // no event comes for this one
 }
-static void calm(void *a) { esp_wifi_set_ps(WIFI_PS_MIN_MODEM); }
+// power saving is the home WiFi's business: in her own network, and on the way into it, the modem is left alone
+static void calm(void *a) { if (!spot(st.what)) esp_wifi_set_ps(WIFI_PS_MIN_MODEM); }
 void wifi_awake(void)
 {
+    if (spot(st.what)) return;
     esp_wifi_set_ps(WIFI_PS_NONE);
     esp_timer_stop(calm_t);
     esp_timer_start_once(calm_t, 60 * 1000000LL);
