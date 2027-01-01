@@ -26,8 +26,10 @@ echo '#pragma once
 uint32_t esp_random(void);' > "$B/inc/esp_random.h"
 echo '#pragma once
 #include <stdlib.h>
+#include <string.h>
 #define MALLOC_CAP_SPIRAM 0
-#define heap_caps_malloc(n, c) malloc(n)
+static inline void *sim_malloc(size_t n) { void *p = malloc(n); return p ? memset(p, 0x11, n) : p; }      // as on her: whatever was there before
+#define heap_caps_malloc(n, c) sim_malloc(n)
 #define heap_caps_calloc(n, s, c) calloc(n, s)
 #define heap_caps_free(p) free(p)
 #define heap_caps_get_free_size(c) 58000' > "$B/inc/esp_heap_caps.h"
