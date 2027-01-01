@@ -4,6 +4,7 @@
 #include <string.h>
 #include <ucontext.h>
 #include "chain_fake.h"
+#include "load.h"
 #include "map.h"
 #include "maps.h"
 #include "settings.h"
@@ -157,6 +158,14 @@ void themes_end(void) {}
 maps_r themes_save(int i, const six_t *c, const char *name, int *to) { return M_BAD; }
 maps_r themes_delete(int i) { return M_BAD; }
 int themes_list(char *o, int max) { return snprintf(o, max, "{}"); }
+unsigned load_rev(void) { return 1; }                  // what's in her doesn't drive either
+load_t load_get(void) { return (load_t){0}; }
+bool load_put(const char *n, const char *k, int by) { return false; }
+bool load_take(uint16_t id, int by) { return false; }
+bool load_rename(uint16_t id, const char *n) { return false; }
+bool load_preset_add(const char *n) { return false; }
+bool load_preset_remove(const char *n) { return false; }
+int load_json(char *o, int max) { return snprintf(o, max, "{}"); }
 void wifi_awake(void) {}
 wifi_state_t wifi_state(void) { return (wifi_state_t){W_HOME, 0, "192.168.1.5"}; }
 // her arrows open in the middle of a phone's message: 1 = right after it looked whether they are, 2 = after its order, before it looks again
