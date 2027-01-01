@@ -1,6 +1,7 @@
 #include "link.h"
 #include "battery.h"
 #include "map.h"
+#include "step.h"
 #include <string.h>
 #include "bsp/esp-bsp.h"
 #include "esp_log.h"
@@ -47,7 +48,7 @@ static void task(void *arg)
     ESP_ERROR_CHECK(i2c_master_bus_add_device(bsp_i2c_get_handle(), &cfg, &dev));
     uint8_t beat = 0, seq = 0, out[2] = {0}, vsent = 0;
     bool pending = false, synced = false, scrub = false;
-    int64_t t_good = -10000000, t_beat = -10000000, t_send = 0, t_log = 0, t_vol = -10000000;
+    int64_t t_good = -10000000, t_beat = -10000000, t_send = 0, t_log = 0, t_vol = -10000000, t_step = 0;
     unsigned ok = 0, bad = 0;
     while (1) {
         xSemaphoreTake(lock, portMAX_DELAY);
@@ -82,18 +83,28 @@ static void task(void *arg)
         if (good) { body.waiting = m[1] >> 7; body.state = m[3]; body.mood = m[4]; body.mv = m[5] | m[6] << 8; body.flags = m[7]; body.why = m[9];
             body.x = m[10] | m[11] << 8; body.y = m[12] | m[13] << 8; body.h = m[14] | m[15] << 8;
             body.speed = (int8_t)m[19] * 4; body.front = m[29]; body.left = m[30]; body.right = m[31]; }
-        bool steer = drv.fresh && good && now - drv.at < 150000;      // never pass on an old one
+        bool stop = drv.mode == 255;                    // waits until it's written, however long: a lost one and she goes on
+        bool steer = drv.fresh && good && (stop || now - drv.at < 150000);      // never pass on an old stick
         uint8_t f[6] = {24, 0, drv.t, drv.s, drv.mode, 0};
         bool driving = now - drv.at < 1000000;
-        drv.fresh = false;
+        if (!stop) drv.fresh = false;
         uint8_t v = vol.pct | (now < vol.say ? 128 : 0);
         portEXIT_CRITICAL(&mux);
         if (news && m[3] != ST_UPDATE) { body_t c = link_body(); map_feed(&c); }
+        if (news || now - t_step >= 50000) {        // a step of her own screen: NULL = no new heartbeat
+            body_t c = link_body();
+            t_step = now;
+            step_feed(news ? &c : NULL);
+        }
         if (was != online) ESP_LOGI(TAG, "Pico %s", online ? "ONLINE" : "gone");
         if (steer) {
             f[1] = m[24] + 1;
             f[5] = f[1] ^ f[2] ^ f[3] ^ f[4] ^ 0x5A;
-            i2c_master_transmit(dev, f, 6, 20);
+            if (i2c_master_transmit(dev, f, 6, 20) == ESP_OK && stop) {
+                portENTER_CRITICAL(&mux);
+                if (drv.mode == 255) drv.fresh = false;         // else a newer stick came meanwhile: that one goes next
+                portEXIT_CRITICAL(&mux);
+            }
         }
         // a start given up on still waits in her memory: blank it, or she sets off when she gets to it
         if (scrub && good) {
@@ -101,7 +112,10 @@ static void task(void *arg)
             scrub = i2c_master_transmit(dev, w0, 2, 30) != ESP_OK;
         }
         if (!pending && synced && xQueueReceive(q, out, 0) == pdTRUE) { seq++; pending = true; t_send = now; }
-        if (pending && good) {
+        portENTER_CRITICAL(&mux);
+        bool stops = drv.fresh && drv.mode == 255;      // a stop still waits, this round didn't get it through: a start before it would be ended by it
+        portEXIT_CRITICAL(&mux);
+        if (pending && good && !(stops && is_start(out[0]))) {
             uint8_t w1[3] = {16, out[0], out[1]}, w2[2] = {18, seq};
             if ((out[0] != CMD_PATH || send_path()) && i2c_master_transmit(dev, w1, 3, 30) == ESP_OK) {
                 scrub = false;                  // this is over it now

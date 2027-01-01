@@ -5,7 +5,7 @@ import http from "node:http"; import crypto from "node:crypto"; import fs from "
 import "./mapdef.js";
 const M = globalThis.MapDef, SH = [80, 59, 59], LETTERS = "ABCDEF";
 const dir = path.dirname(fileURLToPath(import.meta.url)), port = +process.argv[2] || 8123;
-export const her = { on: 1, st: 1, f: 0, mv: 7620, pc: 55, x: 0, y: 0, h: 0, v: 0, fr: 255, l: 0, r: 0, why: 0, tof: 1, busy: 0, no: 0, th: "appy", lost: 0, nav: 0, tr: 0, bx: 0, by: 0, ver: 1, vol: 100, li: 100, map: 0, rev: 0, lv: 0, learn: 1, kp: 0, sv: 0, dk: 0, td: 0 };
+export const her = { on: 1, st: 1, f: 0, mv: 7620, pc: 55, x: 0, y: 0, h: 0, v: 0, fr: 255, l: 0, r: 0, why: 0, tof: 1, busy: 0, no: 0, th: "appy", lost: 0, nav: 0, tr: 0, bx: 0, by: 0, ver: 1, vol: 100, li: 100, nap: 1, nm: 3, map: 0, rev: 0, lv: 0, learn: 1, kp: 0, sv: 0, dk: 0, td: 0, scr: 0 };
 export const got = [], asked = [];             // what the phone sent: orders (text or a Buffer), and what it only asked for
 let d = [0, 0, 1], at = 0, route = null, silent = false, late = 0, edge = 500;
 // ---- her maps: m.cells = what she has learned there, m.trip = the cells that are only for this trip ----
@@ -69,7 +69,7 @@ const jobs = {                                                                  
   w() { let n = 1; while (taken("Map " + n)) n++; cur = freeId(maps.map(q => q.i), 10); maps.push({ ...blank(cur), name: "Map " + n }); home(); },
 };
 function start(kind, i) {
-  const why = cant() || (job ? "busy" : kind !== "w" && !find(i) || kind === "u" && !Object.keys(find(i).starts).length ? "bad" : "cw".includes(kind) && maps.length >= 10 ? "full" : null);
+  const why = cant() || (job ? "busy" : kind !== "w" && !find(i) || kind === "u" && !Object.keys(find(i).starts).length && !find(i).dock ? "bad" : "cw".includes(kind) && maps.length >= 10 ? "full" : null);
   if (why) return no(why);
   job = kind; setTimeout(() => { job = null; if (!moving() && (kind === "w" || find(i)) && !("cw".includes(kind) && maps.length >= 10)) { jobs[kind](i); changed(); } }, 200);   // dropped: a trip started, or a save took the last place
   return ok;
@@ -106,7 +106,7 @@ function saveLine(b) {
 function answer(t) {
   if (typeof t !== "string") return t[0] === 68 ? saveMap(t) : t[0] === 82 ? saveLine(t) : no("bad");
   let q;
-  if (t === "n") return { maps: maps.map(m => ({ i: m.i, n: m.name, a: m.learn, s: Object.keys(m.starts).length, k: learned(m) })), cur, lv: her.lv, sh: SH };
+  if (t === "n") return { maps: maps.map(m => ({ i: m.i, n: m.name, a: m.learn, s: Object.keys(m.starts).length, k: learned(m), d: m.dock ? 1 : 0 })), cur, lv: her.lv, sh: SH };
   if ((q = t.match(/^n,(\d+)$/))) return find(+q[1]) ? Buffer.from(M.pack(find(+q[1]))) : no("bad");
   if (t === "k") return Buffer.concat([Buffer.from([76, 1, lines.length]), ...lines.map(l => M.packLine(l.slot, l.name, l.points).subarray(2))]);
   if ((q = t.match(/^([uxc]),(\d+)$/))) return start(q[1], +q[2]);
@@ -145,7 +145,7 @@ setInterval(() => {
     if (Math.hypot(dx, dy) < 5) { route.shift(); if (!route.length) { route = null; way = []; her.ver++; her.st = 4; her.f = 7; her.why = 10; if (her.nav === 1) her.nav = 2; setTimeout(() => her.f = 0, 4000); } }
     else if (Math.abs(off) > 20) { w = 110 * Math.sign(off); her.f = off > 0 ? 4 : 3; } else { v = 100; w = off * 6; her.f = 2; }
   } else if (now - at < 300 && (d[0] || d[1])) { her.st = 8; const top = (d[2] >> 3) / 5 || (d[2] & 3); v = d[0] * top; if (v < -100) v = -100; w = -d[1] * .6 * top; her.f = v ? 2 : 0; }
-  else if (her.st === 8 && now - at > 1500) { her.st = 1; her.f = 0; }
+  else if (her.st === 8 && !her.scr && now - at > 1500) { her.st = 1; her.f = 0; }
   const a = her.h / 1800 * Math.PI, nx = her.x + v * dt * Math.cos(a);
   if (nx > edge - 62 && v > 0 && (route || !(d[2] & 4))) { v = 0; her.why = 1; her.l = 255; if (route) { route = null; her.st = 5; } her.f = 9; } else if (v || w) { if (v < 0 || nx < edge - 90) { her.why = 0; her.l = 0; } }
   her.x += v * dt * Math.cos(a); her.y += v * dt * Math.sin(a); her.h = wrap(her.h / 10 + w * dt) * 10; her.v = Math.round(v);
@@ -180,6 +180,7 @@ server.on("upgrade", (q, s) => {
       let a;
       if (op === 2) a = answer(t);
       else if (t === "s") { if (her.nav === 1) her.nav = 6; way = []; if (route) { route = null; her.st = 1; her.why = 9; her.f = 0; } d = [0, 0, 1]; }
+      else if (her.scr && "drgh".includes(t[0])) her.no = +(t[0] !== "d");             // the arrows are open on her own screen
       else if (t[0] === "d") { d = t.split(",").slice(1).map(Number); at = Date.now(); }
       else if (t[0] === "r") {
         const q = t.split(",").slice(2).map(Number), a = her.h / 1800 * Math.PI, [x0, y0] = [her.x, her.y]; route = [];
@@ -192,6 +193,8 @@ server.on("upgrade", (q, s) => {
       else if (t[0] === "g") { her.td = 0; const q = t.split(",").map(Number); her.nav = 1; her.tr = 0; [her.bx, her.by] = q.slice(2); her.why = 0; way = [[her.x, her.y], [(her.x + q[2]) / 2, (her.y + q[3]) / 2 + 160], [q[2], q[3]]]; her.ver++; setTimeout(() => { if (her.nav === 1) { route = way.slice(1); her.st = 3; } }, 500); }
       else if (t[0] === "v") { const q = t.match(/^v,(\d+),[01]$/); if (q && q[1] <= 100) her.vol = +q[1]; }
       else if (t[0] === "b") { const q = t.match(/^b,(\d+)$/); if (q && q[1] >= 10 && q[1] <= 100) her.li = +q[1]; }
+      else if (/^z,[01]$/.test(t)) her.nap = +t[2];
+      else if (/^zm,\d+$/.test(t)) { const m = +t.slice(3); if (m >= 1 && m <= 20) her.nm = m; }
       else a = answer(t);
       if (silent) continue;
       const o = t === "m" ? pack() : a ?? { ...her, x: Math.round(her.x), y: Math.round(her.y), h: Math.round(her.h) };

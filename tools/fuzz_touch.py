@@ -53,12 +53,13 @@ class Disp:
             s.stat["dropped"]+=1; s.pend=None
     def press(s):
         t=W.us
-        if s.moving():
+        plans=s.nav()==1 and not (s.b["online"] and s.b["state"]==hl.ROUTE)
+        if s.moving() and not plans:
             a=int(bool(s.b["wait"]) and not s.b["starting"]); s.tap_at=0; ok=s.send(hl.CMD_PAUSE,a)
             real=M[1]>>7
             if a and real: s.hold=None; s.stat["carry on"]+=1
             else: s.hold=[t,"PAUSE %d%s%s"%(a," (stale)" if a else "","" if ok else " FULL"),None]; s.stat["stale" if a else "stop"]+=1
-        elif s.nav()==1: s.c.map_stop(); ok=s.send(hl.CMD_STOP); s.hold=[t,"nav STOP"+("" if ok else " FULL"),None]; s.stat["nav stop"]+=1
+        elif plans: s.tap_at=0; s.c.map_stop(); ok=s.send(hl.CMD_STOP); s.hold=[t,"nav STOP"+("" if ok else " FULL"),None]; s.stat["nav stop"]+=1
         else:
             s.send(hl.CMD_TOUCH); s.stat["touch"]+=1
             if abs(W.vl)>8 or abs(W.vr)>8 or backing[0]: s.stat["TOUCH while she moves, state %d"%M[3]]+=1

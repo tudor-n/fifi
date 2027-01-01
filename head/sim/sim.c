@@ -36,7 +36,7 @@ int link_steer(void) { return steer; }
 int sent(uint8_t c) { int n = 0; for (int i = 0; i < cmds; i++) n += cmd[i][0] == c; return n; }
 int touch_fingers(void) { return fingers; }
 unsigned touch_errors(void) { return 0; }
-static int light, vol_p, vol_n, saves; static bool vol_say;
+int light; static int vol_p, vol_n, saves; static bool vol_say;
 void touch_backlight(int p) { light = p; }
 void link_volume(uint8_t p, bool say) { vol_p = p; vol_say = say; vol_n++; }
 static settings_t kept; static bool stored;
@@ -318,8 +318,8 @@ static void battery_checks(void)
     // the screen's own pull, as measured on her (battery.c): same charge, same %
     battery_light(10); was = settled(7690);
     battery_light(30); check("screen 10 -> 30 %: same %", abs(settled(7665) - was) <= 1);
-    battery_light(100); check("screen 100 %: same %", abs(settled(7445) - was) <= 1);
-    battery_light(10); reads(7445, true, 3500); check("dimmed, the Pico's reading still from before: not taken", abs(battery_percent() - was) <= 1);
+    battery_light(100); check("screen 100 %: same %", abs(settled(7560) - was) <= 1);
+    battery_light(10); reads(7560, true, 3500); check("dimmed, the Pico's reading still from before: not taken", abs(battery_percent() - was) <= 1);
     check("  then back to the plain reading", abs(settled(7690) - was) <= 1);
 }
 static void battery_on_the_way(void)                   // the display restarted while she drives
@@ -347,7 +347,7 @@ int main(int c, char **v)
     lv_display_set_flush_cb(d, flush);
     lv_indev_t *in = lv_indev_create(); lv_indev_set_type(in, LV_INDEV_TYPE_POINTER); lv_indev_set_read_cb(in, rd);
     themes_start(); face_create(lv_screen_active()); screens_create(lv_screen_active());
-    settings_load(); check("nothing saved: 100 / 100", settings_get().volume == 100 && settings_get().light == 100);
+    settings_load(); check("nothing saved: 100 / 100, sleep on after 3 min", settings_get().volume == 100 && settings_get().light == 100 && settings_get().sleep && settings_get().wait == 3);
     run(1500); shot("idle");
     for (int i = 1; i < FACE_COUNT; i++) { screens_command(face_name(i)); run(i == FACE_ARRIVED ? 1500 : 1400); shot(face_name(i)); }
     body = (body_t){.online = true, .state = ST_UPDATE, .mv = 8000, .mood = 255}; run(1700); shot("asleep-battery");
@@ -374,7 +374,7 @@ int main(int c, char **v)
         check(N[k], !strcmp(theme_name(), N[k]) && !strcmp(saved, N[k]) && face_now() == FACE_STATUS);
         snprintf(f, 40, "themes-%s", N[k]); shot(f);
     }
-    tap(60, 40); run(700); shot("tab-status"); swipe(400, 300, -250, 0); swipe(400, 300, -250, 0); run(500); tap(120, 414); run(300); check("two swipes to the theme tab", !strcmp(theme_name(), "system"));
+    tap(60, 40); run(700); shot("tab-status"); swipe(400, 120, -250, 0); swipe(400, 120, -250, 0); run(500); tap(120, 414); run(300); check("two swipes to the theme tab", !strcmp(theme_name(), "system"));
     tap(120, 190); swipe(100, 300, 250, 0); swipe(100, 300, 250, 0); run(300); check("two swipes back to status, still open", face_now() == FACE_STATUS);
     swipe(240, 100, 0, 250); run(500); check("swipe down closes it", face_now() == FACE_IDLE && !strcmp(theme_name(), "appy"));
     // the Settings tab: volume and brightness
@@ -385,7 +385,7 @@ int main(int c, char **v)
     swipe(240, 216, 230, 0); check("drag to the right end = 100 %, still settings", settings_get().volume == 100);
     swipe(240, 216, -230, 0); check("drag to the left end = off", settings_get().volume == 0);
     run(600); shot("settings-off");
-    swipe(240, 360, -230, 0); check("brightness stops at 10 %", settings_get().light == 10 && settings_get().volume == 0);
+    swipe(240, 290, -230, 0); check("brightness stops at 10 %", settings_get().light == 10 && settings_get().volume == 0);
     swipe(240, 216, 60, 250); run(500); check("finger leaves the bar downwards: stays open", face_now() == FACE_STATUS);
     settings_volume(35, false); run(600); shot("settings-from-phone");               // set elsewhere: the bar follows
     check("  the bar is filled that far", fb[216 * 480 + 100] != fb[216 * 480 + 300]);
@@ -407,7 +407,7 @@ int main(int c, char **v)
     cmds = 0; pt.x = 240; pt.y = 216; fingers = 1; run(3000);
     int told = sent(CMD_TOUCH); check("bar held 3 s, finger still: told 1 + 5-6 times", told >= 6 && told <= 7 && cmds == told);
     fingers = 0; run(60); check("  and once on lift", sent(CMD_TOUCH) == told + 1 && cmds == told + 1);
-    cmds = 0; pt.y = 360; fingers = 1; run(1200); check("brightness bar too", sent(CMD_TOUCH) == 3); fingers = 0; run(60);
+    cmds = 0; pt.y = 290; fingers = 1; run(1200); check("brightness bar too", sent(CMD_TOUCH) == 3); fingers = 0; run(60);
     pt.y = 216; fingers = 1; run(100); body.state = ST_ROUTE; run(100); cmds = 0; run(1500); fingers = 0; run(100);
     check("she moves off under a held bar: not told any more", !cmds);
     screens_command("settings"); run(500); cmds = 0; fingers = 1; run(1500); fingers = 0; run(100);
@@ -425,7 +425,7 @@ int main(int c, char **v)
     BODY(.state = ST_IDLE, .starting = true); run(100); cmds = 0; tap(100, 240); check("touch while starting: no wink", face_now() == FACE_IDLE); run(900);
     check("  one pause, no touch, no emote", sent(CMD_PAUSE) == 1 && cmds == 1);
     body.starting = false; screens_command("settings"); run(500); settings_volume(35, false); settings_light(70); run(200); body.starting = true; cmds = 0;
-    tap(240, 216); tap(240, 360); run(500); check("bars pressed while starting: nothing set", settings_get().volume == 35 && settings_get().light == 70 && sent(CMD_PAUSE) == 2 && cmds == 2);
+    tap(240, 216); tap(240, 290); run(500); check("bars pressed while starting: nothing set", settings_get().volume == 35 && settings_get().light == 70 && sent(CMD_PAUSE) == 2 && cmds == 2);
     body.starting = false; screens_command("auto"); settings_volume(100, false); settings_light(100); run(2500);
     cmds = 0; tap(100, 240); check("finger down is told to the body at once", sent(CMD_TOUCH) == 1 && !sent(CMD_TAP)); run(700); check("one tap = one emote", sent(CMD_TAP) == 1);
     cmds = 0; tap(200, 240); tap(200, 240); run(900); check("double tap = menu, no emote", !sent(CMD_TAP) && face_now() == FACE_MENU); shot("menu");
@@ -438,6 +438,12 @@ int main(int c, char **v)
     BODY(.state = ST_ROUTE); run(100); cmds = 0; tap(240, 240); check("not waiting: it says stop", cmds == 1 && cmd[0][0] == CMD_PAUSE && cmd[0][1] == 0); run(600);
     BODY(.state = ST_ROUTE, .waiting = true, .starting = true); run(100); cmds = 0; tap(240, 240); check("waiting, but a start is on its way: stop", cmds == 1 && cmd[0][1] == 0); run(600);
     BODY(.state = ST_STOPPED); run(300); mapi.nav = NAV_GOING; cmds = 0; tap(240, 240); check("touched while she plans: trip over, no emote", mapi.nav == NAV_STOPPED); run(700); check("  really", !sent(CMD_TAP));
+    static const uint8_t MV[] = {ST_DRIVE, ST_GESTURE, ST_IDLE, ST_ROUTE};
+    for (int i = 0; i < 4; i++) {                       // she moves and a trip is on: planned (it would set her off later), or she's driving it
+        BODY(.state = MV[i], .starting = MV[i] == ST_IDLE); run(300); mapi.nav = NAV_GOING; cmds = 0; tap(240, 240);
+        static const char *const T[] = {"touched while a stick moves her and a trip is planned: both over", "  in an emote", "  as something is about to start", "  on the way: only a pause"};
+        check(T[i], cmds == 1 && sent(i < 3 ? CMD_STOP : CMD_PAUSE) == 1 && mapi.nav == (i < 3 ? NAV_STOPPED : NAV_GOING)); mapi = (map_info_t){0};
+    }
     BODY(.state = ST_DOCKED, .mood = FACE_ARRIVED); run(1500); check("arrived", face_now() == FACE_ARRIVED); run(3500); check("then idle", face_now() == FACE_IDLE);
     BODY(.state = ST_STOPPED, .mood = FACE_STARTLED); run(300); check("stopped = startled", face_now() == FACE_STARTLED); shot("blocked"); run(2500); check("then idle", face_now() == FACE_IDLE);
     BODY(.state = ST_GESTURE, .mood = FACE_STARTLED); run(300); check("backing home (GESTURE for a while): not startled again", face_now() == FACE_IDLE);
@@ -459,8 +465,8 @@ int main(int c, char **v)
     }
     screens_command("auto"); run(2500); check("idle again after 3000 random touches", face_now() == FACE_IDLE);
     body = (body_t){0};
-    stored = true; kept = (settings_t){40, 70}; settings_load();
-    check("saved ones are loaded, the volume passed on", settings_get().volume == 40 && settings_get().light == 70 && vol_p == 40 && !vol_say);
+    stored = true; kept = (settings_t){40, 70, 0, 3}; settings_load();
+    check("saved ones are loaded, the volume passed on", settings_get().volume == 40 && settings_get().light == 70 && !settings_get().sleep && vol_p == 40 && !vol_say);
     settings_volume(150, false); settings_light(3); check("limits", settings_get().volume == 100 && settings_get().light == 10);
     saves = 0; for (int i = 0; i < 30; i++) { settings_volume(i, false); us += 50000; settings_tick(); }
     check("dragging: told at once, not saved yet", vol_p == 29 && !vol_say && saves == 0);
@@ -473,6 +479,33 @@ int main(int c, char **v)
     settings_light(50); run(61000); int dim = light; tap(200, 240); run(200); check("a tap wakes a dimmed screen", dim == 30 && light == 50);
     BODY(.state = ST_IDLE); run(1000); tap(200, 240); tap(200, 240); run(900); check("menu open", face_now() == FACE_MENU);
     run(20500); check("an untouched menu goes away after 20 s", face_now() == FACE_IDLE); body = (body_t){0}; run(500);
+    // left alone: she sleeps (Settings, on or off)
+    settings_light(60); settings_sleep(false); BODY(.state = ST_IDLE); tap(200, 240); run(1000);
+    run(400000); check("sleep off: never, only dimmed", face_now() == FACE_IDLE && light == 30);
+    settings_sleep(true); tap(200, 240); run(170000); check("sleep on: not yet after 170 s", face_now() == FACE_IDLE && light == 30);
+    run(12000); check("  after 3 minutes: asleep, 10 %", face_now() == FACE_ASLEEP && light == 10); shot("asleep-alone");
+    run(60000); check("  she stays asleep", face_now() == FACE_ASLEEP && light == 10);
+    cmds = 0; tap(200, 240); run(900); check("a touch only wakes her: no tap passed on", face_now() == FACE_IDLE && light == 60 && sent(CMD_TAP) == 0 && sent(CMD_TOUCH) == 1);
+    tap(200, 240); run(900); check("  the next one is a tap again", sent(CMD_TAP) == 1);
+    run(182000); check("asleep again", face_now() == FACE_ASLEEP);
+    BODY(.state = ST_STOPPED); run(200); check("picked up: awake", face_now() == FACE_IDLE && light == 60);
+    run(100000); BODY(.state = ST_IDLE); run(85000); check("  calm again: asleep 3 minutes after that", face_now() == FACE_ASLEEP);
+    BODY(.state = ST_DRIVE, .speed = 100); run(200); check("driven off: awake at once", face_now() == FACE_DRIVING && light == 60);
+    run(300000); check("  never while she moves", face_now() == FACE_DRIVING && light == 60);
+    BODY(.state = ST_IDLE); run(182000); settings_sleep(false); run(200); check("switched off on a phone while asleep: awake", face_now() == FACE_IDLE);
+    settings_sleep(true); run(200); BODY(.state = ST_LOWBATT); run(200000); check("low battery: that face stays", face_now() == FACE_LOW);
+    BODY(.state = ST_IDLE); run(200); tap(200, 240); run(900); screens_command("settings"); run(500);
+    tap(240, 366); check("her screen: a tap on the row switches it off", !settings_get().sleep); run(600); shot("settings-sleep-off");
+    tap(240, 366); check("  and on", settings_get().sleep); swipe(240, 366, 150, 0); check("  a swipe over it doesn't", settings_get().sleep); screens_command("settings"); run(500);
+    tap(240, 430); check("the time's bar: middle = 10 min", settings_get().wait == 10); run(600); shot("settings-sleep-10");
+    swipe(240, 430, -230, 0); check("  left end = 1 min", settings_get().wait == 1); swipe(240, 430, 230, 0); check("  right end = 20 min, still open", settings_get().wait == 20 && face_now() == FACE_STATUS);
+    settings_sleep(false); run(600); tap(100, 430); check("  sleep off: the bar does nothing", settings_get().wait == 20 && !settings_get().sleep); settings_sleep(true);
+    screens_command("auto"); run(500); settings_wait(1); run(200); run(55000); check("1 min: awake at 55 s", face_now() == FACE_IDLE); run(7000); check("  asleep at 62 s", face_now() == FACE_ASLEEP && light == 10);
+    settings_wait(5); run(200); check("set longer on a phone: awake", face_now() == FACE_IDLE); run(290000); check("  5 min: awake just before", face_now() == FACE_IDLE); run(12000); check("  then asleep", face_now() == FACE_ASLEEP);
+    mapi.nav = NAV_GOING; run(200); check("sent somewhere from a phone: awake while she still thinks", face_now() == FACE_IDLE); run(310000); check("  and as long as that takes", face_now() == FACE_IDLE); mapi.nav = NAV_NONE; run(200);
+    settings_wait(0); check("limits: 1", settings_get().wait == 1); settings_wait(99); check("  and 20", settings_get().wait == 20); settings_wait(3); tap(240, 240); run(900); screens_command("settings"); run(500);
+    run(200000); check("  left open: closed, asleep", face_now() == FACE_ASLEEP); screens_command("auto"); body = (body_t){0}; run(500);
+    saves = 0; us += 1100000; settings_tick(); us += 1100000; settings_tick(); settings_sleep(false); us += 1100000; settings_tick(); check("it's saved", saves >= 1 && !kept.sleep); settings_sleep(true);
     settings_light(100); settings_volume(100, false);
     for (int i = 0; i < THEME_N; i++) {
         char f[40]; snprintf(f, 40, "theme %s", N[i]); screens_command(f); run(500);

@@ -8,6 +8,7 @@
 static const char *TAG = "touch";
 static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
 static struct { int n, x, y; } now_;
+static int64_t answered = -250000;                       // when the chip last did
 static volatile unsigned errors;
 static volatile int want_light = -1;
 
@@ -52,7 +53,13 @@ static void task(void *arg)
             now_.n = 0;
             portEXIT_CRITICAL(&mux);
         }
-        if (ok) { if (row > 5) ESP_LOGI(TAG, "touch is back"); row = 0; }
+        if (ok) {
+            if (row > 5) ESP_LOGI(TAG, "touch is back");
+            row = 0;
+            portENTER_CRITICAL(&mux);
+            answered = esp_timer_get_time();
+            portEXIT_CRITICAL(&mux);
+        }
         else {
             errors++;
             if (++row == 6) ESP_LOGW(TAG, "touch chip doesn't answer (I2C wires?), trying on");
@@ -75,4 +82,11 @@ void touch_start(lv_indev_t *indev)
 }
 int touch_fingers(void) { return now_.n; }
 unsigned touch_errors(void) { return errors; }
+bool touch_alive(void)
+{
+    portENTER_CRITICAL(&mux);
+    int64_t t = answered;
+    portEXIT_CRITICAL(&mux);
+    return esp_timer_get_time() - t < 250000;
+}
 void touch_backlight(int p) { want_light = p; }

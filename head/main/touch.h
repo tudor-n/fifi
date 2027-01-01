@@ -5,4 +5,5 @@
 void touch_start(lv_indev_t *indev);        // display locked
 int touch_fingers(void);
 unsigned touch_errors(void);
+bool touch_alive(void);                     // the chip answered in the last 250 ms: a touch would be felt
 void touch_backlight(int percent);          // returns at once

@@ -33,6 +33,7 @@ extern const screen_t SCREEN_DRIVE, SCREEN_SEND;
 // wakes a dimmed screen. The second tap of a double tap doesn't reach a screen that has just arrived.
 // It stays while she moves. A touch then still stops her, unless touch() says it saw to it: only do that if it did.
 lv_obj_t *sheet_new(const screen_t *s, face_t eyes);
+void touch_taps(void);                  // for touch() when it returns true: dealt with, but if that finger taps, tap() still gets it. Not together with closing the sheet
 void sheet_close(void);                 // back to her face
 bool sheet_free(void);                  // nothing open, no demo tour, battery not low: a screen may come back by itself now
 const char *why_text(uint8_t why);      // why she stopped, in the phone page's words (WHY in web/page.html). "" = nothing to say
