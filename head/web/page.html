@@ -229,10 +229,12 @@ const link=()=>S!==null&&performance.now()-heard<1500;
 const say=m=>{if(ws&&ws.readyState===1&&(m==="s"||ws.bufferedAmount<200)){ws.send(m);sent=performance.now();return true}return false};
 const BOOT=0,IDLE=1,GESTURE=2,ROUTE=3,DOCKED=4,STOPPED=5,LOW=6,UPDATE=7,DRIVE=8;
 const WHY=["","The desk ends under her left corner","The desk ends under her right corner","Something's in front of her","Her wheels are stuck","She's been lifted or isn't standing level","Her battery is low","One of her sensors isn't answering","You touched her","Stopped from the phone","","Something went wrong","She's stuck at an edge. Pull her back a little","Something's at her left corner","Something's at her right corner","Her left corner sensor reads oddly. Is she at an edge, or has it moved?","Her right corner sensor reads oddly. Is she at an edge, or has it moved?","She couldn't get into the dock. Is it in its place, and nothing in front of it?"];
+const OWN="She's being driven from her own screen";      // S.scr: the arrows are open there, no phone moves her. An older display doesn't send it
 function words(){
   if(!link())return["No connection","Is she switched on, and is your phone on the same WiFi?"];
   if(!S.on)return["Body's not answering","Her display works, the rest of her doesn't. Switch her off and on."];
   const w=WHY[S.why]||"";
+  if(S.scr&&S.st!==LOW&&S.st!==UPDATE)return[OWN,S.st===DRIVE||S.st===STOPPED?w:""];
   if(S.nav===1&&S.st!==ROUTE)return[S.tr?"Finding another way":"Finding a way",S.tr?"What she just met is on her map now":""];
   switch(S.st){
     case BOOT:return["Waking up","Hands off for a moment"];
@@ -355,6 +357,7 @@ addEventListener("keydown",e=>keyed(e,true));addEventListener("keyup",e=>keyed(e
 function driveText(){
   const live=link()&&S.on;let w="";
   if(!live)w=words()[0];
+  else if(S.scr)w=OWN;
   else if(S.busy)w="Another phone is driving her";
   else if(S.st===LOW)w="Low battery";
   else if(S.st===ROUTE||S.st===GESTURE)w="She's busy. Touch her to stop";
@@ -486,7 +489,7 @@ function thin(p,tol){if(p.length<3)return p;let m=0,i=0;const[a,b]=[p[0],p[p.len
   return m<=tol?[a,b]:[...thin(p.slice(0,i+1),tol).slice(0,-1),...thin(p.slice(i),tol)]}
 function points(){const o=pose(),r=raw().map(p=>rel(p,o));let tol=3,p=thin(r,tol);while(p.length>52){tol*=1.3;if(tol>25)return null;p=thin(r,tol)}return p.map(q=>q.map(Math.round))}
 const len=p=>p.slice(1).reduce((s,q,i)=>s+Math.hypot(q[0]-p[i][0],q[1]-p[i][1]),0);
-const running=()=>!!(link()&&S.on&&(S.st===ROUTE||S.nav===1));
+const running=()=>!!(link()&&S.on&&(S.st===ROUTE||S.nav===1||S.scr&&S.st===DRIVE));
 const lost=()=>link()&&S.on?!!S.lost:wasLost;                            // without a link: as it was
 const at=e=>{const b=box();return V().from(e.clientX-b.left,e.clientY-b.top)};
 function fresh(){ran=null;asked=0;start=null;done=false}
@@ -584,7 +587,7 @@ function drawText(){
   else if(lost()&&has()){a="Where is she?";b=!shell()||!current()?"":!onto?"No start point yet. Draw one on this map first":onto===DOCK?"Push her all the way back into the dock":standsOk(onto)?MapDef.setDown(def,onto,shell()):"She doesn't fit there any more"}
   else if(lost()){a="Where is she?";b="Put her on A, facing the way its arrow points"}
   else if(wait){a=spot?"Finding a way":"Off she goes";b="Hands off"}
-  else if(asked&&!done){a="She didn't start";b=S&&(S.no||S.busy)?"She's busy, or another phone is driving her":(WHY[S&&S.why]||"Try again")}
+  else if(asked&&!done){a="She didn't start";b=S&&S.scr?OWN:S&&(S.no||S.busy)?"She's busy, or another phone is driving her":(WHY[S&&S.why]||"Try again")}
   else if(done&&ran){[a,b]=words();
     if(spot&&S.nav===3){a="As close as she can get";b="Something's there, or it's too close to an edge"}
     if(spot&&S.nav===4){a="No way there";b="It's blocked all round on her map, or the desk ends there"}
@@ -603,7 +606,7 @@ function drawMap(){
   if(!B&&!strokes.length&&!ran&&drawing===null)view=stand();         // follows her until something's placed
   const[g,w,h]=ctxOf($("#map canvas")),[eye,k,hx,hy]=sight(),v=seen(eye,k,hx,hy),me=pose();
   grid(g,w,h,hx,hy,k,w/k>2000?500:100);shapes(g,v,k);v.paint(g);drawDock(g,v,k,eye[2],goal===DOCK||lost()&&onto===DOCK?T.ok:"");markStarts(g,v,eye[2]);
-  if(ran&&running()){const l=ran[ran.length-1];if(Math.hypot(me[0]-l[0],me[1]-l[1])>4)ran.push(me.slice(0,2))}
+  if(ran&&running()&&S.st!==DRIVE){const l=ran[ran.length-1];if(Math.hypot(me[0]-l[0],me[1]-l[1])>4)ran.push(me.slice(0,2))}
   if(tool==="line"&&strokes.length){const p=raw(),e=v.to(p[p.length-1]),c=ran?T.muted:T.ok;line(g,v,p,c,ran?5:9);
     g.fillStyle=c;g.beginPath();g.arc(...e,10,0,7);g.fill();g.fillStyle=T.surface;g.beginPath();g.arc(...e,4.5,0,7);g.fill()}
   if(tool==="spot"&&B){if(!ran){g.setLineDash([2,12]);line(g,v,[me,B],T.ok,5);g.setLineDash([])}else if(running())line(g,v,plan,T.muted,5)}
@@ -621,7 +624,7 @@ function el(tag,cls,t,f){const e=document.createElement(tag);e.className=cls;if(
 // something for her to do with her maps -> did she take it? If not, the list says why
 async function job(m){if(working)return false;working=true;said=null;update();const a=await(typeof m==="function"?m():ask(m));working=false;
   if(a.r!=="ok")tell("",WHYNOT[a.r]||WHYNOT.bad);else update();return a.r==="ok"}
-async function useMap(m){if(!m.s){edit(m.i);return}
+async function useMap(m){if(!m.s&&!m.d){edit(m.i);return}
   if((m.i===S.map||await job("u,"+m.i))&&scr==="maps")back()}
 async function rename(i){const name=cleanName(naming||"").trim();if(!name)return;
   if(await job(async()=>{const m=await getMap(i);if(!m)return{r:"lost"};m.name=name;return sendMap(MapDef.pack(m,[]))}))openRow=naming=null;update()}
@@ -633,7 +636,7 @@ async function edit(i){let m=null;
     onClose:()=>{if(editing){editing=false;show("maps");history.back()}}})}
 function mapRow(m){
   const r=el("div","row"),top=el("div","top"),use=el("button","use press","",()=>useMap(m)),more=el("button","more press","…",()=>{openRow=openRow===m.i?null:m.i;naming=null;sure=0;update()});
-  use.append(el("span","",m.n),el("small","",m.s?(m.a?"Auto learn, ":"")+count(m.s):"No start point yet"));if(m.i===S.map)use.append(el("b","","in use"));
+  use.append(el("span","",m.n),el("small","",m.s?(m.a?"Auto learn, ":"")+count(m.s):m.d?m.a?"Auto learn, dock":"Dock":"No start point yet"));if(m.i===S.map)use.append(el("b","","in use"));
   more.setAttribute("aria-label","More for "+m.n);more.setAttribute("aria-expanded",openRow===m.i);top.append(use,more);r.append(top);
   if(openRow!==m.i)return r;
   const chip=(a,t,f,type)=>{const b=el("button","chip press",t,f);b.dataset.a=a;b.type=type||"button";return b};
