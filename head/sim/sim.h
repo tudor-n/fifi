@@ -26,3 +26,4 @@ extern bool blind;                          // and map_blind(): what it was last
 // your own). Leave nothing open. Your fakes get calls before that too (menu and random touches open both screens): sane from the start.
 void sim_drive(void);
 void sim_send(void);
+void sim_hotspot(void);                     // and wifi_* are faked there

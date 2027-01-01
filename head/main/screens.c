@@ -13,6 +13,7 @@
 #include "sheets.h"
 #include "store.h"
 #include "touch.h"
+#include "wifi.h"
 #include "lvgl_private.h"          // clip area, for the countdown ring
 
 LV_FONT_DECLARE(inter_sb_136)
@@ -125,16 +126,51 @@ const char *why_text(uint8_t why)                   // WHY in web/page.html: the
         "She couldn't get into the dock. Is it in its place, and nothing in front of it?"};
     return why < sizeof T / sizeof T[0] ? T[why] : "";
 }
+// the menu's last row: her hotspot's switch, as on the phone page, and what goes with it
+#define B_SWITCH (SCREENS + PLACES)                 // before the row: its part of it wins in hit()
+#define B_SPOT (B_SWITCH + 1)
+static lv_obj_t *v_spot, *v_note, *v_track, *v_knob;
+static int64_t lost_since;                          // looking for the home WiFi since, 0 = not
+static bool spot_on(void) { wifi_what w = wifi_state().what; return w == W_SPOT_START || w == W_SPOT; }
+static void fill_spot(void)
+{
+    bool on = spot_on(), grey = !on && !wifi_hotspot_ok(), lost = !on && lost_since && now_ms() - lost_since > 15000;
+    set_text(v_note, on ? "On" : grey ? "After the update" : lost ? "No WiFi" : "");
+    lv_obj_set_style_text_color(v_note, C(lost && !grey ? TH.caution : TH.muted), 0);
+    lv_obj_set_style_bg_color(v_track, on ? C(TH.ok) : lv_color_mix(C(TH.muted), C(TH.surface), 55), 0);
+    lv_obj_set_x(v_knob, on ? 32 : 4);
+    lv_obj_set_style_bg_color(v_knob, C(on ? TH.bg : grey ? TH.muted : TH.caution), 0);
+    set_btn(B_SPOT, on ? v_spot : NULL, TH.surface);      // off: the row does nothing
+}
+static void spot_row(int y)
+{
+    v_spot = box(sheet, 16, y, 448, 76, 16, TH.surface);
+    lv_obj_align(label(v_spot, 0, 0, "Hotspot", &inter_sb_30, TH.eye, -1), LV_ALIGN_LEFT_MID, 28, 0);
+    v_note = label(v_spot, 0, 0, "", &inter_20, TH.muted, 0);
+    lv_obj_align(v_note, LV_ALIGN_RIGHT_MID, -110, 0);
+    v_track = box(v_spot, 354, 17, 70, 42, 21, TH.surface);
+    v_knob = box(v_track, 4, 4, 34, 34, 17, TH.bg);
+    lv_obj_t *t = box(v_spot, 318, 0, 130, 76, 0, TH.surface);      // what a thumb can hit
+    lv_obj_set_style_bg_opa(t, LV_OPA_TRANSP, 0);
+    set_btn(B_SWITCH, t, TH.surface);
+    fill_spot();
+}
+static void flip_spot(void)
+{
+    if (spot_on()) { wifi_hotspot(false); fill_spot(); }
+    else if (wifi_hotspot_ok()) { wifi_hotspot(true); SCREEN_HOTSPOT.open(); }      // on: straight to the code that joins
+}
 static void open_menu(void)
 {
     new_sheet(S_MENU, FACE_MENU);
     brand(NULL);
     for (int i = 0; i < SCREENS + PLACES; i++) {    // the new screens first, then the fixed routes
-        lv_obj_t *b = box(sheet, 16, 144 + 98 * i, 448, 88, 16, TH.surface);
+        lv_obj_t *b = box(sheet, 16, 140 + 84 * i, 448, 76, 16, TH.surface);
         lv_obj_align(label(b, 0, 0, i < SCREENS ? NEW[i].name : PLACE[i - SCREENS].name, &inter_sb_30, TH.eye, -1), LV_ALIGN_LEFT_MID, 28, 0);
         if (i >= SCREENS) lv_obj_align(label(b, 0, 0, PLACE[i - SCREENS].note, &inter_20, TH.muted, 0), LV_ALIGN_RIGHT_MID, -28, 0);
         set_btn(i, b, TH.surface);
     }
+    spot_row(140 + 84 * (SCREENS + PLACES));
 }
 
 // ---- double-tap while the Pico is dead: she asks nicely ----
@@ -478,7 +514,9 @@ static void on_tap(lv_point_t p, bool twice)
         return;
     }
     if (open_ == S_MENU) {
-        if (h >= SCREENS) { sheet_close(); map_stop(); map_blind(true); link_send(CMD_GO, PLACE[h - SCREENS].route); }
+        if (h == B_SWITCH) flip_spot();
+        else if (h == B_SPOT) SCREEN_HOTSPOT.open();
+        else if (h >= SCREENS) { sheet_close(); map_stop(); map_blind(true); link_send(CMD_GO, PLACE[h - SCREENS].route); }
         else if (h >= 0) NEW[h].s->open();
         else if (p.y < 140) sheet_close();
         return;
@@ -557,7 +595,7 @@ static void on_touch(lv_event_t *e)
             on_tap(p, twice);
         } else if (ay > 80 && ay > ax * 3 / 2) {
             if (dy < 0 && open_ == S_NONE) open_status();
-            else if (dy > 0 && ((open_ >= S_STATUS && open_ <= S_THEME) || open_ == S_MENU)) sheet_close();
+            else if (dy > 0 && ((open_ >= S_STATUS && open_ <= S_THEME) || open_ == S_MENU || (open_ == S_SCREEN && screen == &SCREEN_HOTSPOT))) sheet_close();
         } else if (ax > 100 && ax > ay * 3 / 2) {
             int i = open_ - S_STATUS + (dx < 0 ? 1 : -1);
             if (open_ >= S_STATUS && open_ <= S_THEME && i >= 0 && i < 3) open_tab(i);
@@ -576,6 +614,9 @@ static void tick(lv_timer_t *t)
     int64_t now = now_ms();
     body_t b = link_body();
     uint8_t st = b.online ? b.state : 254;
+    // "No WiFi" in the menu counts from here, open or not. No address and not on her own network = still looking
+    if (spot_on() || wifi_state().ip[0] != '-') lost_since = 0;
+    else if (!lost_since) lost_since = now;
     static uint8_t mood = 255;
     static bool looks;
     int steer = st == ST_DRIVE ? link_steer() : 0;
@@ -621,6 +662,7 @@ static void tick(lv_timer_t *t)
         if (open_ == S_STATUS) fill_status();
         else if (open_ == S_SETTINGS && drag < 0) fill_settings();     // a phone may have changed them
         else if (open_ == S_DEBUG) fill_debug();
+        else if (open_ == S_MENU) fill_spot();
     }
 
     bool busy = trip_n || open_ == S_DELIVERY || open_ == S_DEBUG || link_moving(b);
