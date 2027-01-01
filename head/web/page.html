@@ -450,11 +450,11 @@ function shapes(g,v,k){if(!has()||!def)return;
   g.fillStyle=seenAs(T.chip);for(const r of def.rects)if(r.k===2){g.beginPath();quad(r);g.fill()}
   for(const l of def.lines)line(g,v,l.p,seenAs(l.k===2?T.chip:T.caution),Math.max(3,(l.k===2?20:8)*k))}
 const markStarts=(g,v,deg)=>{for(const[c,p]of Object.entries(starts()))mark(g,v.to(p),c,T.mutedS,T.surface,(deg-p[2]/10)*Math.PI/180)};
-// her dock from above, open where she comes out (cad/dock.scad): the docked place is the middle
+// her dock: the docked place is the middle
 const theDock=()=>has()&&def&&def.dock||null;
 function drawDock(g,v,k,deg,c){const d=theDock();if(!d)return;const[x,y]=v.to(d);
   g.save();g.translate(x,y);g.rotate((deg-d[2]/10)*Math.PI/180);g.scale(Math.max(k,.17),Math.max(k,.17));g.strokeStyle=c||T.mutedS;g.lineWidth=14;
-  g.beginPath();g.moveTo(-84,-50);g.lineTo(-68,20);g.lineTo(-68,68);g.lineTo(68,68);g.lineTo(68,20);g.lineTo(84,-50);g.stroke();g.restore()}
+  MapDef.dockPath(g);g.stroke();g.restore()}
 let cam=null;
 function drawTrail(){
   const[g,w,h]=ctxOf($("#card canvas"));if(!S)return;

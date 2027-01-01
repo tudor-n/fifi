@@ -120,6 +120,11 @@
     return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
   }
 
+  // her dock from above (cad/dock.scad), open where she comes out: the path only, in mm round the docked place, heading 0 = up
+  function dockPath(g) {
+    g.beginPath(); g.moveTo(-84, -50); g.lineTo(-68, 20); g.lineTo(-68, 68); g.lineTo(68, 68); g.lineTo(68, 20); g.lineTo(84, -50);
+  }
+
   // ---- saved lines: points from where she stands ----
   function unpackLines(data) {
     const r = reader(data);
@@ -139,5 +144,5 @@
     return w.done();
   }
 
-  globalThis.MapDef = { limits, pack, unpack, fits, setDown, box, unpackLines, packLine };
+  globalThis.MapDef = { limits, pack, unpack, fits, setDown, dockPath, box, unpackLines, packLine };
 })();
