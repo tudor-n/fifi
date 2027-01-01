@@ -155,5 +155,11 @@ void step_feed(const body_t *b)
     if (info.what == STEP_ON) feed(&c, b, touch, esp_timer_get_time());
     portEXIT_CRITICAL(&mux);
 }
-void step_hold(bool on) { hold = on; }
+void step_hold(bool on)
+{
+    portENTER_CRITICAL(&mux);
+    if (on && !hold) link_drive(0, 0, 255);     // a phone may be driving her just now: that ends here
+    hold = on;
+    portEXIT_CRITICAL(&mux);
+}
 bool step_held(void) { return hold; }

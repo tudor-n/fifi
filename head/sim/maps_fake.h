@@ -30,7 +30,8 @@ void t_lock(SemaphoreHandle_t m), t_unlock(SemaphoreHandle_t m);
 #define MALLOC_CAP_SPIRAM 0
 void *t_alloc(size_t n);
 void t_free(void *p);
-#define heap_caps_malloc(n, c) t_alloc(n)
+static inline void *t_malloc(size_t n) { void *p = t_alloc(n); return p ? memset(p, 0x11, n) : p; }      // as on her: whatever was there before
+#define heap_caps_malloc(n, c) t_malloc(n)
 #define heap_caps_calloc(n, s, c) t_alloc((size_t)(n) * (s))
 #define free(p) t_free(p)
 

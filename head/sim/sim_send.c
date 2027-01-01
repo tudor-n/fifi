@@ -210,7 +210,7 @@ static void spots(void)
     mapi.x = 300; mapi.y = -100; run(1000); body.state = ST_STOPPED; run(1000); check("  and after: To A as before", reads("To A") && lit("Go")); shot("send-moved");
     body = (body_t){0}; run(300); check("offline: says so", reads("Body's not answering") && !lit("Go")); idle(); run(300);
     body.state = ST_LOWBATT; run(300); check("low battery closes it", face_now() == FACE_LOW && !reads("Go"));
-    SCREEN_SEND.open(); run(700); check("  opened on a low battery: says that, no Go", reads(why_text(6)) && !reads("Not while she's moving") && !lit("Go") && inside(scr())); shot("send-low"); sheet_close(); idle(); run(2500);
+    run(2500); tap(240, 240); tap(240, 240); run(500); tap(240, 286); run(700); check("  opened from the menu on a low battery: says that, no Go", reads(why_text(6)) && !reads("Not while she's moving") && !lit("Go") && inside(scr())); shot("send-low"); sheet_close(); idle(); run(2500);
 }
 // ---- the picture: in place, twice a second at most ----
 static void pictures(void)
@@ -269,6 +269,9 @@ static void endings(void)
         check(T[i], i == 2 ? reads("She stopped") && reads(why_text(5)) : face());
         sheet_close(); run(300);
     }
+    // touched, and then she backs away from what she's at: that isn't driving on
+    reset(); to_a(); moves(); body.speed = 100; body.mood = FACE_DRIVING; run(1500); tap(240, 240); body.mood = FACE_IDLE; body.speed = -60; run(3000); body.speed = 0; ends(ST_STOPPED, 5, NAV_STOPPED); run(1000);
+    check("touched, backs off, picked up: nothing comes", face()); sheet_close(); run(300);
     // an edge, then thinking, and map.c gives up waiting for her after 4 s: nobody stopped her
     reset(); to_a(); moves(); body.state = ST_STOPPED; body.why = 3; run(4300); ends(ST_STOPPED, 3, NAV_STOPPED); check("no other way set off within 4 s: She stopped", reads("She stopped") && reads(why_text(3)));
     reset(); to_a(); moves(); body.state = ST_STOPPED; body.why = 3; run(2000); ends(ST_STOPPED, 3, NAV_STOPPED); run(1000); check("  ended sooner: somebody's Stop, nothing", face());

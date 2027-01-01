@@ -434,7 +434,7 @@ static void watch(lv_timer_t *timer)
     }
     if (b.state == ST_ROUTE) trip.left = t;
     int64_t finger = t - lv_display_get_inactive_time(NULL);        // the last touch. She stops for it, asks and waits; then she drives on or it's over
-    if (trip.moved && b.state == ST_ROUTE && !b.waiting && (b.speed || b.mood == FACE_DRIVING || b.mood == FACE_TURN_L || b.mood == FACE_TURN_R) && t - finger > 1000) trip.drove = t;
+    if (trip.moved && b.state == ST_ROUTE && !b.waiting && (b.speed > 0 || b.mood == FACE_DRIVING || b.mood == FACE_TURN_L || b.mood == FACE_TURN_R) && t - finger > 1000) trip.drove = t;
     bool touched = finger > trip.drove;
     if (trip.line ? i.nav == NAV_GOING || b.state == ST_DRIVE || b.state == ST_GESTURE : i.nav == NAV_NONE || i.bx != trip.bx || i.by != trip.by || i.to_dock != trip.dock) { forget(); return; }     // somebody else's by now
     bool on = trip.line ? b.starting || b.state == ST_ROUTE : i.nav == NAV_GOING;

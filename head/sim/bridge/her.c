@@ -13,6 +13,7 @@
 #include "map.h"
 #include "maps.h"
 #include "settings.h"
+#include "step.h"
 
 // ---- what her code needs around it: a clock, memory, one task
 int64_t esp_timer_get_time(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000000LL + t.tv_nsec / 1000; }
@@ -94,6 +95,8 @@ static bool moving(void) { return link_moving(body); }
 settings_t settings_get(void) { return (settings_t){70, 80}; }
 void settings_volume(int p, bool s) {}
 void settings_light(int p) {}
+bool step_held(void) { return false; }          // her own screen isn't in it
+void step_stop(void) {}
 static int face_now(void) { return 0; }
 static int battery_percent(void) { return 55; }
 static const char *theme_name(void) { return "appy"; }

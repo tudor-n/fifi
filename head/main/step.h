@@ -19,5 +19,5 @@ void step_stop(void);                   // touched, or the screen closed. Nothin
 step_t step_info(void);                 // the last one's end stays until the next step_go()
 void step_feed(const body_t *b);        // link task: every new heartbeat, and NULL every 50 ms without one. NULL is how a step notices that
                                         // she's gone silent: never pass the old body again instead
-void step_hold(bool on);                // the arrows are open: her screen has the sticks
+void step_hold(bool on);                // the arrows are open: her screen has the sticks, a phone's are let go and refused (net.c)
 bool step_held(void);

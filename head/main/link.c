@@ -1,6 +1,7 @@
 #include "link.h"
 #include "battery.h"
 #include "map.h"
+#include "step.h"
 #include <string.h>
 #include "bsp/esp-bsp.h"
 #include "esp_log.h"
@@ -47,7 +48,7 @@ static void task(void *arg)
     ESP_ERROR_CHECK(i2c_master_bus_add_device(bsp_i2c_get_handle(), &cfg, &dev));
     uint8_t beat = 0, seq = 0, out[2] = {0}, vsent = 0;
     bool pending = false, synced = false, scrub = false;
-    int64_t t_good = -10000000, t_beat = -10000000, t_send = 0, t_log = 0, t_vol = -10000000;
+    int64_t t_good = -10000000, t_beat = -10000000, t_send = 0, t_log = 0, t_vol = -10000000, t_step = 0;
     unsigned ok = 0, bad = 0;
     while (1) {
         xSemaphoreTake(lock, portMAX_DELAY);
@@ -90,6 +91,11 @@ static void task(void *arg)
         uint8_t v = vol.pct | (now < vol.say ? 128 : 0);
         portEXIT_CRITICAL(&mux);
         if (news && m[3] != ST_UPDATE) { body_t c = link_body(); map_feed(&c); }
+        if (news || now - t_step >= 50000) {        // a step of her own screen: NULL = no new heartbeat
+            body_t c = link_body();
+            t_step = now;
+            step_feed(news ? &c : NULL);
+        }
         if (was != online) ESP_LOGI(TAG, "Pico %s", online ? "ONLINE" : "gone");
         if (steer) {
             f[1] = m[24] + 1;
@@ -106,7 +112,10 @@ static void task(void *arg)
             scrub = i2c_master_transmit(dev, w0, 2, 30) != ESP_OK;
         }
         if (!pending && synced && xQueueReceive(q, out, 0) == pdTRUE) { seq++; pending = true; t_send = now; }
-        if (pending && good) {
+        portENTER_CRITICAL(&mux);
+        bool stops = drv.fresh && drv.mode == 255;      // a stop still waits, this round didn't get it through: a start before it would be ended by it
+        portEXIT_CRITICAL(&mux);
+        if (pending && good && !(stops && is_start(out[0]))) {
             uint8_t w1[3] = {16, out[0], out[1]}, w2[2] = {18, seq};
             if ((out[0] != CMD_PATH || send_path()) && i2c_master_transmit(dev, w1, 3, 30) == ESP_OK) {
                 scrub = false;                  // this is over it now

@@ -36,6 +36,7 @@
 #include "maps.h"
 #include "screens.h"
 #include "settings.h"
+#include "step.h"
 #include "bsp/esp-bsp.h"
 #include "mbedtls/md.h"
 #include "mbedtls/sha256.h"
@@ -418,9 +419,10 @@ static esp_err_t h_ws(httpd_req_t *r)
     static char s[WS_MAX + 1];                      // one server task: one at a time
     static int driver = -1;                         // the phone that has the sticks
     static int64_t driver_at, awake;
+    static uint64_t pushing;                        // phones (bits) that pushed a stick while her own screen had them: first they let go
     static int16_t xy[ROUTE_MAX][2];
     static uint8_t *big;                            // maps and lines, in and out
-    if (r->method == HTTP_GET) return ESP_OK;       // just connected
+    if (r->method == HTTP_GET) { pushing &= ~(1ULL << (httpd_req_to_sockfd(r) & 63)); return ESP_OK; }       // just connected
     httpd_ws_frame_t f = {0};
     if (httpd_ws_recv_frame(r, &f, 0) != ESP_OK) return ESP_FAIL;
     bool bin = f.type == HTTPD_WS_TYPE_BINARY;
@@ -457,7 +459,12 @@ static esp_err_t h_ws(httpd_req_t *r)
         if (!o) return ESP_FAIL;
         return ws_send(r, HTTPD_WS_TYPE_BINARY, o, map_pack(o));
     }
-    if (s[0] == 's') { map_stop(); link_drive(0, 0, 255); link_send(CMD_STOP, 0); }       // anybody may stop her
+    const uint64_t bit = 1ULL << (me & 63);
+    bool stick = sscanf(s, "d,%d,%d", &a, &b) == 2, held = step_held();
+    if (stick && !a && !b) pushing &= ~bit; else if (stick && held) pushing |= bit;
+    if (s[0] == 's') { map_stop(); step_stop(); link_drive(0, 0, 255); link_send(CMD_STOP, 0); }       // anybody may stop her
+    else if (held && s[0] && strchr("drgh", s[0])) refused = !stick;       // the arrows are open on her own screen: no phone moves her
+    else if (stick && pushing & bit) {}
     else if (s[0] == 'd' && sscanf(s, "d,%d,%d,%d", &a, &b, &c) == 3 && abs(a) <= 100 && abs(b) <= 100 && c > 0 && c < 255 && ((c & 3) == 1 || (c & 3) == 2)) {
         if (mine) {
             if (a || b || driver == me) { driver = me; driver_at = now; }
@@ -490,10 +497,10 @@ static esp_err_t h_ws(httpd_req_t *r)
                      "{\"on\":%d,\"st\":%d,\"f\":%d,\"mv\":%d,\"pc\":%d,\"x\":%d,\"y\":%d,\"h\":%d,\"v\":%d,\"fr\":%d,\"l\":%d,\"r\":%d,"
                      "\"why\":%d,\"tof\":%d,\"busy\":%d,\"no\":%d,\"th\":\"%s\","
                      "\"lost\":%d,\"nav\":%d,\"tr\":%d,\"bx\":%d,\"by\":%d,\"ver\":%u,\"vol\":%d,\"li\":%d,"
-                     "\"map\":%d,\"rev\":%u,\"lv\":%u,\"learn\":%d,\"kp\":%d,\"sv\":%d,\"dk\":%d,\"td\":%d}",
+                     "\"map\":%d,\"rev\":%u,\"lv\":%u,\"learn\":%d,\"kp\":%d,\"sv\":%d,\"dk\":%d,\"td\":%d,\"scr\":%d}",
                      k.online, k.state, face_now(), k.mv, k.mv > 3000 ? battery_percent() : -1, i.x, i.y, i.h, k.speed, k.front, k.left, k.right,
                      k.why, k.flags & 1, !mine, refused, theme_name(), i.lost, i.nav, i.tries, i.bx, i.by, i.ver, set.volume, set.light,
-                     m.cur, m.rev, m.lv, m.learn, i.lost && i.same_ok, m.unsaved, i.has_dock, i.to_dock);
+                     m.cur, m.rev, m.lv, m.learn, i.lost && i.same_ok, m.unsaved, i.has_dock, i.to_dock, step_held());
     return ws_send(r, HTTPD_WS_TYPE_TEXT, s, n);
 }
 

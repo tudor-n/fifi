@@ -68,15 +68,18 @@ static int fail_next, fail_stick, tries, enters, sent_n, seq_seen, sticks_n;    
 static void (*meanwhile)(void);         // another task, while a stick message is on the wire
 static int64_t tried_at;
 static uint8_t sent_cmd[64], sent_arg[64];      // every command written, once each
+static char order[64]; static int order_n;      // s = a stop (255) is written, c = a command
+static void wrote(char c) { if (order_n < 63) { order[order_n++] = c; order[order_n] = 0; } }
 static int i2c_master_transmit(void *d, const uint8_t *w, int n, int ms)
 {
     if (w[0] == 24) {
         if (meanwhile) { void (*f)(void) = meanwhile; meanwhile = NULL; f(); }
         if (fail_stick && fail_stick--) return 1;
         sticks_n++;
+        if (w[4] == 255) wrote('s');
     }
     memcpy(mem + w[0], w + 1, n - 1);
-    if (w[0] == 18 && mem[18] != seq_seen) { seq_seen = mem[18]; sent_cmd[sent_n % 64] = mem[16]; sent_arg[sent_n++ % 64] = mem[17]; }
+    if (w[0] == 18 && mem[18] != seq_seen) { seq_seen = mem[18]; sent_cmd[sent_n % 64] = mem[16]; sent_arg[sent_n++ % 64] = mem[17]; wrote('c'); }
     if (w[0] == 20) enters++;
     return ESP_OK;
 }
@@ -92,6 +95,15 @@ static int i2c_master_transmit_receive(void *d, const uint8_t *w, int wn, uint8_
 static bool batt_still;
 void battery_feed(int mv, bool still, int64_t ms) { batt_still = still; }
 void map_feed(const body_t *b) {}
+static int fed_new, fed_old, fed_x; static int64_t fed_at, fed_gap;     // step_feed(): with a heartbeat, with NULL, the longest time between two
+static void (*fed)(void);                       // what the step does as it's told
+void step_feed(const body_t *b)
+{
+    if (b) { fed_new++; fed_x = b->x; } else fed_old++;
+    if (now - fed_at > fed_gap) fed_gap = now - fed_at;
+    fed_at = now;
+    if (fed) { void (*f)(void) = fed; fed = NULL; f(); }
+}
 
 // ---- the tests
 static int bad;
@@ -186,6 +198,23 @@ int main(void)
     settle(); sticks_n = 0; meanwhile = stop_now; link_drive(60, 0, 1); run(200); check("a stop while a stick is written: both, in order", stick(0, 0, 255) && sticks_n == 2);
     settle(); sticks_n = 0; fail_stick = 1; meanwhile = stop_now; link_drive(60, 0, 1); run(200); check("  the stick's write fails: the stop is written", stick(0, 0, 255) && sticks_n == 1);
     settle(); link_drive(100, 0, 1); run(60); sent_n = 0; fail_next = 1; stop_now(); link_send(CMD_STOP, 0); run(200); check("a phone's Stop (255 + STOP), a bad read: both arrive", stick(0, 0, 255) && sent_n == 1 && sent_cmd[0] == CMD_STOP);
+    // a stop that isn't written yet: nothing may start before it, it would end the new trip
+    for (int i = 0; i < 3; i++) {
+        char f[80];
+        settle(); order_n = 0; fail_stick = 3; stop_now(); start_of(S[i].c); run(400);
+        snprintf(f, 80, "a stop, three writes fail, %s behind it: first the stop", S[i].n); check(f, !strcmp(order, "sc") && mem[16] == S[i].c && moving());
+        settle(); order_n = 0; fed = stop_now; start_of(S[i].c); run(400);
+        snprintf(f, 80, "  a step ends in the round that has %s: the same", S[i].n); check(f, !strcmp(order, "sc"));
+    }
+    settle(); order_n = 0; fail_stick = 3; stop_now(); link_send(CMD_STOP, 0); run(400); check("  a STOP doesn't wait for it", !strcmp(order, "cs"));
+    settle(); order_n = 0; fail_stick = 1000; stop_now(); start_of(CMD_GO); ok = moving(); run(2500); check("  never written: the start is given up after the 2 s", ok && !order_n && !moving() && mem[16] != CMD_GO);
+    fail_stick = 0; run(200); check("    and the stop still goes", !strcmp(order, "s"));
+    // her own screen's step (step.c) hears every new heartbeat once, and of every 50 ms without one
+    settle(); mem[10] = 77; run(100); fed_new = fed_old = 0; int beats = mem[2]; run(1000);
+    check("step_feed(): every heartbeat, once", fed_x == 77 && fed_new == (uint8_t)(mem[2] - beats) && fed_new >= 19 && !fed_old);
+    hung = true; run(60); fed_new = fed_old = 0; fed_gap = 0; run(1000); check("  no heartbeat: NULL every 50 ms, never the old one again", !fed_new && fed_old >= 19 && fed_old <= 21 && fed_gap <= 60000);
+    hung = false; link_drive(50, 0, 1); dead = true; run(60); fed_new = fed_old = 0; fed_gap = 0; for (int i = 0; i < 10; i++) { link_drive(50, 0, 1); run(50); } check("  no good read: the same", !fed_new && fed_old >= 9 && fed_gap <= 60000);
+    settle(); fed_new = 0; mem[3] = ST_UPDATE; run(500); check("  her updater's heartbeats too: that step is over", fed_new >= 9); settle();
     // volume and the updater
     settle(); link_volume(40, false); run(100); check("a volume change is written", mem[254] == 40 && mem[255] == (40 ^ 0x5A));
     mem[3] = ST_UPDATE; run(100); link_volume(20, false); run(1500); check("  not to the updater", mem[254] == 40);

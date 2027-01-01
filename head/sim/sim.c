@@ -377,6 +377,12 @@ int main(int c, char **v)
     BODY(.state = ST_ROUTE); run(100); cmds = 0; tap(240, 240); check("not waiting: it says stop", cmds == 1 && cmd[0][0] == CMD_PAUSE && cmd[0][1] == 0); run(600);
     BODY(.state = ST_ROUTE, .waiting = true, .starting = true); run(100); cmds = 0; tap(240, 240); check("waiting, but a start is on its way: stop", cmds == 1 && cmd[0][1] == 0); run(600);
     BODY(.state = ST_STOPPED); run(300); mapi.nav = NAV_GOING; cmds = 0; tap(240, 240); check("touched while she plans: trip over, no emote", mapi.nav == NAV_STOPPED); run(700); check("  really", !sent(CMD_TAP));
+    static const uint8_t MV[] = {ST_DRIVE, ST_GESTURE, ST_IDLE, ST_ROUTE};
+    for (int i = 0; i < 4; i++) {                       // she moves and a trip is on: planned (it would set her off later), or she's driving it
+        BODY(.state = MV[i], .starting = MV[i] == ST_IDLE); run(300); mapi.nav = NAV_GOING; cmds = 0; tap(240, 240);
+        static const char *const T[] = {"touched while a stick moves her and a trip is planned: both over", "  in an emote", "  as something is about to start", "  on the way: only a pause"};
+        check(T[i], cmds == 1 && sent(i < 3 ? CMD_STOP : CMD_PAUSE) == 1 && mapi.nav == (i < 3 ? NAV_STOPPED : NAV_GOING)); mapi = (map_info_t){0};
+    }
     BODY(.state = ST_DOCKED, .mood = FACE_ARRIVED); run(1500); check("arrived", face_now() == FACE_ARRIVED); run(3500); check("then idle", face_now() == FACE_IDLE);
     BODY(.state = ST_STOPPED, .mood = FACE_STARTLED); run(300); check("stopped = startled", face_now() == FACE_STARTLED); shot("blocked"); run(2500); check("then idle", face_now() == FACE_IDLE);
     BODY(.state = ST_GESTURE, .mood = FACE_STARTLED); run(300); check("backing home (GESTURE for a while): not startled again", face_now() == FACE_IDLE);

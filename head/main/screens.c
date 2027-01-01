@@ -508,23 +508,26 @@ static void on_touch(lv_event_t *e)
     // only a finger counts: LV_EVENT_ALL brings every redraw of hers here too
     if (code == LV_EVENT_PRESSED || code == LV_EVENT_PRESSING || code == LV_EVENT_RELEASED) touched = now;
     switch (code) {
-    case LV_EVENT_PRESSED:
+    case LV_EVENT_PRESSED: {
         t0 = now; p0 = p; eaten = taps = false; drag = -1;
         // a new screen hears of the finger first. Not dealt with: everything below holds for it too
         if (open_ == S_SCREEN && screen->touch && screen->touch()) { eaten = !taps; tap_at = 0; if (taps) press(hit(p)); break; }
-        if (link_moving(link_body())) {             // any touch while moving: she stops and looks at you, again = carry on
+        body_t b = link_body();
+        bool plans = map_info().nav == NAV_GOING && !(b.online && b.state == ST_ROUTE);     // not on her way yet, or her link is gone
+        if (link_moving(b) && !plans) {             // any touch while moving: she stops and looks at you, again = carry on
             eaten = true;
             tap_at = 0;
             link_pause();
             break;
         }
-        // she's thinking about the next way: enough. Or her link is gone in the middle of one: the Stop is for when it's back
-        if (map_info().nav == NAV_GOING) { map_stop(); link_send(CMD_STOP, 0); eaten = true; break; }
+        // she's thinking about the next way: enough, also while something else moves her: the plan would set her off after this touch.
+        // Or her link is gone in the middle of one: the Stop is for when it's back
+        if (plans) { map_stop(); link_send(CMD_STOP, 0); eaten = true; tap_at = 0; break; }
         if (link_body().online) link_send(CMD_TOUCH, 0);      // the body feels the knock too: this tells it what it was
         told = now;
         if (trip_n) { trip_end(); eaten = true; break; }
         press(hit(p));
-        drag = bar_at(p);
+        drag = bar_at(p); }
         /* fall through */
     case LV_EVENT_PRESSING:
         if (eaten) break;

@@ -10,6 +10,7 @@
 #include "map.h"
 #include "maps.h"
 #include "settings.h"
+#include "step.h"
 
 // ---- what they need from ESP-IDF
 typedef int esp_err_t;
@@ -75,6 +76,9 @@ map_info_t map_info(void) { return mi; }
 void map_stop(void) { note("stop "); }
 void map_blind(bool on) { }
 bool map_go(int x, int y, uint8_t m) { note("go%d,%d ", x, y); return true; }
+static bool held;
+bool step_held(void) { return held; }
+void step_stop(void) { note("step_stop "); }
 bool map_same(void) { note("same "); return same; }
 int map_pack(uint8_t *o) { memset(o, 'M', MAP_PACK_MAX / 4); return 11; }
 settings_t settings_get(void) { return (settings_t){70, 80}; }
@@ -139,7 +143,7 @@ int main(void)
 
     check("p, nothing, and what she doesn't know: her state", state("p", "") && state("", "") && state("zz", ""));
     mi = (map_info_t){.lost = true, .same_ok = true}; text("p");
-    check("  with her map in it", strstr(out, "\"map\":4,\"rev\":65535,\"lv\":9,\"learn\":1,\"kp\":1,\"sv\":1,\"dk\":0,\"td\":0}"));
+    check("  with her map in it", strstr(out, "\"map\":4,\"rev\":65535,\"lv\":9,\"learn\":1,\"kp\":1,\"sv\":1,\"dk\":0,\"td\":0,\"scr\":0}"));
     mi.same_ok = false; text("p"); bool no = strstr(out, "\"kp\":0"); mi = (map_info_t){.same_ok = true}; text("p");
     check("  \"she hasn't moved\" only when she's lost and the place is known", no && strstr(out, "\"kp\":0"));
 
@@ -179,10 +183,23 @@ int main(void)
           !frame(HTTPD_WS_TYPE_TEXT, "u,1", 3, false, false) && !did[0]);
     check("a type that doesn't exist: closed", !frame((httpd_ws_type_t)5, "s", 1, true, false) && !did[0]);
 
-    char stop[40]; snprintf(stop, sizeof stop, "stop drive0,0,255 send%d ", CMD_STOP);
+    char stop[40]; snprintf(stop, sizeof stop, "stop step_stop drive0,0,255 send%d ", CMD_STOP);
     check("s stops her, as before", state("s", stop));
     now_us += 5000000;
     check("d, g, r, v, b as before", state("d,10,-5,1", "drive10,-5,1 ") && state("g,1,100,-50", "go100,-50 ") && state("r,1,0,0,10,10", "stop path2 ") && state("v,50,1", "vol50,1 ") && state("b,50", "light50 "));
+    // the arrows are open on her own screen: no phone moves her, every phone stops her
+    held = true;
+    static const char *const MOVE[] = {"d,10,-5,1", "d,100,0,2", "d,100,0,5", "d,0,100,202", "r,1,0,0,10,10", "r,2,0,0,10,10", "g,1,100,-50", "g,2,100,-50", "h,1", "h,2"};
+    all = true;
+    for (int i = 0; i < 10; i++) { bool one = state(MOVE[i], "") && strstr(out, "\"scr\":1}") && !!strstr(out, "\"no\":1") == (MOVE[i][0] != 'd'); if (!one) printf("     %s: did \"%s\"\n", MOVE[i], did); all = all && one; }
+    check("her arrows are open: d, r, g, h do nothing, and she says who has the sticks", all);
+    check("  s stops her as ever", state("s", stop) && strstr(out, "\"scr\":1}"));
+    check("  looking, volume, maps: as ever", state("p", "") && state("v,50,0", "vol50,0 ") && state("b,50", "light50 ") && is("u,1", "use1 ", OK) && text("m") && out_n == 11);
+    held = false; now_us += 5000000;
+    check("  closed: a stick that was pushed all the time has to be let go first", state("d,50,0,1", "") && strstr(out, "\"scr\":0}") && state("d,50,0,1", "") && state("d,0,0,1", "drive0,0,1 ") && state("d,50,0,1", "drive50,0,1 "));
+    now_us += 5000000; held = true; text("d,50,0,1"); text("d,0,0,1"); held = false; check("  let go while they were open: goes at once", state("d,50,0,1", "drive50,0,1 "));
+    now_us += 5000000; held = true; text("d,50,0,1"); held = false; int was = sock[0]; sock[0] = sock[1]; no = state("d,50,0,1", "drive50,0,1 "); sock[0] = was; check("  another phone may", no);
+    check("  that stick doesn't keep r, g and h away", (now_us += 5000000, state("g,1,100,-50", "go100,-50 ")));
     printf(bad ? "%d FAILED\n" : "all ok\n", bad);
     return bad != 0;
 }

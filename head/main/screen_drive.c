@@ -139,10 +139,10 @@ static bool drive_touch(void)
     body_t b = link_body();
     bool late = now - ended < LATE;
     // (the speed may be an old one while she says "fi?": then a tap is taken for one more stop)
-    if (others(b, now) || (link_moving(b) && (late || b.speed || link_steer()))) return false;      // the frame stops her
+    if (others(b, now) || (link_moving(b) && (b.speed || link_steer()))) return false;      // the frame stops her
     // the Pico still listens to sticks that are let go: the frame would take that for driving and this finger for a stop. Nothing goes
     // to her: it'd take the place of why she stopped, and she hears no knocks there
-    if (link_moving(b)) { touch_taps(); return true; }
+    if (link_moving(b)) { if (!late) touch_taps(); return true; }
     if (!late) return false;                // she stands: a tap as on any screen
     link_send(CMD_TOUCH, 0);
     return true;
@@ -174,6 +174,7 @@ static void drive_open(void)
     lv_obj_t *s = sheet_new(&SCREEN_DRIVE, FACE_MENU);
     map_blind(false);
     step_hold(true);
+    if (others(link_body(), now_ms())) { map_stop(); link_send(CMD_STOP, 0); }      // a phone sent her off while the finger was on the menu
     going = dim = finger = many = false;
     sum = 0;
     note = low() ? why_text(6) : START;

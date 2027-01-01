@@ -19,6 +19,8 @@
 #undef step_hold
 #undef step_held
 static bool real;
+static struct { int t, s, m; bool fresh; } wire;        // link_drive() -> her
+void link_drive(int8_t t, int8_t s, uint8_t m) { wire.t = t; wire.s = s; wire.m = m; wire.fresh = true; }
 
 static step_t st;
 static bool held, refuse, deaf;
@@ -33,7 +35,7 @@ bool step_go(int dir, int amount)
 }
 void step_stop(void) { if (real) { real_stop(); return; } stops++; if (st.what == STEP_ON) { st.what = STEP_TOUCHED; stop_at = us / 1000; } }
 step_t step_info(void) { return real ? real_info() : st; }
-void step_hold(bool on) { held = on; }
+void step_hold(bool on) { held = on; real_hold(on); }
 bool step_held(void) { return held; }
 bool touch_alive(void) { return !deaf; }
 
@@ -140,6 +142,31 @@ static void stopping(void)
     fresh(); mapi.nav = NAV_GOING; run(100); check("she plans a trip: touch her to stop", line("Touch her to stop"));
     tap(UP); check("  stops it", mapi.nav == NAV_STOPPED && sent(CMD_STOP) == 1 && empty()); mapi = (map_info_t){0};
 }
+// a phone drives her, or sends her off, just as her own screen takes the sticks
+static void taking_over(void)
+{
+    fresh(); screens_command("auto"); run(2500); body.state = ST_DRIVE; body.speed = 100; run(300); cmds = 0;
+    tap(240, 240); tap(240, 240); run(500); check("driven by a phone: a double tap stops her, no menu", sent(CMD_PAUSE) == 2 && face_now() != FACE_MENU && !line("Drive"));
+    body.state = ST_IDLE; body.speed = 0; run(2500); tap(240, 240); tap(240, 240); run(500); bool was = line("Drive");
+    body.state = ST_DRIVE; body.speed = 100; run(100); check("  the menu is open as a phone sets her off: it closes", was && !line("Drive") && face_now() != FACE_MENU);
+    int in[3] = {0}, out = 0; bool ok[3] = {true, true, true};
+    for (int k = 0; k < 3; k++) for (int t = 0; t < 130; t += 5) {      // 0 she drives already, 1 a line is on its way, 2 a trip is planned: from every moment of the tap on "Drive"
+        fresh(); screens_command("auto"); run(2500 + t % 60); screens_command("menu"); run(500);
+        pt.x = 240; pt.y = 188; fingers = 1;
+        for (int i = 0; i < 130; i += 5) {
+            if (i == 60) fingers = 0;
+            if (i == t) { cmds = 0; wire.m = 0; if (k == 0) { body.state = ST_DRIVE; body.speed = 100; } else if (k == 1) body.starting = true; else mapi.nav = NAV_GOING; }
+            bool was_open = held;
+            run(5);
+            if (held && !was_open && i >= t) { in[k]++; ok[k] &= wire.m == 255 && (k == 0 || sent(CMD_STOP) == 1) && (k != 2 || mapi.nav == NAV_STOPPED); } else if (i == 125 && !held) out++;
+        }
+        body.starting = false; body.speed = 0; mapi = (map_info_t){0};
+    }
+    printf("     (opened in that moment: %d, %d, %d times, not at all: %d)\n", in[0], in[1], in[2], out);
+    check("  a tap on Drive in just that moment: her stick is let go", in[0] && ok[0]);
+    check("  a phone's line: stopped", in[1] && ok[1]); check("  a phone's trip: over", in[2] && ok[2]);
+    fresh(); cmds = 0; screens_command("auto"); SCREEN_DRIVE.open(); run(100); check("  nothing moves her: nothing else is sent", !cmds);
+}
 static void no_taps(void)                   // fingers on an arrow that aren't one: people take hold of her
 {
     static const char *const K[] = {"held 2 s", "held 500 ms", "swiped away", "slid 24 px off the arrow", "three fingers at once", "a second finger later", "three fingers for 700 ms"};
@@ -191,7 +218,7 @@ static void words(void)
     fresh(); refuse = true; tap(UP); deaf = true; run(1200); check("  the touch chip", line("My screen doesn't feel touches")); deaf = false;
     fresh(); refuse = true; tap(UP); run(1200); check("  no reason known: busy", line("She's busy. Try again"));
     fresh(); body.state = ST_UPDATE; refuse = true; run(100); tap(UP); run(1200); check("  busy", line("She's busy. Try again"));
-    fresh(); screens_command("auto"); body.state = ST_LOWBATT; run(300); SCREEN_DRIVE.open(); run(500); go.n = 0; check("opened with the battery low: says so at once", is_open() && line(why_text(6)));
+    fresh(); screens_command("auto"); body.state = ST_LOWBATT; run(3000); tap(240, 240); tap(240, 240); run(500); tap(240, 188); run(500); go.n = 0; check("opened from the menu with the battery low: says so at once", is_open() && line(why_text(6)));
     tap(UP); check("  a tap starts nothing", empty() && line(why_text(6))); run(3000); check("  she isn't asked", !go.n);
     body.state = ST_IDLE; run(300); tap(UP); check("  charged: as ever", sum("10", "cm") && line("Hands off"));
 }
@@ -209,8 +236,6 @@ static void closing(void)
 }
 
 // ---- the real step.c and a body after remote.py's rc(): what really moves her, and what she says then ----
-static struct { int t, s, m; bool fresh; } wire;        // link_drive() -> her
-void link_drive(int8_t t, int8_t s, uint8_t m) { wire.t = t; wire.s = s; wire.m = m; wire.fresh = true; }
 static struct { int t, s, m, cmds; bool neutral, edge; int64_t heard, quiet, beat, mute, deaf; float v, w, x, h, way; int edge_at; } P;     // edge_at: mm, 0 = none
 static void beat(int64_t t) { body.x = P.x; body.h = P.h * 10; body.speed = P.v; body.answers = true; P.beat = t; step_feed(&body); }
 static void pico(void)
@@ -265,6 +290,12 @@ static void with_the_real_step(void)
         words &= line(why_text(2)); ok &= P.way - w < 5;
     }
     check("edge, then forward again: counted, she doesn't move", ok); check("  and the line says the edge again", words);
+    words = true;
+    for (int t = 100; t < 400; t += 20) {           // a finger that still meant to stop her, just after the edge did
+        rfresh(); P.edge_at = 50; rtap(UP); rtap(UP); until_over(); both(t); rtap(UP); both(500); words &= empty() && line(why_text(2));
+        float w = P.way; rtap(UP); words &= sum("10", "cm"); both(1000); until_over(); both(100); words &= line(why_text(2)) && P.way - w < 5;
+    }
+    check("  also with a late touch, 0.1 to 0.4 s after the edge", words);
     rfresh(); P.edge_at = 50; rtap(UP); rtap(UP); until_over(); both(700); rtap(DOWN); both(5000); check("  back works", LV_ABS(P.x + 50) < 10 && step_info().what == STEP_DONE);
     float most = 0; int before = 0, n = 0; bool after = true;
     for (int a = 850; a < 3600; a += 15) {          // from before she sets off to after she's there
@@ -284,7 +315,7 @@ static void with_the_real_step(void)
 }
 void sim_drive(void)
 {
-    adding_up(); the_second(); stopping(); no_taps(); words(); closing(); with_the_real_step();
+    adding_up(); the_second(); stopping(); taking_over(); no_taps(); words(); closing(); with_the_real_step();
     for (int i = 0; i < THEME_N; i++) {
         theme_t t; char f[40];
         snprintf(f, sizeof f, "theme %s", theme_at(i, &t)); screens_command(f);
