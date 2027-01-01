@@ -85,7 +85,11 @@ svg.i{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke
 #toThemes{display:flex;align-items:center;justify-content:space-between;height:56px;margin-top:12px;padding:0 20px;border-radius:28px;background:var(--surface);color:var(--onSurface);font-weight:600;font-size:18px;flex:none}
 @media (max-height:640px){#toThemes{height:48px;margin-top:6px}#settings .lbl{margin:12px 0 8px}#settings .sl{height:52px}#settings .tip{display:none}.naps{margin-top:16px}}      /* a small phone: Stop stays on the screen */
 @media (max-height:480px){#settings{padding-bottom:max(12px,env(safe-area-inset-bottom))}#settings .lbl{margin:6px 0 4px}#settings .sl{height:44px}#settings .tip{display:none}.naps{flex-direction:row;margin-top:8px}#settings #nap,#settings #after{flex:1;height:40px}}   /* a phone sideways: Stop stays on the screen */
-@media (max-height:480px){#toThemes{align-self:center;gap:12px;height:44px;margin-top:-44px}}
+@media (orientation:landscape) and (max-height:480px){#toThemes{align-self:center;gap:12px;height:44px;margin-top:-44px}}
+@media (orientation:portrait) and (max-height:480px){#settings .naps{flex-direction:column;gap:6px}#settings #nap,#settings #after{flex:none}}
+/* sideways and lower still: volume and brightness side by side */
+@media (orientation:landscape) and (max-height:350px){#settings{display:grid;grid-template:44px auto auto auto 1fr/1fr 1fr;column-gap:16px}#settings .head{grid-area:1/1/2/3}#toThemes{grid-area:1/1/2/3;justify-self:center;margin:0}
+#settings .head~.lbl{grid-area:2/1}#vol{grid-area:3/1}#settings .sl~.lbl{grid-area:2/2}#light{grid-area:3/2}.naps{grid-area:4/1/5/3}#settings .bar{grid-area:5/1/6/3}}
 /* draw */
 #map{flex:1;min-height:0;margin:8px 0 12px;border-radius:16px;background:var(--surface);position:relative;overflow:hidden;touch-action:none}
 #map canvas{position:absolute;inset:0;width:100%;height:100%}
@@ -224,9 +228,12 @@ function connect(){
   const me=ws;
   me.binaryType="arraybuffer";
   me.q=[];me.lose=()=>{for(const f of me.q.splice(0))f({r:"lost"})};
+  me.out=me.back=0;stopNo=Infinity;
+  me.onopen=()=>{if(ws===me&&owed())sayStop()};                          // before anything else
   me.onmessage=e=>{if(ws!==me)return;heard=performance.now();
+    if(++me.back>=stopNo)stopAt=-1e9;
     const a=typeof e.data==="string"?JSON.parse(e.data):e.data;
-    if(a.st!==undefined){S=a;update()}else if(a.byteLength&&new Uint8Array(a)[0]===77)readMap(a);else me.q.shift()?.(a)};
+    if(a.st!==undefined){S=a;if(a.no&&asked){no=true;ran=start=null}update()}else if(a.byteLength&&new Uint8Array(a)[0]===77)readMap(a);else me.q.shift()?.(a)};
   me.onclose=()=>{me.lose();if(ws===me)setTimeout(connect,700)};
   listLv=linesLv=-1;defAt="";                                            // she may have been switched off: ask for it all again
 }
@@ -239,12 +246,18 @@ const ask=m=>new Promise(done=>{const me=ws,was=sent;if(!say(m)){done({r:"lost"}
   me.q.push(a=>{clearTimeout(t);done(a)})});
 const sendMap=bytes=>ask(bytes);
 const link=()=>S!==null&&performance.now()-heard<1500;
-const say=m=>{if(ws&&ws.readyState===1&&(m==="s"||ws.bufferedAmount<200)){ws.send(m);sent=performance.now();return true}return false};
+const say=m=>{if(ws&&ws.readyState===1&&(m==="s"||ws.bufferedAmount<200)){ws.send(m);ws.out++;sent=performance.now();return true}return false};
+// a Stop she hasn't answered: when it was tapped, and its number among this link's messages (she answers each one). If the link is gone
+// it's the first thing said on the next one, for 5 s. Only Stop: whatever else couldn't be sent is gone, so nothing can start her after it
+let stopAt=-1e9,stopNo=Infinity;
+const owed=()=>performance.now()-stopAt<5000;
+function sayStop(){stopNo=say("s")?ws.out:Infinity}
+const cut=()=>!link()||owed()&&ws.readyState!==1;                        // no link. A Stop that couldn't go out knows it before 1.5 s are over
 const BOOT=0,IDLE=1,GESTURE=2,ROUTE=3,DOCKED=4,STOPPED=5,LOW=6,UPDATE=7,DRIVE=8;
 const WHY=["","The desk ends under her left corner","The desk ends under her right corner","Something's in front of her","Her wheels are stuck","She's been lifted or isn't standing level","Her battery is low","One of her sensors isn't answering","You touched her","Stopped from the phone","","Something went wrong","She's stuck at an edge. Pull her back a little","Something's at her left corner","Something's at her right corner","Her left corner sensor reads oddly. Is she at an edge, or has it moved?","Her right corner sensor reads oddly. Is she at an edge, or has it moved?","She couldn't get into the dock. Is it in its place, and nothing in front of it?"];
 const OWN="She's being driven from her own screen";      // S.scr: the arrows are open there, no phone moves her. An older display doesn't send it
 function words(){
-  if(!link())return["No connection","Is she switched on, and is your phone on the same WiFi, or on her own?"];
+  if(cut())return["No connection",running()?owed()?"Stop goes to her as soon as there is one. Or touch her screen":"She may still be on her way. Touch her screen to stop her":"Is she switched on, and is your phone on the same WiFi, or on her own?"];
   if(!S.on)return["Body's not answering","Her display works, the rest of her doesn't. Switch her off and on."];
   const w=WHY[S.why]||"";
   if(S.scr&&S.st!==LOW&&S.st!==UPDATE)return[OWN,S.st===DRIVE||S.st===STOPPED?w:""];
@@ -274,7 +287,7 @@ function update(){
   drawFace(live?S.f:13,scr==="drive"?-34*steer/100:0);
   battery($("#batt"));battery($("#dbatt"));
   const[a,b]=words();text($("#hbig"),a);text($("#hsub"),b);
-  const mv=live&&running();if(link()){if(wasOn&&!mv)halted=now;wasOn=mv}
+  const mv=running();if(wasOn&&!mv)halted=now;wasOn=mv;
   $("#hstop").hidden=$("#sstop").hidden=!mv;$("#toDraw").hidden=$("#toDrive").hidden=mv;$("#toDraw").disabled=$("#toDrive").disabled=!free();
   if(scr==="drive")driveText();if(scr==="draw")drawText();if(scr==="maps")mapsText();if(scr==="settings")setText();if(scr==="themes"||scr==="tedit")Themes.update();
 }
@@ -282,7 +295,13 @@ setInterval(()=>{if(!link())update()},400);
 setInterval(()=>{const n=performance.now();if(S&&S.ver!==mapVer&&["drive","draw","maps"].includes(scr)&&n-mapAsked>400){mapAsked=n;say("m")}else if(n-sent>=190)say("p")},50);
 
 // ---- screens ----
-function show(n){scr=n;said=null;for(const k of["home","drive","draw","maps","edit","settings","themes","tedit"])$("#"+k).hidden=k!==n;redraw=true;fit();update()}
+// what's under the finger is another thing now: another page, or a dialog came or went
+let newAt=-1e9;
+const swapped=()=>{newAt=performance.now()};
+function show(n){if(n!==scr)swapped();
+  // Send her is closed: the chosen spot is forgotten, unless she's on her way there. Then it is when it's opened again after that
+  if(!going()){if(n==="home"&&scr==="draw"){B=goal=null;if(tool==="spot")fresh()}else if(n==="draw"&&scr==="home")B=goal=null}
+  scr=n;said=null;for(const k of["home","drive","draw","maps","edit","settings","themes","tedit"])$("#"+k).hidden=k!==n;redraw=true;fit();update()}
 function open(n){history.pushState(n,"");show(n)}
 addEventListener("popstate",e=>{release();
   if(scr==="edit"&&editing){
@@ -301,17 +320,28 @@ $("#toSet").onclick=()=>open("settings");$("#toThemes").onclick=()=>Themes.open(
 // does while she isn't on her way. The touch makes no click at all: what takes Stop's place under the finger isn't pressed.
 // For 0.8 s after she stopped, or after the last Stop, a tap is still meant for Stop (a double tap, or she stopped by herself just before)
 let wasOn=false,halted=-1e9,pressed=-1e9,dead=null;
-const stops=new WeakSet();
-function stopper(b,go){let held=false;stops.add(b);
-  const stop=()=>!go||running()||performance.now()-halted<800,halt=()=>{halted=pressed=performance.now();say("s")};
+const stops=new WeakMap();                                                // -> is it a Stop now?
+function stopper(b,go){let held=false;
+  const stop=()=>!go||running()||performance.now()-halted<800,halt=()=>{halted=pressed=stopAt=performance.now();sayStop();if(cut())update()};
+  stops.set(b,stop);
   b.onpointerdown=e=>{held=!e.button&&stop();if(held)halt()};
   b.addEventListener("touchstart",e=>{if(held)e.preventDefault()},{passive:false});
   b.onclick=e=>{if(held&&e.detail)held=false;else if(stop())halt();else go()}}
 stopper($("#hstop"));stopper($("#sstop"));
 // other buttons take Stop's place too. For 0.8 s after a Stop the user pressed, a tap on any of them (dead) only starts the 0.8 s again.
 // Not the sticks, sliders and maps, they aren't buttons. Enter in a field clicks its form's button, but the focus is in the field: that's typing
-for(const t of["pointerdown","pointerup","click"])addEventListener(t,e=>{
-  const b=e.target.closest?.("button"),late=performance.now()-pressed<800;if(!b||stops.has(b)||!e.isTrusted)return;
+// And a tap meant for the page before, or for a dialog that's gone: one that landed before the change or less than 350 ms after it does
+// nothing, on any button, slider or map. Held back is never a Stop, a stick, a finger's lift from what it holds, or typing
+const landed=new Map();let lastTap=0;                                     // finger -> when it landed. lastTap: for a browser whose clicks don't say which finger
+const when=e=>{const n=performance.now(),ago=n-e.timeStamp;return ago>0&&ago<3000?e.timeStamp:n};      // a busy page hears of a tap later
+for(const t of["pointerdown","mousedown","pointerup","click"])addEventListener(t,e=>{
+  if(!e.isTrusted)return;
+  const b=e.target.closest?.("button"),late=performance.now()-pressed<800;
+  if(t==="pointerdown"){if(e.isPrimary){landed.clear();lastTap=when(e)}landed.set(e.pointerId,when(e))}
+  const key=t==="click"&&!e.detail,early=(key?performance.now():landed.get(e.pointerId)??lastTap)-newAt<350&&(!key||document.activeElement===b);
+  if(t==="mousedown"){if(early)e.preventDefault();return}                // or it opens the keyboard for a field
+  if(early&&(t==="pointerdown"?!stops.has(b)&&!e.target.closest?.(".stick"):b&&!stops.get(b)?.())){e.stopImmediatePropagation();if(t==="click")e.preventDefault();return}
+  if(!b||stops.has(b))return;
   if(t==="pointerdown"){if(late)dead=b;else if(dead===b)dead=null}
   if(t==="click"?!(e.detail?late||dead===b:late&&document.activeElement===b):dead!==b)return;
   pressed=performance.now();e.stopImmediatePropagation();if(t==="click"){e.preventDefault();dead=null}},true);
@@ -352,7 +382,7 @@ $("#nap").onclick=()=>{const e=$("#nap");if(e.getAttribute("aria-disabled")==="t
 function sleeps(){const e=$("#nap"),n=S?S.nap:undefined;e.setAttribute("aria-disabled",!link()||n===undefined);      // an older firmware has no such field
   if(n!==undefined&&performance.now()-napAt>1000)e.setAttribute("aria-checked",!!n)}
 const after=setting("after",1,"nm",n=>`Sleep after ${n} min alone`,n=>"zm,"+n,20,1,()=>$("#nap").getAttribute("aria-checked")==="true");
-function setText(){volume();light();$("#toThemes").hidden=!!S&&S.tv===undefined;$("#toThemes").disabled=!link();sleeps();after();      // no tv: an older firmware without own themes
+function setText(){text($("#settings .title"),cut()?"No connection":"Settings");volume();light();$("#toThemes").hidden=!!S&&S.tv===undefined;$("#toThemes").disabled=!link();sleeps();after();      // no tv: an older firmware without own themes
   if($("#after").getAttribute("aria-disabled")==="true")text($("#afterv"),"Sleep when alone")}
 
 // ---- drive ----
@@ -502,7 +532,8 @@ function drawTrail(){
 
 // ---- send her: to a spot (she finds the way) or along a drawn line. Everything here in the map's frame ----
 let tool="spot",strokes=[],width=1000,rmode=1,sel=null,asked=0,ran=null,drawing=null,B=null,start=null,view=[0,0,0],wipe=0,done=false;
-let near=false,goal=null,onto=null,byHand=false,seen7=false,said=null,saving=false,before=0;
+let near=false,goal=null,onto=null,byHand=false,seen7=false,said=null,saving=false,before=0,no=false;
+// no: she refused the start, as her answer to it said.
 // near: not the whole desk. goal: the start point B is on. onto: the one she's put on, byHand: picked by the user.
 // before: the width before a saved line was picked, on a map with a desk
 let saved=[];try{saved=JSON.parse(localStorage.fifiRoutes||"[]")}catch(e){}
@@ -530,10 +561,11 @@ function thin(p,tol){if(p.length<3)return p;let m=0,i=0;const[a,b]=[p[0],p[p.len
   return m<=tol?[a,b]:[...thin(p.slice(0,i+1),tol).slice(0,-1),...thin(p.slice(i),tol)]}
 function points(){const o=pose(),r=raw().map(p=>rel(p,o));let tol=3,p=thin(r,tol);while(p.length>52){tol*=1.3;if(tol>25)return null;p=thin(r,tol)}return p.map(q=>q.map(Math.round))}
 const len=p=>p.slice(1).reduce((s,q,i)=>s+Math.hypot(q[0]-p[i][0],q[1]-p[i][1]),0);
-const running=()=>!!(link()&&S.on&&(S.st===ROUTE||S.nav===1||S.scr&&S.st===DRIVE));
+const running=()=>!!(S&&S.on&&(S.st===ROUTE||S.nav===1||S.scr&&S.st===DRIVE));      // without a link: as she was. So Stop stays
+const waiting=()=>asked>0&&!no&&!done&&performance.now()-asked<4000,going=()=>running()||waiting();      // waiting: sent off, she hasn't said yet that she goes
 const lost=()=>link()&&S.on?!!S.lost:wasLost;                            // without a link: as it was
 const at=e=>{const b=box();return V().from(e.clientX-b.left,e.clientY-b.top)};
-function fresh(){ran=null;asked=0;start=null;done=false}
+function fresh(){ran=null;asked=0;start=null;done=no=false}
 function putBack(){sel=null;if(before){width=before;before=0}}            // no saved line is picked any more
 function clean(){fresh();B=goal=drawing=null;strokes=[];putBack();view=stand();redraw=true}
 // a tap within 24 px of a start point means that point
@@ -552,7 +584,7 @@ $("#map").onpointerup=$("#map").onpointercancel=e=>{if(e.pointerId!==drawing)ret
 $("#undo").onclick=()=>{if(tool==="spot")B=null;else{strokes.pop();putBack()}fresh();chips();redraw=true;drawText()};
 stopper($("#run"),()=>{
   if(lost()){if(!has()){say("a,1");setTimeout(centre,500)}else if(onto&&current())order(onto===DOCK?"a,3":"a,1,"+"ABCDEF".indexOf(onto));return}
-  start=pose();ran=[start.slice(0,2)];done=false;
+  start=pose();ran=[start.slice(0,2)];done=no=false;
   if(say(tool==="spot"&&goal===DOCK?"h,"+rmode:tool==="spot"?`g,${rmode},${Math.round(B[0])},${Math.round(B[1])}`:`r,${rmode},`+points().flat().join()))asked=performance.now();drawText()});
 const ICON={save:'<path d="M7 4h10a1 1 0 011 1v15l-6-4.5L6 20V5a1 1 0 011-1z"/>',del:'<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>'};
 // ---- saved lines: hers since she keeps maps, before that the phone's. Points from where she stands, mm ----
@@ -591,7 +623,7 @@ $("#save").onclick=async()=>{
 const standsOk=c=>c===DOCK||!shell()||MapDef.fits(def,def.starts[c],shell());
 function chips(){const c=$("#chips");c.innerHTML="";if(sel!==null&&!routes().some(r=>r.id===sel))putBack();
   const add=(t,on,f,any)=>{const b=document.createElement("button");b.className="chip press"+(on?" on":"");b.textContent=t;b.onclick=()=>{if(!running()||any){f();chips();redraw=true;drawText()}};c.append(b)};
-  const clear=()=>{if(performance.now()-wipe<3000){wipe=0;say("a,0");B=null;strokes=[];sel=null;fresh();trail.length=0;setTimeout(centre,500)}else{wipe=performance.now();setTimeout(chips,3100)}};
+  const clear=()=>{if(wipe>0&&performance.now()-wipe<3000){if(!meant(wipe))return;wipe=0;say("a,0");B=null;strokes=[];sel=null;fresh();trail.length=0;setTimeout(centre,500)}else{wipe=performance.now();setTimeout(chips,3100)}};
   const wiping=performance.now()-wipe<3000&&wipe>0;
   if(lost()&&has()){const st=[...Object.keys(starts()),...(theDock()?[DOCK]:[])];
     if(!byHand||!spotOf(onto)){byHand=false;onto=st.find(standsOk)||st[0]||null}
@@ -608,9 +640,10 @@ function chips(){const c=$("#chips");c.innerHTML="";if(sel!==null&&!routes().som
   if(tool==="line")routes().forEach(r=>add(r.n,sel===r.id,()=>{fresh();centre();if(sel===r.id){putBack();strokes=[]}else{sel=r.id;if(hasDesk())before=before||width;const o=pose();strokes=r.s.map(s=>s.map(p=>abs(p,o)));width=r.w||widthFor(r.s.flat())}}));
   if(tool==="spot"&&has()&&def&&S.dk!==undefined&&(!theDock()||goal===DOCK)){const sure=performance.now()-dockAsk<3000&&dockAsk>0;       // where it is: she stands in it
     add(sure?"Sure? She's in it now":theDock()?"The dock has moved here":"Her dock is here",sure,()=>{
-      if(sure){dockAsk=0;setDock()}else{dockAsk=performance.now();setTimeout(chips,3100)}})}
+      if(sure){if(meant(dockAsk)){dockAsk=0;setDock()}}else{dockAsk=performance.now();setTimeout(chips,3100)}})}
   if(!has())add(wiping?"Sure? Tap again":"New map",wiping,clear)}
 let dockAsk=0;
+const meant=t=>performance.now()-t>=500;                                 // "Sure?" is there since t: sooner than this it's a double tap, not an answer
 async function setDock(){const a=await ask("a,4");if(a.r==="ok"){clean();tell("That's her dock","From now on she can find her way back into it")}else tell("Not saved",WHYNOT[a.r]);chips()}
 const metres=L=>L<995?Math.round(L/10)+" cm":(L/1000).toFixed(1)+" m";
 let wasLost=false,chipsFor="";
@@ -618,7 +651,7 @@ function drawText(){
   if(S&&S.nav!==7)seen7=false;
   if(lost()!==wasLost){wasLost=lost();if(wasLost)near=false;else if(has()){byHand=false;clean()}}
   const now=[wasLost,has(),S&&S.kp,defAt,listLv,linesLv].join();if(now!==chipsFor){chipsFor=now;chips();if(astray())centre()}
-  const go=running(),wait=asked&&performance.now()-asked<4000&&!go&&!done,spot=tool==="spot",have=spot?!!B:strokes.length>0,wild=!spot&&have&&!go&&!ran&&!points();
+  const go=running(),wait=!go&&waiting(),spot=tool==="spot",have=spot?!!B:strokes.length>0,wild=!spot&&have&&!go&&!ran&&!points();
   $("#mname").hidden=!has();text($("#mname span"),def?def.name:"Maps");
   let a,b;
   if(go){asked=0;done=true;[a,b]=words()}
@@ -627,7 +660,7 @@ function drawText(){
   else if(lost()&&has()){a="Where is she?";b=!shell()||!current()?"":!onto?"No start point yet. Draw one on this map first":onto===DOCK?"Push her all the way back into the dock":standsOk(onto)?MapDef.setDown(def,onto,shell()):"She doesn't fit there any more"}
   else if(lost()){a="Where is she?";b="Put her on A, facing the way its arrow points"}
   else if(wait){a=spot?"Finding a way":"Off she goes";b="Hands off"}
-  else if(asked&&!done){a="She didn't start";b=S&&S.scr?OWN:S&&(S.no||S.busy)?"She's busy, or another phone is driving her":(WHY[S&&S.why]||"Try again")}
+  else if(asked&&!done){a="She didn't start";b=S&&S.scr?OWN:no||S&&S.busy?"She's busy, or another phone is driving her":(WHY[S&&S.why]||"Try again")}
   else if(done&&ran){[a,b]=words();
     if(spot&&S.nav===3){a="As close as she can get";b="Something's there, or it's too close to an edge"}
     if(spot&&S.nav===4){a="No way there";b="It's blocked all round on her map, or the desk ends there"}
@@ -636,7 +669,7 @@ function drawText(){
   else if(wild){a="Too many bends";b="Undo, and draw it a bit simpler"}
   else if(spot){a=goal===DOCK?"To the dock":goal?"To "+goal:metres(Math.hypot(B[0]-pose()[0],B[1]-pose()[1]))+" away";b=goal===DOCK?"She looks for the desk's edge there, then backs in":rmode===2?hasDesk()?"Normal speed where she's been and on the desk you drew":"Normal speed only where she's been before":"She goes round everything on her map"}
   else{const L=len(raw());a=`${metres(L)}, about ${Math.round(L/(rmode===1?85:150)+3)} s`;b="She follows your line. Hands off once you start"}
-  if(!link()||!S.on)[a,b]=words();
+  if(cut()||!S.on)[a,b]=words();
   text($("#rbig"),a);text($("#rsub"),b);$("#note").hidden=!!map||have||has()&&(mapVer<0||!S.learn||lost()||!!def&&def.rects.length+def.lines.length>0);text($("#note"),"Her map is empty. It fills up as she drives");
   const r=$("#run");text(r,go?"Stop":lost()?has()&&!onto?"No start point":onto===DOCK?"She's in the dock":"She's on "+(onto||"A"):spot?"Go there":"Run route");r.classList.toggle("stop",go);
   r.disabled=!go&&(!free()||S.st===DRIVE||(lost()?has()&&!(current()&&shell()&&onto&&standsOk(onto)):!have||wait||wild||spot&&!!goal&&!current()));
@@ -690,6 +723,7 @@ function mapRow(m){
     f.onsubmit=e=>{e.preventDefault();if(!moving())rename(m.i)};f.append(i,chip("save","Save",null,"submit"));r.append(f);return r}
   const acts=el("div","acts"),del=chip("delete",asking()?"Sure? Tap again":"Delete",async()=>{
     if(!asking()){sure=performance.now();setTimeout(update,3050);update();return}
+    if(!meant(sure))return;
     sure=0;if(await job("x,"+m.i))openRow=null;update()});
   del.classList.toggle("on",asking());
   acts.append(chip("edit","Edit",()=>edit(m.i)),chip("rename","Rename",()=>{naming=m.n;update();const i=$("#list input");if(i){i.focus();i.select()}}),

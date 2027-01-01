@@ -2,7 +2,7 @@
 // What counts is the map that arrives at the pretend fifi. Where to touch comes from the canvas's data-view (middle, px per mm).
 import fs from "node:fs"; import path from "node:path"; import { fileURLToPath } from "node:url";
 import { start } from "./harness.mjs";
-const { her, got, set, book, wall, sleep, cdp, js, size, shot, touch, mid, tap, txt, check, errors, end } = await start(8125, 9334);
+const { her, got, set, book, wall, sleep, cdp, js, size, shot, touch, mid, calm, tap, txt, check, errors, end } = await start(8125, 9334);
 const M = globalThis.MapDef, SH = [80, 59, 59], str = JSON.stringify;
 
 // #edit and sendMap come from the page once it has the Maps list; until then this stands in for them. The back button is
@@ -33,8 +33,8 @@ const isOpen = () => js(`!!document.querySelector("#esave")`);
 // the map's point on the screen: x up, y left
 const px = async (x, y) => { const [vx, vy, k, l, t, w, h] = await js(`(()=>{const c=document.querySelector("#edit canvas"),b=c.getBoundingClientRect();return[...c.dataset.view.split(",").map(Number),b.left,b.top,b.width,b.height]})()`); return [l + w / 2 - (y - vy) * k, t + h / 2 - (x - vx) * k]; };
 const scale = async () => +(await js(`document.querySelector("#edit canvas").dataset.view`)).split(",")[2];
-const drag = async (a, b, n = 8) => { await touch("touchStart", [a]); for (let i = 1; i <= n; i++) { await sleep(16); await touch("touchMove", [[a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n]]); } await sleep(30); await touch("touchEnd", []); await sleep(120); };
-const poke = async p => { await touch("touchStart", [p]); await sleep(40); await touch("touchEnd", []); await sleep(120); };
+const drag = async (a, b, n = 8) => { await calm(); await touch("touchStart", [a]); for (let i = 1; i <= n; i++) { await sleep(16); await touch("touchMove", [[a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n]]); } await sleep(30); await touch("touchEnd", []); await sleep(120); };
+const poke = async p => { await calm(); await touch("touchStart", [p]); await sleep(40); await touch("touchEnd", []); await sleep(120); };
 const move = async (a, b) => drag(await px(...a), await px(...b));
 const tool = t => tap(`#etools [data-t=${t}]`), rect = r => [r.x0, r.y0, r.x1, r.y1].join();
 const type = async (n, t) => { await js(`document.querySelectorAll("#etype input")[${n}].select(); document.querySelectorAll("#etype input")[${n}].focus()`); await cdp("Input.insertText", { text: t }); };
@@ -202,7 +202,7 @@ await save(); set({ st: 3 }); await sleep(500); set({ st: 1 }); await sleep(500)
 { const m = await save(); check("  then it goes", m.rects.length === 2 && !(await isOpen()) && book().maps[0].rects.length === 2); }
 fresh(plain({ rev: 4 })); await edit(plain({ rev: 3 })); await tool("thing"); await save(); await sleep(200); await shot("old");
 check('"old": asks', await txt("#eask .big") === "Changed on another phone. Save as a new map?" && await isOpen(), await txt("#eask .big"));
-const answer = async n => { const p = await js(`(()=>{const b=document.querySelectorAll("#eask button")[${n}]?.getBoundingClientRect();return b&&[b.x+b.width/2,b.y+b.height/2]})()`); if (p) await poke(p); await sleep(400); };
+const answer = async n => { await calm(); const p = await js(`(()=>{const b=document.querySelectorAll("#eask button")[${n}]?.getBoundingClientRect();return b&&[b.x+b.width/2,b.y+b.height/2]})()`); if (p) await poke(p); await sleep(400); };
 await answer(0); check("  Not now: still there, her map as it was", await isOpen() && book().maps.length === 1 && book().maps[0].rects.length === 1);
 await save(); await sleep(200); await answer(1); check("  Save as new: two maps, two names", !(await isOpen()) && book().maps.length === 2 && book().maps[1].rects.length === 2 && book().maps[0].rects.length === 1 && book().maps[1].name === "Desk 1 2", str(book().maps.map(m => m.name)));
 

@@ -1,6 +1,6 @@
 // Her colour themes on the phone: the list (fills <main id="themes"> of page.html) and the editor for your own ones (<main id="tedit">).
 // Classic script, only Themes is global. When it's called it uses the page's S, T, ws, ask, link, running, words, el, cleanName,
-// slider, stopper, text, open, show and WHYNOT, and its classes. Her side: head/main/themes.c. A theme = a name and a six (theme.js).
+// slider, stopper, text, open, show, swapped, meant, cut and WHYNOT, and its classes. Her side: head/main/themes.c. A theme = a name and a six (theme.js).
 // Themes.open(): the list. update(): her state is new. back(): the phone's own back while the editor is open.
 // While the editor is open she wears what's in it ("t,try"). She drops that by herself 5 s after the last one, so it's said again and again.
 const Themes = (() => {
@@ -20,7 +20,7 @@ const Themes = (() => {
 #tgrid .use b{grid-area:3/2;font-weight:500;font-size:14px}
 #tgrid .more{position:absolute;right:4px;top:0;width:48px;height:48px;padding-bottom:8px;font-weight:600;font-size:20px;color:var(--q)}
 #tgrid .acts{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;padding:12px;border-radius:16px;background:var(--surface)}
-#tgrid .acts .chip{flex:1 1 auto}#tgrid .acts .chip:not(.on){background:var(--bg);color:var(--onBg)}
+#tgrid .acts .chip{flex:1 1 auto;padding:0 12px}#tgrid .acts .chip:not(.on){background:var(--bg);color:var(--onBg)}
 #tgrid input{flex:1;min-width:0;height:44px;padding:0 18px;border:0;border-radius:22px;font:inherit;letter-spacing:inherit;color:var(--onBg);background:var(--bg);-webkit-user-select:text;user-select:text}
 #tgrid .acts.name{flex-wrap:nowrap}#tgrid .acts.name .chip{flex:none}#tgrid input:focus{outline:2px solid var(--accent)}
 #tnote{min-height:30px;flex:none}#themes .bar{margin-top:8px}
@@ -146,10 +146,10 @@ const Themes = (() => {
       f.onsubmit = e => { e.preventDefault(); rename(q.i); }; f.append(i, chip("save", "Save", null, "submit")); return f;
     }
     const e = el("div", "acts"), del = chip("delete", asking() ? "Sure? Tap again" : "Delete", () => {
-      if (asking()) { sure = 0; drop(q.i); } else { sure = now(); setTimeout(update, 3050); update(); } });
+      if (asking()) { if (meant(sure)) { sure = 0; drop(q.i); } } else { sure = now(); setTimeout(update, 3050); update(); } });
     del.classList.toggle("on", asking());
-    e.append(chip("edit", "Edit", () => edit(q.i)), chip("rename", "Rename", () => { naming = q.n; update(); const i = $("#tgrid input"); if (i) { i.focus(); i.select(); } }), del);
-    return e;
+    if (!asking()) e.append(chip("edit", "Edit", () => edit(q.i)), chip("rename", "Rename", () => { naming = q.n; update(); const i = $("#tgrid input"); if (i) { i.focus(); i.select(); } }));
+    e.append(del); return e;                             // asking, it has the row to itself: it stays under the finger, not Rename
   }
   function drawList() {
     if (openRow !== null && own && !own.some(q => q.i === openRow)) { const typing = naming !== null; openRow = naming = null; if (typing) said = { t: "Deleted on another phone", till: now() + 4000 }; }
@@ -166,7 +166,7 @@ const Themes = (() => {
     for (const b of all("#tgrid button,#tnew")) b.disabled = off;
     if (full) $("#tnew").disabled = true;
     const s = $("#tgrid [data-a=save]"); if (s && !(naming || "").trim()) s.disabled = true;
-    text($("#tnote"), !link() ? words()[0] : said && now() < said.till ? said.t : "");
+    text($("#tnote"), cut() ? words()[0] : said && now() < said.till ? said.t : "");
   }
 
   // ---- the editor. o = the theme in it, null = closed ----
@@ -239,7 +239,7 @@ const Themes = (() => {
   }
   function drawEdit() {
     $("#tsave").disabled = o.busy; $("#tedit").classList.toggle("go", running());
-    text($("#tsay"), o.busy ? "Saving" : o.note || (o.gone ? GONE : !link() ? words()[0] : o.kept ? S.th === "own" + o.i ? "Saved" : WORN : ""));
+    text($("#tsay"), o.busy ? "Saving" : running() && cut() ? words()[0] : o.note || (o.gone ? GONE : !link() ? words()[0] : o.kept ? S.th === "own" + o.i ? "Saved" : WORN : ""));
     if (o.k !== null) $("#thex").readOnly = o.busy;
   }
 
@@ -283,8 +283,8 @@ const Themes = (() => {
   function close() { o = null; $("#tedit").replaceChildren(); }
   function drop1() { close(); ask("t,end"); }              // no answer: she drops it by herself
   function question(t, buttons) {
-    $("#task .big").textContent = t; $("#task").hidden = false;
-    $("#task .bar").replaceChildren(...buttons.map(([t, f], i) => el("button", "pill press" + (i ? " main" : ""), t, () => { $("#task").hidden = true; if (f) f(); })));
+    $("#task .big").textContent = t; $("#task").hidden = false; swapped();
+    $("#task .bar").replaceChildren(...buttons.map(([t, f], i) => el("button", "pill press" + (i ? " main" : ""), t, () => { $("#task").hidden = true; swapped(); if (f) f(); })));
   }
   function leave() {
     if (!o || o.busy) return;                            // on its way to her: it closes by itself, or says what's wrong

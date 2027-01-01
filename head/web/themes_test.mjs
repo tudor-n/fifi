@@ -46,13 +46,13 @@ await more("own1", "rename"); set({ themes: [{ i: 4, n: "Mint", c: MINT }] }); a
 const swap = { i: 4, n: "Other", c: SUNSET };
 set({ themes: [{ i: 4, n: "Mint", c: MINT }] }); await sleep(500); await more("own4", "delete"); got.length = 0; set({ late: 250 }); await sleep(300); { const [x, y] = await mid("#tgrid [data-a=delete]"); set({ themes: [swap] }); await touch("touchStart", [[x, y]]); await touch("touchEnd", []); } await sleep(1300); set({ late: 0 }); await sleep(300);
 check("another theme in its place: Delete leaves it", !sent().some(g => g.startsWith("t,del")) && book().themes.length === 1 && await note() === "Changed on another phone. Look again", got, await note());
-for (let i = 0; i < 2; i++) if (await shown("#tgrid [data-a=delete]")) await tap("#tgrid [data-a=delete]"); await sleep(400); check("  asked again for that one: gone", book().themes.length === 0, got);
+for (let i = 0; i < 2; i++) if (await shown("#tgrid [data-a=delete]")) { await tap("#tgrid [data-a=delete]"); await sleep(200); } await sleep(400); check("  asked again for that one: gone", book().themes.length === 0, got);
 set({ themes: [{ i: 4, n: "Mint", c: MINT }] }); await sleep(500); await more("own4", "rename"); await type("#tgrid input", "Mine"); got.length = 0; set({ themes: [swap] }); await sleep(400); await tap("#tgrid [data-a=save]"); await sleep(400);
 check("  Rename leaves it too, what's typed stays", !sent().some(g => g.startsWith("t,save")) && book().themes[0].n === "Other" && await js(`document.querySelector("#tgrid input")?.value`) === "Mine", got, await note());
 set({ th: "own4", themes: [{ i: 1, n: "Sunset", c: SUNSET }, { i: 4, n: "Mint", c: MINT }] }); await js(`document.querySelector("#tclose").click()`); await sleep(300); await tap("#toThemes"); await sleep(400);
 // delete
 set({ themes: [{ i: 1, n: "Sunset", c: SUNSET }, { i: 4, n: "Mint", c: MINT }] }); await sleep(500); got.length = asked.length = 0;
-await more("own4", "delete"); check("delete asks once", sent().length === 0 && await txt("#tgrid [data-a=delete]") === "Sure? Tap again"); await tap("#tgrid [data-a=delete]"); await sleep(300);
+await more("own4", "delete"); check("delete asks once", sent().length === 0 && await txt("#tgrid [data-a=delete]") === "Sure? Tap again"); await sleep(200); await tap("#tgrid [data-a=delete]"); await sleep(300);
 check("  the one in use deleted: back to appy", got.join() === "t,del,4" && her.th === "appy" && await inUse() === "appy" && !(await names()).includes("Mint"), got, her.th, await inUse()); check("  the list is asked for once or twice, not on and on", asked.filter(t => t === "t").length < 12, asked.length);
 await more("own1", "delete"); await sleep(3200); check("  not tapped again: it stays", await txt("#tgrid [data-a=delete]") === "Delete" && book().themes.length === 1); await more("own1");
 set({ refuse: "busy" }); await tap(tile("fifi") + " .use"); await sleep(200); check("refused: it says why", (await note()).startsWith("She's still busy") && await inUse() === "appy", await note()); set({ refuse: null });
@@ -128,7 +128,7 @@ await fresh({ themes: [{ i: 0, n: "Sunset", c: SUNSET }] }); const b = await ano
 await tap("#tnew"); set({ themes: [...book().themes, { i: 3, n: "Theme 1", c: MINT }] }); await sleep(500); check("another phone took the name: the next one", await txt("#tedit .title") === "Theme 2", await txt("#tedit .title")); await tap("#tback"); await sleep(200);
 await b.tap("#toSet"); await b.tap("#toThemes"); await sleep(400); await more("own0", "edit"); await row(0); await type("#thex", "#001122"); await sleep(500);
 check("the other phone's page follows while she tries one", await b.js(`getComputedStyle(document.body).backgroundColor`) === "rgb(0, 17, 34)");
-await b.tap(tile("own0") + " .more"); await b.tap("#tgrid [data-a=delete]"); await b.tap("#tgrid [data-a=delete]"); await sleep(500);
+await b.tap(tile("own0") + " .more"); await b.tap("#tgrid [data-a=delete]"); await sleep(200); await b.tap("#tgrid [data-a=delete]"); await sleep(500);
 check("deleted there while it's open here: words, the editor stays", await js("scr") === "tedit" && await say() === "Deleted on another phone. Save makes it a new one" && await code(0) === "#001122", await say()); await shot("edit-deleted");
 got.length = 0; await tap("#tsave"); await sleep(500); check("  Save: a new one with its name", sent()[0] === `t,save,255,001122${SUNSET.slice(6)},Sunset` && book().themes.some(t => t.n === "Sunset") && await js("scr") === "themes", got);
 await sleep(300); check("  the other phone's list has it", (await b.js(`[...document.querySelectorAll("#tgrid .use span")].map(e=>e.textContent)`)).includes("Sunset"));
