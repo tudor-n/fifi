@@ -16,7 +16,7 @@ static void check(const char *what, bool ok) { printf("%s %s\n", ok ? "ok  " : "
 // ---- her code, fresh after every restart
 #define EACH(X) X(map_init) X(map_feed) X(map_tick) X(map_go) X(map_dock) X(map_stop) X(map_put) X(map_info) X(map_pack_cells) X(map_worth_saving) \
     X(mapdef_pack) X(mapdef_unpack) X(maps_start) X(maps_save) X(maps_use) X(maps_delete) X(maps_copy) X(maps_new_here) X(maps_put) X(maps_put_dock) X(maps_dock_here) \
-    X(maps_list) X(maps_get) X(maps_line_save) X(maps_line_delete) X(maps_lines) X(maps_state) X(maps_tick) X(rec_read) X(rec_write)
+    X(maps_list) X(maps_get) X(maps_row) X(maps_def) X(maps_line) X(maps_line_save) X(maps_line_delete) X(maps_lines) X(maps_state) X(maps_tick) X(rec_read) X(rec_write)
 #define X(f) typeof(&f) f;
 static struct { EACH(X) } h;
 #undef X
@@ -789,6 +789,41 @@ static void lines(void)
     check("  cut short anywhere, or too long", ok && h.maps_line_save(msg, len + 1, &s) == M_BAD && h.maps_line_save(msg, -1, &s) == M_BAD && h.maps_line_save(msg, len, &s) == M_OK);
 }
 
+// ---- for her own screen
+static void screen(void)
+{
+    fresh(); boot(); on();
+    add("One"); add("Gone"); add("Bucătărie");
+    h.maps_delete(2); run(2000);
+    maps_row_t r = h.maps_row(0);
+    check("her screen's rows: the first map", r.there && !strcmp(r.name, "My map") && r.starts == 1 && r.learn && !r.dock);
+    r = h.maps_row(3);
+    check("  after a gap", !h.maps_row(2).there && r.there && !strcmp(r.name, "Bucătărie") && r.starts == 5 && !r.learn && h.maps_row(1).there);
+    check("  none there", !h.maps_row(2).name[0] && !h.maps_row(4).there && !h.maps_row(-1).there && !h.maps_row(MAPS).there);
+    static mapdef_t a;
+    check("a map's shapes, a copy", h.maps_def(3, &a) && !strcmp(a.name, "Bucătărie") && a.n_rect == 2 && a.start[0].y == 581 && !h.maps_def(2, &a) && !h.maps_def(-1, &a) && !h.maps_def(MAPS, &a) && a.n_rect == 2);
+    a.rect[0].x0 = 1234;
+    check("  changing it changes nothing", get(3) && def.rect[0].x0 == -300);
+    mapdef_t d = desk("Docked"); d.has_dock = true; d.dock = (spot_t){1, 2, 3};
+    int i = -1;
+    check("  with a dock, the row says so", save(&d, 255, NULL, 0, &i) == M_OK && h.maps_row(i).dock && h.maps_def(i, &a) && a.has_dock && a.dock.h == 3);
+
+    int s = -1;
+    static int16_t xy[255][2];
+    char nm[49];
+    bool ok = line(255, "To the lamp", 255, &s) == M_OK && s == 0;
+    ok = ok && h.maps_line(0, nm, xy) == 255 && !strcmp(nm, "To the lamp");
+    check("a saved line there and back", ok && !memcmp(xy, msg + 4 + 11 + 1, 4 * 255));
+    const char *big = "\U0001F600\U0001F600\U0001F600\U0001F600\U0001F600\U0001F600\U0001F600\U0001F600\U0001F600\U0001F600\U0001F600\U0001F600";
+    ok = line(11, big, 2, &s) == M_OK && h.maps_line(11, nm, xy) == 2 && !strcmp(nm, big) && !memcmp(xy, msg + 4 + 48 + 1, 8);
+    check("  in the last place, with the longest name", ok);
+    check("  none there", !h.maps_line(1, nm, xy) && !h.maps_line(12, nm, xy) && !h.maps_line(-1, nm, xy));
+    h.maps_line_delete(0);
+    check("  a deleted one is gone", !h.maps_line(0, nm, xy));
+    quiet(); boot(); on();
+    check("  there after a restart", h.maps_line(11, nm, xy) == 2 && h.maps_row(i).dock);
+}
+
 // ---- anything in any order, with failing writes, trips in between and restarts
 static unsigned seed = 7;
 static int rnd(int n) { seed = seed * 1103515245 + 12345; return (seed >> 16) % n; }
@@ -877,6 +912,7 @@ int main(int argc, char **argv)
     waiting();
     just_ended();
     lines();
+    screen();
     storm();
     check("never: flash outside map_task, while she moves, below 0x10000 or with a lock held; locks in one order", !broken && !fake_old_touched);
     printf(bad ? "%d FAILED\n" : "all ok\n", bad);
