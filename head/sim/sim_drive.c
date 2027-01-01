@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "../main/screens.h"
+#include "../main/settings.h"
 #include "../main/sheets.h"
 #include "../main/step.h"
 #include "../main/touch.h"
@@ -235,6 +236,23 @@ static void closing(void)
     fresh(); check("opened again: nothing left over", empty() && line(IDLE_TEXT));
 }
 
+// left alone she sleeps (screens.c): not while she's about to go or drives, and then the sticks are free again
+static void sleeping(void)
+{
+    const settings_t was = settings_get();
+    settings_sleep(true); settings_wait(1);
+    fresh(); run(58500); tap(UP); bool up = true; for (int i = 0; i < 1500; i += 5) { run(5); up &= is_open(); }
+    check("just before she'd fall asleep a tap: she waits, goes, stays awake", up && went(STEP_FWD, 100) && !stops);
+    body.state = ST_DRIVE; body.speed = 100; cmds = stops = 0; for (int i = 0; i < 70000; i += 50) { run(50); up &= is_open(); } check("  not during a step, however long", up && !stops && !cmds);
+    moving(); ends(STEP_DONE, 0); left_alone(); run(55000); check("  after it: not yet", is_open());
+    stops = cmds = 0; run(8000); check("  alone for a minute: asleep, the screen closed, the sticks let go", face_now() == FACE_ASLEEP && light == 10 && !held && !real_held() && stops && !line(IDLE_TEXT));
+    go.n = cmds = stops = 0; tap(UP); run(2500); check("a touch where an arrow was only wakes her", face_now() == FACE_IDLE && !go.n && !held && sent(CMD_TOUCH) == 1 && cmds == 1);
+    tap(240, 240); tap(240, 240); run(500); tap(240, 188); run(500); check("  then the menu and Drive as ever", is_open() && line(IDLE_TEXT) && !go.n);
+    tap(UP); tap(UP); run(300); fingers = 1; pt.x = 470; pt.y = 200; run(70000); check("a finger that stays on her: awake, she doesn't go", is_open() && !go.n); fingers = 0; run(100);
+    settings_wait(3); fresh(); run(121000); check("3 minutes set: the arrows close after 2 as before", face_now() == FACE_IDLE && !held); run(60500); check("  asleep a minute later", face_now() == FACE_ASLEEP);
+    screens_command("auto"); settings_sleep(was.sleep); settings_wait(was.wait); tap(240, 240); run(1000);
+}
+
 // ---- the real step.c and a body after remote.py's rc(): what really moves her, and what she says then ----
 static struct { int t, s, m, cmds; bool neutral, edge; int64_t heard, quiet, beat, mute, deaf; float v, w, x, h, way; int edge_at; } P;     // edge_at: mm, 0 = none
 static void beat(int64_t t) { body.x = P.x; body.h = P.h * 10; body.speed = P.v; body.answers = true; P.beat = t; step_feed(&body); }
@@ -315,7 +333,7 @@ static void with_the_real_step(void)
 }
 void sim_drive(void)
 {
-    adding_up(); the_second(); stopping(); taking_over(); no_taps(); words(); closing(); with_the_real_step();
+    adding_up(); the_second(); stopping(); taking_over(); no_taps(); sleeping(); words(); closing(); with_the_real_step();
     for (int i = 0; i < THEME_N; i++) {
         theme_t t; char f[40];
         snprintf(f, sizeof f, "theme %s", theme_at(i, &t)); screens_command(f);

@@ -449,7 +449,7 @@ static esp_err_t h_ws(httpd_req_t *r)
     if (ws_maps(r, s, big, &e)) return e;
     // "p" = just tell me; "d,throttle,steering,mode" (mode + 4 = safety off, + 8 * n = n * 20 mm/s); "s" = stop; "r,mode,x,y,x,y,..." in mm, from where she stands;
     // "g,mode,x,y" = find your own way there (map); "h,mode" = into the dock; "m" = what she has seen of the map, please (binary answer);
-    // "v,0..100,0|1" = volume (1 = say it, not while she moves); "b,10..100" = brightness. Any phone may set both
+    // "v,0..100,0|1" = volume (1 = say it, not while she moves); "b,10..100" = brightness; "z,0|1" = sleep when left alone, "zm,1..20" = after so many minutes. Any phone may set them
     int me = httpd_req_to_sockfd(r);
     bool mine = driver == me || now - driver_at > 1500000, refused = false;
     int a, b, c;
@@ -489,6 +489,8 @@ static esp_err_t h_ws(httpd_req_t *r)
         refused = !mine || moving() || !map_dock(s[2] - '0');
     else if (s[0] == 'v' && sscanf(s, "v,%d,%d", &a, &b) == 2 && a >= 0 && a <= 100 && (b == 0 || b == 1)) settings_volume(a, b && !moving());
     else if (s[0] == 'b' && sscanf(s, "b,%d", &a) == 1 && a >= 10 && a <= 100) settings_light(a);
+    else if (!strcmp(s, "z,0") || !strcmp(s, "z,1")) settings_sleep(s[2] == '1');
+    else if (s[0] == 'z' && sscanf(s, "zm,%d%c", &a, &(char){0}) == 1 && a >= 1 && a <= WAIT_MAX) settings_wait(a);
     body_t k = link_body();
     map_info_t i = map_info();
     settings_t set = settings_get();
@@ -496,10 +498,10 @@ static esp_err_t h_ws(httpd_req_t *r)
     int n = snprintf(s, sizeof s,
                      "{\"on\":%d,\"st\":%d,\"f\":%d,\"mv\":%d,\"pc\":%d,\"x\":%d,\"y\":%d,\"h\":%d,\"v\":%d,\"fr\":%d,\"l\":%d,\"r\":%d,"
                      "\"why\":%d,\"tof\":%d,\"busy\":%d,\"no\":%d,\"th\":\"%s\","
-                     "\"lost\":%d,\"nav\":%d,\"tr\":%d,\"bx\":%d,\"by\":%d,\"ver\":%u,\"vol\":%d,\"li\":%d,"
+                     "\"lost\":%d,\"nav\":%d,\"tr\":%d,\"bx\":%d,\"by\":%d,\"ver\":%u,\"vol\":%d,\"li\":%d,\"nap\":%d,\"nm\":%d,"
                      "\"map\":%d,\"rev\":%u,\"lv\":%u,\"learn\":%d,\"kp\":%d,\"sv\":%d,\"dk\":%d,\"td\":%d,\"scr\":%d}",
                      k.online, k.state, face_now(), k.mv, k.mv > 3000 ? battery_percent() : -1, i.x, i.y, i.h, k.speed, k.front, k.left, k.right,
-                     k.why, k.flags & 1, !mine, refused, theme_name(), i.lost, i.nav, i.tries, i.bx, i.by, i.ver, set.volume, set.light,
+                     k.why, k.flags & 1, !mine, refused, theme_name(), i.lost, i.nav, i.tries, i.bx, i.by, i.ver, set.volume, set.light, set.sleep, set.wait,
                      m.cur, m.rev, m.lv, m.learn, i.lost && i.same_ok, m.unsaved, i.has_dock, i.to_dock, step_held());
     return ws_send(r, HTTPD_WS_TYPE_TEXT, s, n);
 }

@@ -12,6 +12,7 @@ void swipe(int x, int y, int dx, int dy);
 extern int fingers;                         // by hand: set these, then run()
 extern lv_point_t pt;
 extern int64_t us;                          // the clock
+extern int light;                           // the backlight, %
 void shot(const char *name);                // OUTDIR/name.ppm
 void check(const char *what, bool ok);
 lv_obj_t *find(lv_obj_t *o, const char *text);  // the label saying exactly that, in o or below

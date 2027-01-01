@@ -74,9 +74,11 @@ static esp_err_t httpd_ws_recv_frame(httpd_req_t *r, httpd_ws_frame_t *f, size_t
 }
 static esp_err_t httpd_ws_send_frame(httpd_req_t *r, httpd_ws_frame_t *f) { memcpy(r->out, f->payload, f->len); r->out[f->len] = 0; return ESP_OK; }
 static bool moving(void) { return link_moving(link_body()); }
-settings_t settings_get(void) { return (settings_t){100, 100}; }
+settings_t settings_get(void) { return (settings_t){100, 100, 1, 3}; }
 void settings_volume(int p, bool s) { }
 void settings_light(int p) { }
+void settings_sleep(bool on) { }
+void settings_wait(int m) { }
 maps_r maps_save(const uint8_t *in, int len, int *i) { return M_BAD; }
 maps_r maps_line_save(const uint8_t *in, int len, int *s) { return M_BAD; }
 maps_r maps_use(int i) { return M_BAD; }

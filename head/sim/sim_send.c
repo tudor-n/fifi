@@ -8,6 +8,7 @@
 #include "../main/maps.h"
 #include "../main/mapview.h"
 #include "../main/screens.h"
+#include "../main/settings.h"
 #include "../main/sheets.h"
 
 // ---- the fakes ----
@@ -335,6 +336,21 @@ static void docks(void)
 }
 // ---- the lists ----
 static bool row(const char *t, int i) { lv_area_t a; return area(t, &a) && a.x1 == 16 && a.x2 == 463 && a.y1 == 84 + 97 * i && a.y2 == 171 + 97 * i; }
+static void sleeping(void)                          // left alone (screens.c): not on a trip
+{
+    const settings_t was = settings_get();
+    settings_sleep(true); settings_wait(1);
+    reset(); to_a(); run(70000); check("sent off, she thinks for over a minute: awake", went.n == 1 && mapi.nav == NAV_GOING && face_now() != FACE_ASLEEP && reads("Finding a way. Hands off"));
+    moves(); cmds = 0; run(70000); check("  on her way: awake", face_now() != FACE_ASLEEP && !cmds);
+    body.waiting = true; run(70000); check("  touched, she waits there: awake", face_now() != FACE_ASLEEP); body.waiting = false;
+    mapi.nav = NAV_GOING; body.state = ST_IDLE; run(70000); check("  she thinks about the next way: awake", face_now() != FACE_ASLEEP);
+    moves(); ends(ST_IDLE, 10, NAV_THERE); run(50000); check("  there: not yet", face_now() != FACE_ASLEEP); run(13000); check("  then asleep", face_now() == FACE_ASLEEP && light == 10);
+    tap(240, 240); reset(); open_it(); tap_mm(-100, 0, 0, 0); run(300); bool ready = reads("Go"); run(62000);
+    check("a spot picked, left alone: asleep, her map closed", ready && face_now() == FACE_ASLEEP && !reads("Go") && !reads("To A") && mapi.nav == NAV_NONE && !went.n);
+    cmds = 0; tap(GO); run(2000); check("a touch where Go was only wakes her", face_now() == FACE_IDLE && !went.n && !line.n && cmds == 1 && sent(CMD_TOUCH) == 1);
+    reset(); open_it(); mapi.lost = true; run(300); run(62000); puts_ = 0; tap(GO); run(1500); check("  the same where She's here was", !puts_ && !went.n && face_now() == FACE_IDLE);
+    screens_command("auto"); settings_sleep(was.sleep); settings_wait(was.wait); run(500);
+}
 static void lists(void)
 {
     char t[49];
@@ -440,7 +456,7 @@ static void poor(void)
 }
 void sim_send(void)
 {
-    spots(); pictures(); endings(); lost(); docks(); lists(); routes(); poor();
+    spots(); pictures(); endings(); lost(); docks(); sleeping(); lists(); routes(); poor();
     static const char *N[THEME_N] = {"appy", "appy-mono", "fifi", "fifi-black", "system"};
     for (int i = THEME_N - 1; i >= 0; i--) {
         char f[40];
