@@ -32,6 +32,7 @@ void *t_alloc(size_t n);
 void t_free(void *p);
 #define heap_caps_malloc(n, c) t_alloc(n)
 #define heap_caps_calloc(n, s, c) t_alloc((size_t)(n) * (s))
+#define heap_caps_free(p) t_free(p)
 #define free(p) t_free(p)
 
 typedef int esp_err_t, nvs_handle_t;
@@ -45,8 +46,13 @@ static inline esp_err_t nvs_flash_init(void) { return 0; }
 #define nvs_close(h) (void)(h)
 #define nvs_get_str(h, k, s, n) ((void)(n), -1)
 #define nvs_set_str(h, k, s) (-1)
+#ifdef REAL_BLOB                          // bridge/her.c keeps them
+esp_err_t nvs_get_blob(nvs_handle_t h, const char *key, void *b, size_t *n);
+esp_err_t nvs_set_blob(nvs_handle_t h, const char *key, const void *b, size_t n);
+#else
 #define nvs_get_blob(h, k, b, n) ((void)(b), (void)(n), -1)
 #define nvs_set_blob(h, k, b, n) ((void)(b), (void)(n), -1)
+#endif
 esp_err_t nvs_get_u8(nvs_handle_t h, const char *key, uint8_t *v);
 esp_err_t nvs_set_u8(nvs_handle_t h, const char *key, uint8_t v);
 esp_err_t nvs_commit(nvs_handle_t h);

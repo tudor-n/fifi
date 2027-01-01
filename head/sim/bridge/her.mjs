@@ -18,7 +18,7 @@ const tell = (type, phone, data) => new Promise(done => {       // -> [type, byt
 export const ask = async (s = "?") => JSON.parse((await tell(9, 0, Buffer.from(s)))[1]);
 export const off = () => new Promise(done => { her.on("exit", done); tell(9, 0, Buffer.from("off")); });
 
-const file = { "/": ["page.html", "text/html; charset=utf-8"], "/font": ["inter.woff2", "font/woff2"], "/font2": ["grotesk.woff", "font/woff"], "/mapdef.js": ["mapdef.js", "text/javascript"], "/editor.js": ["editor.js", "text/javascript"] };
+const file = { "/": ["page.html", "text/html; charset=utf-8"], "/font": ["inter.woff2", "font/woff2"], "/font2": ["grotesk.woff", "font/woff"], "/mapdef.js": ["mapdef.js", "text/javascript"], "/editor.js": ["editor.js", "text/javascript"], "/load.js": ["load.js", "text/javascript"] };
 const server = http.createServer((q, r) => { const f = file[q.url]; if (!f) { r.writeHead(404).end(); return; } r.writeHead(200, { "Content-Type": f[1] }).end(fs.readFileSync(path.join(web, f[0]))); });
 server.on("upgrade", (q, s) => {
   if (!her) { s.destroy(); return; }

@@ -121,6 +121,7 @@ svg.i{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke
     <button class="gear press" id="toSet" aria-label="Settings"><svg class="i" viewBox="0 0 24 24"><path d="M19.0 10.1L21.9 10.4L21.9 13.6L19.0 13.9L18.2 15.6L20.1 17.9L17.9 20.1L15.6 18.2L13.9 19.0L13.6 21.9L10.4 21.9L10.1 19.0L8.4 18.2L6.1 20.1L3.9 17.9L5.8 15.6L5.0 13.9L2.1 13.6L2.1 10.4L5.0 10.1L5.8 8.4L3.9 6.1L6.1 3.9L8.4 5.8L10.1 5.0L10.4 2.1L13.6 2.1L13.9 5.0L15.6 5.8L17.9 3.9L20.1 6.1L18.2 8.4Z"/><circle cx="12" cy="12" r="3"/></svg></button></div></div>
   <svg class="face" viewBox="60 90 360 300" aria-hidden="true"></svg>
   <div class="words" aria-live="polite"><div class="big" id="hbig">Looking for her</div><div class="sub" id="hsub"></div></div>
+  <button class="press" id="toLoad"><span>In her</span><b></b></button>
   <div class="bar"><button class="pill press" id="toDraw">Send her</button><button class="pill main press" id="toDrive">Drive</button>
     <button class="pill stop press" id="hstop" hidden>Stop</button></div>
 </main>
@@ -161,6 +162,8 @@ svg.i{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke
 
 <main class="scr" id="edit" hidden></main>
 
+<main class="scr" id="load" hidden></main>
+
 <main class="scr" id="settings" hidden>
   <div class="head"><span class="title">Settings</span><button class="link" id="sclose">Close</button></div>
   <div class="lbl"><span>Volume</span><b id="volv"></b></div>
@@ -176,6 +179,7 @@ svg.i{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke
 
 <script src="/mapdef.js"></script>
 <script src="/editor.js"></script>
+<script src="/load.js"></script>
 <script>
 "use strict";
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
@@ -267,19 +271,20 @@ function update(){
   const mv=live&&running();
   $("#hstop").hidden=$("#sstop").hidden=!mv;$("#toDraw").hidden=$("#toDrive").hidden=mv;$("#toDraw").disabled=$("#toDrive").disabled=!free();
   if(scr==="drive")driveText();if(scr==="draw")drawText();if(scr==="maps")mapsText();if(scr==="settings")setText();
+  Load.update();
 }
 setInterval(()=>{if(!link())update()},400);
 setInterval(()=>{const n=performance.now();if(S&&S.ver!==mapVer&&["drive","draw","maps"].includes(scr)&&n-mapAsked>400){mapAsked=n;say("m")}else if(n-sent>=190)say("p")},50);
 
 // ---- screens ----
-function show(n){scr=n;said=null;for(const k of["home","drive","draw","maps","edit","settings"])$("#"+k).hidden=k!==n;redraw=true;fit();update()}
+function show(n){scr=n;said=null;for(const k of["home","drive","draw","maps","edit","settings","load"])$("#"+k).hidden=k!==n;redraw=true;fit();update()}
 function open(n){history.pushState(n,"");show(n)}
 addEventListener("popstate",e=>{release();
   if(scr==="edit"&&editing){
     if(Editor.changed()){history.pushState("edit","");Editor.leave();return}
     editing=false;Editor.close();show("maps");return}
   if(e.state==="edit"){history.back();return}                            // forward: what was drawn there is gone
-  show(["draw","maps"].includes(e.state)?e.state:"home")});
+  show(["draw","maps","load"].includes(e.state)?e.state:"home")});
 $("#toDrive").onclick=()=>{trail.length=0;armed=false;setMode(1);setSafe(true);open("drive");
   const r=document.documentElement.requestFullscreen;if(r&&matchMedia("(pointer:coarse)").matches)r.call(document.documentElement).then(()=>screen.orientation.lock("landscape")).catch(()=>{})};
 $("#toDraw").onclick=()=>{near=false;open("draw");centre();chips()};

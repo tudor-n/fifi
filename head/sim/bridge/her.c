@@ -10,6 +10,7 @@
 #include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
+#include "load.h"
 #include "map.h"
 #include "maps.h"
 #include "settings.h"
@@ -23,6 +24,9 @@ void t_unlock(SemaphoreHandle_t m) {}
 void *t_alloc(size_t n) { return calloc(1, n); }
 void t_free(void *p) { free(p); }
 static int nvs_map = -1;
+static struct { uint32_t n; uint8_t b[4000]; } blob;            // what's in her
+esp_err_t nvs_get_blob(nvs_handle_t n, const char *key, void *b, size_t *len) { if (!blob.n || *len < blob.n) return ESP_FAIL; memcpy(b, blob.b, *len = blob.n); return ESP_OK; }
+esp_err_t nvs_set_blob(nvs_handle_t n, const char *key, const void *b, size_t len) { if (len > sizeof blob.b) return ESP_FAIL; memcpy(blob.b, b, blob.n = len); return ESP_OK; }
 esp_err_t nvs_get_u8(nvs_handle_t n, const char *key, uint8_t *v) { if (strcmp(key, "map") || nvs_map < 0) return ESP_FAIL; *v = nvs_map; return ESP_OK; }
 esp_err_t nvs_set_u8(nvs_handle_t n, const char *key, uint8_t v) { if (!strcmp(key, "map")) nvs_map = v; return ESP_OK; }
 esp_err_t nvs_commit(nvs_handle_t n) { return ESP_OK; }
@@ -115,14 +119,14 @@ static void ask(const char *s, const char *file)
                        at.x, at.y, at.h, i.x, i.y, i.h, i.lost, i.nav, m.cur, body.state, edges, fell, m.unsaved));
     if (strcmp(s, "off")) return;
     FILE *f = fopen(file, "wb");
-    exit(!f || !fwrite(fake_flash, FAKE_SIZE, 1, f) || !fwrite(&nvs_map, sizeof nvs_map, 1, f) || fclose(f));
+    exit(!f || !fwrite(fake_flash, FAKE_SIZE, 1, f) || !fwrite(&nvs_map, sizeof nvs_map, 1, f) || !fwrite(&blob, sizeof blob, 1, f) || fclose(f));
 }
 int main(int argc, char **argv)
 {
     static uint8_t in[65536], h[4];
     fake_reset(); srandom(time(NULL)); setvbuf(stdin, NULL, _IONBF, 0);
     FILE *f = argc > 1 ? fopen(argv[1], "rb") : NULL;
-    if (f) { if (!fread(fake_flash, FAKE_SIZE, 1, f) || !fread(&nvs_map, sizeof nvs_map, 1, f)) return 1; fclose(f); }
+    if (f) { if (!fread(fake_flash, FAKE_SIZE, 1, f) || !fread(&nvs_map, sizeof nvs_map, 1, f) || !fread(&blob, sizeof blob, 1, f)) return 1; fclose(f); }
     else {                                          // no file yet: the older firmware's map, 60 x 60 cm of desk round 0, 0
         uint8_t *m = fake_flash + 8; int16_t q[4] = {-15, -15, 30, 30};
         memcpy(m, "M\1", 2); memcpy(m + 2, q, 8); memset(m + 10, 0x55, 225); m[235] = 0;
@@ -130,7 +134,7 @@ int main(int argc, char **argv)
     }
     (void)ws_check;                                 // ws_test.c has that one
     if (argc < 2 || !map_init()) return 1;
-    maps_start();
+    maps_start(); load_start();
     for (int64_t t = esp_timer_get_time(), n = 0;;) {
         struct pollfd p = {0, POLLIN, 0};
         if (poll(&p, 1, 5) > 0) {
@@ -145,7 +149,7 @@ int main(int argc, char **argv)
         for (; esp_timer_get_time() - t > 10000; t += 10000) {
             step(.01);
             if (++n % 5 == 0) map_feed(&body);
-            if (n % 10 == 0) { map_tick(); maps_tick(); }
+            if (n % 10 == 0) { map_tick(); maps_tick(); load_tick(); }
         }
     }
 }

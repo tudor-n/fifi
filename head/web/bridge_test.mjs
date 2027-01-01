@@ -47,5 +47,16 @@ await tap("#mclose"); await use("More 1"); await ask("at 0 500 0"); await tap("#
 while ((await ask()).sv) await sleep(200);
 await off(); await sleep(300); on(); await till("link()&&def&&S.lost", 8000); await sleep(400); s = await ask();
 check("  off and on: she asks, and can't be sent anywhere", s.lost && s.xyh.join() === "0,0,0" && await txt("#rbig") === "Where is she?" && await txt("#rsub") === "Put her on A, facing the way its arrow points", s, await txt("#rbig"));
+// what's in her: the page and load.c, two phones, off and on
+await js(`history.back()`); await till(`scr==="home"`); await till(`$("#toLoad b").textContent==="Nothing"`); await js(`$("#toLoad").click()`); await till(`scr==="load"&&$$("#lput button").length===3`);
+const inHer = () => js(`$$("#lthings .row .top>div").length?[...$$("#lthings .row .top>div")].map(d=>[...d.children].map(c=>c.textContent).join("|")).join():""`);
+const press = (w, t) => js(`[...$$("${w} button")].find(b=>b.textContent===${JSON.stringify(t)}).click()`), rows = n => till(`$$("#lthings .row").length===${n}`);
+const type = (w, t) => js(`{const i=$("${w}");i.value=${JSON.stringify(t)};i.dispatchEvent(new Event("input"));i.form.requestSubmit()}`);
+await press("#lput", "+ Drink"); await rows(1); await sleep(300); await press("#lput", "+ Tool"); await rows(2); check("in her: a drink and a tool", await inHer() === "Drink,Tool", await inHer());
+await sleep(300); await press("#lthings", "Name"); await type("#lthings input", "Țuică, rece"); await till(`!$("#lthings input")`); await sleep(300); check("  a name with a comma and accents", await inHer() === "Țuică, rece|Drink,Tool", await inHer());
+await type("#lnew", "Cable"); check("  a new preset", await till(`$$("#lput button").length===4`)); await sleep(300); await type("#lnew", "cable"); check("  not twice", await till(`$("#lnote").textContent==="That one's there already"`));
+check("  the other phone sees it", await till(`$("#toLoad b").textContent==="Țuică, rece, Tool"`, 3000, b.js), await b.txt("#toLoad b"));
+await sleep(1500); await off(); await sleep(300); on(); await till("link()", 8000); await sleep(800); check("  off and on: still in her", await inHer() === "Țuică, rece|Drink,Tool" && await js(`$$("#lput button").length`) === 4, await inHer());
+await press("#lthings", "Take out"); await rows(1); check("  taken out", await inHer() === "Tool", await inHer());
 check("no page errors", errors.length === 0, errors);
 await end();

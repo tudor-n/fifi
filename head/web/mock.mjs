@@ -102,10 +102,24 @@ function saveLine(b) {
   lines = [...lines.filter(l => l.slot !== slot), { ...d, slot }];
   changed(); return { r: "ok", i: slot };
 }
+// ---- what's in her, as load.c keeps it. Tests change it by hand and count her.ld up ----
+export const load = { things: [], presets: ["Drink", "Tool", "Snack"] }; let nextId = 40; her.ld = 5;
+function inHer(t) {
+  if (t === "l") return structuredClone(load);
+  const [, k, a] = t.match(/^l([xnp+-]),(.+)$/s) ?? [], done = r => { if (r) her.ld++; return r ? ok : no("bad"); };
+  const same = p => p.toLowerCase() === a.toLowerCase(), i = load.things.findIndex(q => q.id === parseInt(a));
+  if (k === "x") return done(i >= 0 && load.things.splice(i, 1));
+  if (k === "n") { const name = a.slice(a.indexOf(",") + 1); return done(i >= 0 && (name || load.things[i].kind) && ((load.things[i].name = name), true)); }
+  if (k === "p") return load.things.length >= 8 ? no("full") : done(load.things.push({ id: nextId++, name: "", kind: a }));
+  if (k === "+") return load.presets.length >= 6 ? no("full") : done(!load.presets.some(same) && load.presets.push(a));
+  if (k === "-") { const j = load.presets.findIndex(same); return done(j >= 0 && load.presets.splice(j, 1)); }
+  return no("bad");
+}
 // -> the answer, or nothing for "her state"
 function answer(t) {
   if (typeof t !== "string") return t[0] === 68 ? saveMap(t) : t[0] === 82 ? saveLine(t) : no("bad");
   let q;
+  if (t[0] === "l") return inHer(t);
   if (t === "n") return { maps: maps.map(m => ({ i: m.i, n: m.name, a: m.learn, s: Object.keys(m.starts).length, k: learned(m) })), cur, lv: her.lv, sh: SH };
   if ((q = t.match(/^n,(\d+)$/))) return find(+q[1]) ? Buffer.from(M.pack(find(+q[1]))) : no("bad");
   if (t === "k") return Buffer.concat([Buffer.from([76, 1, lines.length]), ...lines.map(l => M.packLine(l.slot, l.name, l.points).subarray(2))]);
@@ -154,6 +168,7 @@ setInterval(() => {
 }, 20);
 const file = { "/": ["page.html", "text/html; charset=utf-8"], "/font": ["inter.woff2", "font/woff2"], "/font2": ["grotesk.woff", "font/woff"],
   "/mapdef.js": ["mapdef.js", "text/javascript; charset=utf-8"], "/editor.js": ["editor.js", "text/javascript; charset=utf-8"],
+  "/load.js": ["load.js", "text/javascript; charset=utf-8"],
   "/packed": ["page.html.gz", "text/html; charset=utf-8", "gzip"] };                 // as her display serves it (pack.sh)
 export const server = http.createServer((q, r) => { const f = file[q.url]; if (!f) { r.writeHead(404).end(); return; } r.writeHead(200, { "Content-Type": f[1], ...(f[2] && { "Content-Encoding": f[2] }) }).end(fs.readFileSync(path.join(dir, f[0]))); });
 server.on("upgrade", (q, s) => {
@@ -175,7 +190,7 @@ server.on("upgrade", (q, s) => {
       const m = b.subarray(p, p + 4), data = Buffer.from(b.subarray(p + 4, p + 4 + n).map((x, i) => x ^ m[i % 4])); b = b.subarray(p + 4 + n);
       if (op === 8) { s.end(); return; } if (op !== 1 && op !== 2) continue;
       const t = op === 1 ? data.toString() : data;
-      if (t !== "p" && t !== "m") (op === 1 && /^(n(,|$)|k$)/.test(t) ? asked : got).push(t);
+      if (t !== "p" && t !== "m") (op === 1 && /^(n(,|$)|k$|l$)/.test(t) ? asked : got).push(t);
       her.no = 0;
       let a;
       if (op === 2) a = answer(t);
