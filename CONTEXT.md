@@ -4,12 +4,14 @@ _Last updated: 28 Nov 2026 (Pico bring-up: MicroPython, IMU, battery ADC, both m
 
 ## 0. START HERE — state on 27 Nov 2026
 
-**1 Jan 2027: WHAT'S IN HER (fi2.7.0). NOT on her yet, tried only on the PC.** She has fi2.6.0; try that first. Only the display (`head`) changed, nothing in `firmware/`.
+**1 Jan 2027: WHAT'S IN HER (fi2.7.0). On her since 2 Jan 00:37, not tried by hand yet.** Only the display (`head`) changed, nothing in `firmware/`.
 - **Two fingers held on her face** = "In me": tap a preset to put one in, tap a thing to take it out. Presets Drink, Tool, Snack to begin with. Status has "Carrying". Names, and adding or removing presets: on the phone, row "In her" on its home screen.
 - **Appy** reads it at `GET /appy/state` and changes it with `POST /appy/load` (`docs/APPY_LINK.md`). Appy's own side isn't made yet.
 - She can't feel any of it, she knows what she's told. At most 8 things, 6 presets, names of 16 letters. Kept in flash (NVS "load"), saved only while she stands; the last 20 changes are gone when she's switched off.
 - **Code:** `head/main/load.c` (the list), `screen_load.c`, `appy.c`, `net.c` (`l...` messages), `head/web/load.js`. **Tests:** `head/sim/run.sh DIR` (now also `load.sh`, `appy.sh`), `node head/web/load_page_test.mjs DIR`, and `bridge_test.mjs` has a part on it.
 - **To try first on her:** two fingers open it and one finger still winks; a touch while she drives still stops her; put one in, switch off and on, still there; then the phone.
+
+**On her since 2 Jan 00:37: fi2.7.0 (display c0615c44847ce966, Pico unchanged): fi2.6.0 plus what's in her. Starts up fine, 40 KB free memory, maps kept.** Before it: fi2.6.0 (12b514e6a0374f84), `tools/fifi.py head-rollback` goes back to it.
 
 **1 Jan 2027: SHE WAS OPENED, both jobs done.**
 - **New front caster arms are on** (owner), the caster stays clear of the Pico when pushed fully up. Still to do, next to her: a slow run on the flat desk, one mat climb (springs ~25 % stiffer, calculated; stuck there = file the strips to 4.8 mm wide), then the plain out-and-back docking.
