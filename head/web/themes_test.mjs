@@ -144,6 +144,8 @@ const go = async () => { set({ x: 0, y: 0, h: 0, why: 0 }); await js(`say("r,1,0
 check("she stands: no Stop", !(await shown("#themes [data-stop]"))); await go(); await shot("list-stop"); check("on a route: Stop on the list", await shown("#themes [data-stop]")); got.length = 0; await tap("#themes [data-stop]"); check("  a tap stops her", got.includes("s") && her.st === 1, got);
 await more("own0", "edit"); await row(0); const [, y0] = await mid("#tfield"); await type("#thex", "#FF0000"); await js("document.activeElement.blur()"); await go(); await shot("edit-stop");
 check("in the editor too, in its own red, and the field stays where it is", await shown("#tedit [data-stop]") && await red("#tedit [data-stop]") === "rgb(196, 37, 28)" && (await mid("#tfield"))[1] === y0, await red("#tedit [data-stop]"));
+{ const n = async s => { const { result } = await cdp("Runtime.evaluate", { expression: `document.querySelector(${JSON.stringify(s)})` }); return (await cdp("DOMDebugger.getEventListeners", { objectId: result.objectId })).listeners.filter(l => l.type === "touchstart").length; };
+  const a = await n("#themes [data-stop]"), b = await n("#tedit [data-stop]"); check("  every Stop listens once, however often the editor was opened", a === 1 && b === 1, a, b); }
 check("  a thin ring gives it a shape on its own red", /rgb\(255, 255, 255\).*inset/.test(await js(`getComputedStyle(document.querySelector("#tedit [data-stop]")).boxShadow`)), await js(`getComputedStyle(document.querySelector("#tedit [data-stop]")).boxShadow`));
 await js(`say("s")`); await sleep(500);
 for (const [what, s] of [["the field", "#tfield"], ["the hue bar", "#thue"]]) {

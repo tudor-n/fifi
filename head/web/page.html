@@ -267,7 +267,7 @@ function update(){
   drawFace(live?S.f:13,scr==="drive"?-34*steer/100:0);
   battery($("#batt"));battery($("#dbatt"));
   const[a,b]=words();text($("#hbig"),a);text($("#hsub"),b);
-  const mv=live&&running();
+  const mv=live&&running();if(link()){if(wasOn&&!mv)halted=now;wasOn=mv}
   $("#hstop").hidden=$("#sstop").hidden=!mv;$("#toDraw").hidden=$("#toDrive").hidden=mv;$("#toDraw").disabled=$("#toDrive").disabled=!free();
   if(scr==="drive")driveText();if(scr==="draw")drawText();if(scr==="maps")mapsText();if(scr==="settings")setText();if(scr==="themes"||scr==="tedit")Themes.update();
 }
@@ -291,11 +291,14 @@ const back=()=>{if(document.fullscreenElement)document.exitFullscreen().catch(()
 $("#dx").onclick=back;$("#dclose").onclick=back;$("#mclose").onclick=back;$("#sclose").onclick=back;
 $("#toSet").onclick=()=>open("settings");$("#toThemes").onclick=()=>Themes.open();
 // every Stop: at the touch, also a second finger's (that one makes no click), and the click only from the keyboard. go: what the button
-// does while she isn't on her way. The touch makes no click at all: what takes Stop's place under the finger isn't pressed
+// does while she isn't on her way. The touch makes no click at all: what takes Stop's place under the finger isn't pressed.
+// For 0.8 s after she stopped, or after the last Stop, a tap is still meant for Stop (a double tap, or she stopped by herself just before)
+let wasOn=false,halted=-1e9;
 function stopper(b,go){let held=false;
-  b.onpointerdown=e=>{held=!e.button&&(!go||running());if(held)say("s")};
+  const stop=()=>!go||running()||performance.now()-halted<800,halt=()=>{halted=performance.now();say("s")};
+  b.onpointerdown=e=>{held=!e.button&&stop();if(held)halt()};
   b.addEventListener("touchstart",e=>{if(held)e.preventDefault()},{passive:false});
-  b.onclick=e=>{if(held&&e.detail)held=false;else if(!go||running())say("s");else go()}}
+  b.onclick=e=>{if(held&&e.detail)held=false;else if(stop())halt();else go()}}
 stopper($("#hstop"));stopper($("#sstop"));
 
 // ---- sliders: the bar is filled "base" at min. set() gets what the finger or the arrow keys pick, end() the lift ----

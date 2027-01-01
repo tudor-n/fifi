@@ -183,7 +183,7 @@ const Themes = (() => {
     openRow = naming = null;
     o = { i, name: q ? q.n : freeName(), six, start: pack(six), base: pack(six), hsv: six.map(c => toHsv(c, [0, 0])), k: null, told: null, at: 0, note: "" };
     $("#tedit").innerHTML = EDIT; shown = -1;              // her face is drawn into the new picture too
-    $("#tback").onclick = leave; $("#tsave").onclick = save; stops();
+    $("#tback").onclick = leave; $("#tsave").onclick = save; stopper($("#tedit [data-stop]"));
     for (const b of all("#trows .part")) b.onclick = () => part(+b.dataset.k);
     open("tedit"); paint(); wear(o);
   }
@@ -292,10 +292,9 @@ const Themes = (() => {
     if (changed()) question("Leave without saving?", [["Leave", out], ["Stay"]]); else out();
   }
 
-  const stops = () => { for (const b of all("[data-stop]")) stopper(b); };
   function update() {
     if (!["themes", "tedit"].includes(scr)) return;
-    if (scr === "themes" && !$("#tgrid")) { $("#themes").innerHTML = LIST; $("#tclose").onclick = () => history.back(); $("#tnew").onclick = () => edit(null); stops(); }
+    if (scr === "themes" && !$("#tgrid")) { $("#themes").innerHTML = LIST; $("#tclose").onclick = () => history.back(); $("#tnew").onclick = () => edit(null); stopper($("#themes [data-stop]")); }
     if (link() && (!ownTv.includes(S.tv) || ws !== ownWs) && !reading && now() > again) read().then(update);
     for (const b of all("[data-stop]")) b.hidden = !running();
     if (scr === "themes") drawList(); else if (o) drawEdit();
