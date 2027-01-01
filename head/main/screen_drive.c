@@ -23,7 +23,8 @@ static const struct { int16_t x, y; int8_t px, py; uint8_t dir, by; int16_t most
     {16, 232, -1, 0, STEP_RIGHT, 45, 180, "180\xC2\xB0 is the most"},         // left and right as you see them, standing in front of her
     {344, 232, 1, 0, STEP_LEFT, 45, 180, "180\xC2\xB0 is the most"},
 };
-static const char *const START = "Tap, then hands off", *const NO_BODY = "Her body doesn't answer", *const NO_TOUCH = "My screen doesn't feel touches";
+static const char *const START = "Tap, then hands off", *const NO_BODY = "Her body doesn't answer", *const NO_TOUCH = "My screen doesn't feel touches",
+    *const NOT_ON = "She didn't go on. Try again";
 
 static lv_obj_t *v_btn[5], *v_num, *v_unit, *v_line;
 static int arrow, sum;      // cm or degrees, 0 = nothing tapped. Stays while she drives it
@@ -32,6 +33,7 @@ static bool dim;            // the arrows, as drawn
 static const char *note;    // the line while nothing else is to be said
 static int64_t last;        // ms: a finger was here
 static bool finger;         // there was one since the last tick, however short: the second starts when it's gone
+static bool many;           // more than one finger since it landed: somebody takes hold of her
 static int64_t ended = -OURS;       // ms: the last step was over
 static int64_t now_ms(void) { return esp_timer_get_time() / 1000; }
 
@@ -56,6 +58,7 @@ static void draw_mark(lv_event_t *e)        // an arrow's head, or the cross
         lv_draw_line(lv_event_get_layer(e), &d);
     }
 }
+static bool low(void) { body_t b = link_body(); return b.online && b.state == ST_LOWBATT; }
 // something moves her or is about to, other than the end of our own step
 static bool others(body_t b, int64_t now)
 {
@@ -90,23 +93,27 @@ static void follow(int64_t now)             // is the step over?
     going = false;
     ended = now;
     sum = 0;
-    note = s.what == STEP_TOUCHED ? "Stopped" : s.what == STEP_BLOCKED ? why_text(s.why) : s.what == STEP_LOST ? s.why ? NO_TOUCH : NO_BODY : START;
+    note = s.what == STEP_TOUCHED ? "Stopped" : s.what == STEP_BLOCKED ? why_text(s.why) : s.what == STEP_LOST ? s.why ? NO_TOUCH : link_body().online ? NOT_ON : NO_BODY : START;
 }
 static void set_off(void)
 {
     if (step_go(A[arrow].dir, sum * (A[arrow].px ? 1 : 10))) { going = true; return; }
-    body_t b = link_body();                 // why not: step_go()'s own reasons
     sum = 0;
-    note = !b.online ? NO_BODY : b.state == ST_LOWBATT ? why_text(6) : link_moving(b) || map_info().nav == NAV_GOING || b.state == ST_BOOT || b.state == ST_UPDATE ? "She's busy. Try again" : NO_TOUCH;
+    note = !link_body().online ? NO_BODY : low() ? why_text(6) : !touch_alive() ? NO_TOUCH : "She's busy. Try again";
 }
 
 static void drive_tap(int i, lv_point_t p)
 {
     (void)p;
+    last = now_ms();
+    if (many) return;
     if (i == CROSS) {
         if (!sum) { sheet_close(); return; }
         sum = 0;
         note = START;
+    } else if (i >= 0 && low()) {
+        sum = 0;
+        note = why_text(6);
     } else if (i >= 0) {
         if (i != arrow) sum = 0;
         arrow = i;
@@ -114,13 +121,13 @@ static void drive_tap(int i, lv_point_t p)
         if (more) sum += A[i].by;
         note = more ? START : A[i].enough;
     }
-    last = now_ms();
     show();
 }
 static bool drive_touch(void)
 {
     int64_t now = last = now_ms();
     finger = true;
+    many = touch_fingers() > 1;
     if (step_info().what == STEP_ON) {      // first of all
         step_stop();
         link_pause();
@@ -131,13 +138,13 @@ static bool drive_touch(void)
     follow(now);
     body_t b = link_body();
     bool late = now - ended < LATE;
+    // (the speed may be an old one while she says "fi?": then a tap is taken for one more stop)
     if (others(b, now) || (link_moving(b) && (late || b.speed || link_steer()))) return false;      // the frame stops her
-    if (!late && !link_moving(b)) return false;             // she stands: a tap as on any screen
-    // the Pico still listens to sticks that are let go. The frame would take that for driving and this finger for a stop
+    // the Pico still listens to sticks that are let go: the frame would take that for driving and this finger for a stop. Nothing goes
+    // to her: it'd take the place of why she stopped, and she hears no knocks there
+    if (link_moving(b)) { touch_taps(); return true; }
+    if (!late) return false;                // she stands: a tap as on any screen
     link_send(CMD_TOUCH, 0);
-    lv_point_t p;
-    lv_indev_get_point(lv_indev_active(), &p);
-    if (!late) drive_tap(hit(p), p);
     return true;
 }
 static void drive_tick(void)
@@ -145,9 +152,11 @@ static void drive_tick(void)
     int64_t now = now_ms();
     follow(now);
     if (!going && others(link_body(), now)) sum = 0;
-    bool down = touch_fingers();
-    if (down || finger) last = now;
-    finger = down;
+    if (note == NOT_ON && !link_body().online) note = NO_BODY;      // it was her body: known only now
+    int n = touch_fingers();
+    many |= n > 1;
+    if (n || finger) last = now;
+    finger = n;
     if (sum && !going && now - last >= WAIT) set_off();
     if (now - last > UNTOUCHED) { sheet_close(); return; }
     show();
@@ -165,9 +174,9 @@ static void drive_open(void)
     lv_obj_t *s = sheet_new(&SCREEN_DRIVE, FACE_MENU);
     map_blind(false);
     step_hold(true);
-    going = dim = finger = false;
+    going = dim = finger = many = false;
     sum = 0;
-    note = START;
+    note = low() ? why_text(6) : START;
     last = now_ms();
     for (int i = 0; i < 5; i++) {
         v_btn[i] = i == CROSS ? box(s, 16, 16, 72, 72, 16, TH.surface) : box(s, A[i].x, A[i].y, 120, 96, 16, TH.surface);
