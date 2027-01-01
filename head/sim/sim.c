@@ -304,6 +304,7 @@ int main(int c, char **v)
     tap(200, 240); tap(200, 240); run(900); check("double tap, Pico alive = menu", face_now() == FACE_MENU); shot("menu");
     tap(240, 60); run(500); check("tap her eyes closes it", face_now() == FACE_IDLE); body = (body_t){0}; run(300);
     swipe(240, 400, 0, -250); run(900); check("swipe up = status", face_now() == FACE_STATUS); shot("status-offline");
+    check("status: her version in the corner", find(lv_screen_active(), "fi2.5.7"));
     body = (body_t){.online = true, .state = ST_IDLE, .mv = 8000}; run(900); shot("status-online"); body = (body_t){0};
     swipe(240, 100, 0, 250); run(500); check("swipe down closes it", face_now() == FACE_IDLE);
     swipe(240, 400, 0, -250); run(500); tap(250, 40); run(900); shot("themes-appy");          // third tab
