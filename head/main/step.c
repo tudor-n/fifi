@@ -2,6 +2,7 @@
 #include "map.h"
 #include "touch.h"
 #include <math.h>
+#include <stdlib.h>
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 
@@ -19,6 +20,7 @@ enum { W_NONE, W_LEFT, W_RIGHT, W_FRONT, W_STUCK, W_LIFTED, W_BATTERY, W_SENSOR,
 #define LEAD_DEG 1.2f
 #define SILENT (300 * MS)       // no heartbeat = over. From half of that on the sticks are let go: she stands by then
 #define WAIT (1000 * MS)        // to get going
+#define NOWHERE (1500 * MS)     // in DRIVE and her place stays the same: nothing at her back would stop her
 #define ROLL (300 * MS)         // after a step until her heartbeat says she stands
 #define OURS (3000 * MS)        // after a step the Pico stays in DRIVE for 1.5 s, and for as long as it talks
 
@@ -29,11 +31,13 @@ static int64_t ended = -OURS;
 // the step that's on. Everything under mux, link_drive() too: whatever step_feed() was about to send, a stop comes after it
 static struct {
     int dir, amount, last;      // last: heading, 0.1 deg
-    int64_t t0, beat, wait, limit;      // wait: since when she should be getting going
+    int64_t t0, beat, heard, wait, limit;       // heard: the last good read. wait: since when she should be getting going
+    int64_t went; int wx, wy, wh;       // her place changed last, and where that was
     float x, y, co, si, done;
     uint8_t why0, thing;        // why she stood there before. A thing ahead, seen once
     bool old, stale;            // the DRIVE she's in is still the last step's; so is its why
     bool drove;                 // seen in DRIVE for this step
+    bool letting;               // zeros still, no stick sent yet
 } s;
 
 static bool turning(void) { return s.dir >= STEP_LEFT; }
@@ -49,11 +53,12 @@ static void over(uint8_t what, uint8_t why)
     ended = esp_timer_get_time();
     link_drive(0, 0, 255);
 }
+static int turn(int from, int to) { int d = to - from; return d > 1800 ? d - 3600 : d < -1800 ? d + 3600 : d; }
+static void here(const body_t *b, int64_t now) { s.went = now; s.wx = b->x; s.wy = b->y; s.wh = b->h; }
 static void measure(const body_t *b)
 {
     if (turning()) {
-        int d = b->h - s.last;
-        d += d > 1800 ? -3600 : d < -1800 ? 3600 : 0;
+        int d = turn(s.last, b->h);
         s.last = b->h;
         s.done += (s.dir == STEP_LEFT ? d : -d) / 10.0f;
     } else s.done = ((b->x - s.x) * s.co + (b->y - s.y) * s.si) * (s.dir == STEP_FWD ? 1 : -1);
@@ -61,22 +66,29 @@ static void measure(const body_t *b)
 }
 static void feed(const body_t *b, bool news, bool touch, int64_t now)
 {
-    bool drive = b->state == ST_DRIVE, letting_go = now - s.t0 < LET_GO;
+    bool drive = b->state == ST_DRIVE;
+    // a gap that's over now: by her own 300 ms rule she stands already, and the next stick would set her off again. Before DRIVE her
+    // heartbeat may be silent for longer, she's only getting ready: there WAIT is the limit, not SILENT. Good reads may never be missing
+    bool gap = now - s.heard > SILENT || (news && !s.letting && (s.drove || s.old) && now - s.beat > SILENT);
+    if (b->answers) s.heard = now;
     if (news) s.beat = now;
-    if (letting_go) from_here(b); else measure(b);
+    // in the last step's DRIVE she may still be saying something and read nothing: her next heartbeat says she has seen the zeros
+    if (s.letting && now - s.t0 >= LET_GO && (news || !s.old)) { s.letting = false; s.wait = now; }
+    if (s.letting) from_here(b); else measure(b);
     bool moved = s.done >= (turning() ? 2 : 3);
     if (!touch) { over(STEP_LOST, W_TOUCH); return; }           // no finger could stop her any more
-    if (!b->online || (drive && now - s.beat > SILENT)) { over(STEP_LOST, W_NONE); return; }
+    if (gap || !b->online || (drive && !s.letting && now - s.beat > SILENT)) { over(STEP_LOST, W_NONE); return; }
     if (b->state == ST_LOWBATT) { over(STEP_BLOCKED, W_BATTERY); return; }
 
-    if (s.old && moved) { s.old = false; s.drove = true; }
+    if (s.old && moved) { s.old = false; s.drove = true; here(b, now); }
     if (s.old && !drive) { s.old = s.stale = false; s.wait = now; }     // the last step's DRIVE ran out, she'll listen again in ~0.6 s
-    if (drive && !s.old && !s.drove) { s.drove = true; s.wait = now; }
+    if (drive && !s.old && !s.drove) { s.drove = true; s.wait = now; here(b, now); }
     if (drive && b->why != s.why0) s.stale = false;
     if (!drive && s.drove) { over(b->why && b->state == ST_STOPPED ? STEP_BLOCKED : STEP_LOST, b->state == ST_STOPPED ? b->why : W_NONE); return; }
     uint8_t why = drive && !s.stale ? b->why : W_NONE;
     bool thing = why == W_FRONT || why == W_LTHING || why == W_RTHING;
-    if (thing && s.thing != why) s.thing = why;                 // the Pico also says so for a moment as she sets off: twice in a row counts
+    // the Pico also says so for a moment as she sets off: two heartbeats in a row count
+    if (thing && (!news || s.thing != why)) { if (news) s.thing = why; }
     else if ((why >= W_LEFT && why <= W_TOUCH) || (why >= W_HELP && why <= W_RODD)) { over(STEP_BLOCKED, why); return; }
     else if (!thing) s.thing = W_NONE;
 
@@ -87,12 +99,13 @@ static void feed(const body_t *b, bool news, bool touch, int64_t now)
         over(w ? STEP_BLOCKED : STEP_LOST, w);
         return;
     }
-    if (now - s.t0 > s.limit) { over(STEP_BLOCKED, W_STUCK); return; }
+    if (abs(b->x - s.wx) + abs(b->y - s.wy) >= 3 || abs(turn(s.wh, b->h)) >= 20) here(b, now);      // any change: in her own stuck check she wiggles
+    if (now - s.t0 > s.limit || (s.drove && now - s.went > NOWHERE)) { over(STEP_BLOCKED, W_STUCK); return; }
     float left = s.amount - s.done;
-    if (!letting_go && left <= (turning() ? LEAD_DEG : LEAD_MM)) { over(STEP_DONE, W_NONE); return; }
+    if (!s.letting && left <= (turning() ? LEAD_DEG : LEAD_MM)) { over(STEP_DONE, W_NONE); return; }
 
     int k = lroundf(STICK_MIN + (100 - STICK_MIN) * fminf(1, left / (turning() ? EASE_DEG : EASE_MM)));
-    if (letting_go || (drive && now - s.beat > SILENT / 2)) k = 0;
+    if (s.letting || (drive && now - s.beat > SILENT / 2)) k = 0;
     link_drive(s.dir == STEP_FWD ? k : s.dir == STEP_BACK ? -k : 0, s.dir == STEP_LEFT ? -k : s.dir == STEP_RIGHT ? k : 0, 1);
 }
 
@@ -108,10 +121,10 @@ bool step_go(int dir, int amount)
     bool ok = info.what != STEP_ON && b.online && (ours || !link_moving(b)) && b.state != ST_LOWBATT && b.state != ST_BOOT && b.state != ST_UPDATE;
     if (ok) {
         s.dir = dir; s.amount = amount;
-        s.t0 = s.beat = s.wait = now;
+        s.t0 = s.beat = s.heard = s.wait = now;
         s.limit = 3000 * MS + 2 * amount * 1000 * MS / (turning() ? CRAWL_TURN : CRAWL);
         s.why0 = b.why; s.thing = W_NONE;
-        s.old = s.stale = ours; s.drove = false;
+        s.old = s.stale = ours; s.drove = false; s.letting = true;
         from_here(&b);
         info = (step_t){STEP_ON, W_NONE, 0};
     }

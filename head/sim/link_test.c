@@ -64,11 +64,17 @@ static uint32_t esp_rom_crc32_le(uint32_t c, const uint8_t *d, uint32_t n) { whi
 // ---- the fake Pico: 256 bytes, 0xF1 = it's her. It takes a command only when the test says so
 static uint8_t mem[256] = {0xF1};
 static bool dead, hung;                 // dead = reads fail; hung = reads fine, the heartbeat stands
-static int fail_next, tries, enters, sent_n, seq_seen;
+static int fail_next, fail_stick, tries, enters, sent_n, seq_seen, sticks_n;    // fail_stick: so many stick messages aren't taken
+static void (*meanwhile)(void);         // another task, while a stick message is on the wire
 static int64_t tried_at;
 static uint8_t sent_cmd[64], sent_arg[64];      // every command written, once each
 static int i2c_master_transmit(void *d, const uint8_t *w, int n, int ms)
 {
+    if (w[0] == 24) {
+        if (meanwhile) { void (*f)(void) = meanwhile; meanwhile = NULL; f(); }
+        if (fail_stick && fail_stick--) return 1;
+        sticks_n++;
+    }
     memcpy(mem + w[0], w + 1, n - 1);
     if (w[0] == 18 && mem[18] != seq_seen) { seq_seen = mem[18]; sent_cmd[sent_n % 64] = mem[16]; sent_arg[sent_n++ % 64] = mem[17]; }
     if (w[0] == 20) enters++;
@@ -94,7 +100,10 @@ static bool moving(void) { return link_moving(link_body()); }
 static bool moving_all(int ms) { bool ok = moving(); for (; ms > 0; ms -= 5) { run(5); ok = ok && moving(); } return ok; }
 static void next_read(void) { int n = tries; while (tries == n) run(1); }
 static void take(void) { mem[8] = mem[18]; }
-static void settle(void) { dead = hung = false; fail_next = 0; mem[1] = 1; mem[3] = ST_IDLE; for (int i = 0; i < 50; i++) { take(); run(100); } }
+static void settle(void) { dead = hung = false; fail_next = fail_stick = 0; mem[1] = 1; mem[3] = ST_IDLE; for (int i = 0; i < 50; i++) { take(); run(100); } }
+static bool stick(int thr, int st, int mode) { return (int8_t)mem[25] == thr && (int8_t)mem[26] == st && mem[27] == mode && (mem[24] ^ mem[25] ^ mem[26] ^ mem[27] ^ 0x5A) == mem[28]; }
+static void drive_on(void) { link_drive(70, 0, 1); }
+static void stop_now(void) { link_drive(0, 0, 255); }
 static const int16_t XY[2][2] = {{0, 0}, {300, 0}};
 static void start_of(int c) { if (c == CMD_PATH) link_path(XY, 2, 1); else link_send(c, 1); }
 
@@ -163,6 +172,20 @@ int main(void)
     }
     settle(); mem[3] = ST_ROUTE; mem[1] = 129; run(200); sent_n = 0; link_pause(); run(100); take(); dead = true; run(100); mem[1] = 1; link_pause(); run(100); dead = false; run(200); take(); run(100);
     check("taken but the ack unread: the next press still goes", sent_n == 2 && sent_cmd[1] == CMD_PAUSE);
+    // the sticks: an old one is never passed on, a stop (255) waits until it's written
+    settle(); link_drive(60, -20, 1); run(60); check("a stick is passed on", stick(60, -20, 1));
+    sticks_n = 0; run(500); check("  once", sticks_n == 0);
+    fail_next = 1; link_drive(50, 0, 1); next_read(); run(200); check("  not after a bad read", stick(60, -20, 1) && !sticks_n);
+    fail_stick = 1; link_drive(50, 0, 1); run(200); check("  nor after a failed write", stick(60, -20, 1) && !sticks_n);
+    settle(); link_drive(100, 0, 1); run(60); sticks_n = 0; fail_next = 1; stop_now(); next_read(); run(1); check("a stop in a round with a bad read: not through yet", stick(100, 0, 1));
+    next_read(); run(1); check("  the next round has it", stick(0, 0, 255)); run(1000); check("  once", sticks_n == 1);
+    settle(); link_drive(100, 0, 1); run(60); sticks_n = 0; dead = true; stop_now(); run(900); dead = false; run(60); check("a stop, nothing read for 0.9 s: written as she's back", stick(0, 0, 255)); run(1000); check("  once", sticks_n == 1);
+    settle(); link_drive(100, 0, 1); run(60); sticks_n = 0; fail_stick = 3; stop_now(); run(60); ok = stick(100, 0, 1); run(200); check("a stop, three writes fail: the fourth counts", ok && stick(0, 0, 255) && sticks_n == 1);
+    settle(); link_drive(100, 0, 1); run(60); sticks_n = 0; dead = true; stop_now(); run(100); link_drive(40, 0, 1); dead = false; run(60); ok = stick(40, 0, 1); run(1000); check("a newer stick replaces a waiting stop", ok && stick(40, 0, 1) && sticks_n == 1);
+    settle(); sticks_n = 0; meanwhile = drive_on; stop_now(); run(200); check("a stick pushed while the stop is written: both, in order", stick(70, 0, 1) && sticks_n == 2);
+    settle(); sticks_n = 0; meanwhile = stop_now; link_drive(60, 0, 1); run(200); check("a stop while a stick is written: both, in order", stick(0, 0, 255) && sticks_n == 2);
+    settle(); sticks_n = 0; fail_stick = 1; meanwhile = stop_now; link_drive(60, 0, 1); run(200); check("  the stick's write fails: the stop is written", stick(0, 0, 255) && sticks_n == 1);
+    settle(); link_drive(100, 0, 1); run(60); sent_n = 0; fail_next = 1; stop_now(); link_send(CMD_STOP, 0); run(200); check("a phone's Stop (255 + STOP), a bad read: both arrive", stick(0, 0, 255) && sent_n == 1 && sent_cmd[0] == CMD_STOP);
     // volume and the updater
     settle(); link_volume(40, false); run(100); check("a volume change is written", mem[254] == 40 && mem[255] == (40 ^ 0x5A));
     mem[3] = ST_UPDATE; run(100); link_volume(20, false); run(1500); check("  not to the updater", mem[254] == 40);

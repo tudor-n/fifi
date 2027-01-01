@@ -82,10 +82,11 @@ static void task(void *arg)
         if (good) { body.waiting = m[1] >> 7; body.state = m[3]; body.mood = m[4]; body.mv = m[5] | m[6] << 8; body.flags = m[7]; body.why = m[9];
             body.x = m[10] | m[11] << 8; body.y = m[12] | m[13] << 8; body.h = m[14] | m[15] << 8;
             body.speed = (int8_t)m[19] * 4; body.front = m[29]; body.left = m[30]; body.right = m[31]; }
-        bool steer = drv.fresh && good && now - drv.at < 150000;      // never pass on an old one
+        bool stop = drv.mode == 255;                    // waits until it's written, however long: a lost one and she goes on
+        bool steer = drv.fresh && good && (stop || now - drv.at < 150000);      // never pass on an old stick
         uint8_t f[6] = {24, 0, drv.t, drv.s, drv.mode, 0};
         bool driving = now - drv.at < 1000000;
-        drv.fresh = false;
+        if (!stop) drv.fresh = false;
         uint8_t v = vol.pct | (now < vol.say ? 128 : 0);
         portEXIT_CRITICAL(&mux);
         if (news && m[3] != ST_UPDATE) { body_t c = link_body(); map_feed(&c); }
@@ -93,7 +94,11 @@ static void task(void *arg)
         if (steer) {
             f[1] = m[24] + 1;
             f[5] = f[1] ^ f[2] ^ f[3] ^ f[4] ^ 0x5A;
-            i2c_master_transmit(dev, f, 6, 20);
+            if (i2c_master_transmit(dev, f, 6, 20) == ESP_OK && stop) {
+                portENTER_CRITICAL(&mux);
+                if (drv.mode == 255) drv.fresh = false;         // else a newer stick came meanwhile: that one goes next
+                portEXIT_CRITICAL(&mux);
+            }
         }
         // a start given up on still waits in her memory: blank it, or she sets off when she gets to it
         if (scrub && good) {
