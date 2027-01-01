@@ -153,7 +153,7 @@ setInterval(() => {
   if (her.why === 1) put(edge + 5, her.y + 62, 3);
 }, 20);
 const file = { "/": ["page.html", "text/html; charset=utf-8"], "/font": ["inter.woff2", "font/woff2"], "/font2": ["grotesk.woff", "font/woff"],
-  "/mapdef.js": ["mapdef.js", "text/javascript; charset=utf-8"], "/editor.js": ["editor.js", "text/javascript; charset=utf-8"],
+  "/mapdef.js": ["mapdef.js", "text/javascript; charset=utf-8"], "/theme.js": ["theme.js", "text/javascript; charset=utf-8"], "/editor.js": ["editor.js", "text/javascript; charset=utf-8"],
   "/packed": ["page.html.gz", "text/html; charset=utf-8", "gzip"] };                 // as her display serves it (pack.sh)
 export const server = http.createServer((q, r) => { const f = file[q.url]; if (!f) { r.writeHead(404).end(); return; } r.writeHead(200, { "Content-Type": f[1], ...(f[2] && { "Content-Encoding": f[2] }) }).end(fs.readFileSync(path.join(dir, f[0]))); });
 server.on("upgrade", (q, s) => {

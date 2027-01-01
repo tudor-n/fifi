@@ -3,6 +3,7 @@
 #pragma once
 #include <stdbool.h>
 #include "lvgl.h"
+#include "theme.h"
 
 typedef enum {
     FACE_IDLE, FACE_HAPPY, FACE_DRIVING, FACE_TURN_L, FACE_TURN_R, FACE_EDGE, FACE_LIFT, FACE_ARRIVED, FACE_LOVE,
@@ -11,13 +12,6 @@ typedef enum {
     FACE_MENU = FACE_COUNT, FACE_STATUS, FACE_DELIVERY, FACE_NONE,      // small eyes on top of the touch screens
     FACE_ALL
 } face_t;
-
-typedef struct { uint32_t bg, eye, muted, accent, caution, surface, primary, on_primary, ok; } theme_t;
-extern theme_t TH;                          // colours in use
-bool theme_set(const char *name);           // "appy" (the design's default), "appy-mono", "fifi", "fifi-black", "system"
-const char *theme_name(void);
-#define THEME_N 5
-const char *theme_at(int i, theme_t *t);    // number i: its id and colours
 
 void face_create(lv_obj_t *screen);         // display locked, as for everything here
 void face_set(face_t f);                    // stays until changed
