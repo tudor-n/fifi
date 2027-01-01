@@ -574,7 +574,9 @@ static void tick(lv_timer_t *t)
     uint8_t set = settings_get().light;
     if (busy || set != light) touched = now;        // a new brightness is shown, not dimmed away
     light = set;
-    touch_backlight(now - touched > 60000 ? LV_MIN(30, set) : set);
+    int p = now - touched > 60000 ? LV_MIN(30, set) : set;
+    touch_backlight(p);
+    battery_light(p);
 }
 
 void screens_create(lv_obj_t *scr)

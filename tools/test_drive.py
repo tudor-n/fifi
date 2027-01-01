@@ -4,7 +4,7 @@ from sim_fifi import *
 import sim_fifi
 S = 8.0            # she's listening by then
 go([], 10); check("boot: says fifi, idle", clips() == ["fifi"] and M[3] == hl.IDLE, clips(), M[3])
-beats = M[2]; check("battery reported", abs(struct.unpack_from("<H", M, 5)[0] - 7965) < 60, struct.unpack_from("<H", M, 5)[0])
+beats = M[2]; check("battery reported", abs(struct.unpack_from("<H", M, 5)[0] - 8071) < 30, struct.unpack_from("<H", M, 5)[0])
 go(sticks(S, S + 3, 100, 0), S + 6)
 top = max(q[4] for q in W.trail); check("sticks forward, crawl", 85 < top < 140 and 230 < W.x < 320 and abs(W.y) < 12 and abs(W.h) < 4, "top %.0f x %.0f y %.1f h %.1f" % (top, W.x, W.y, W.h))
 check("driving is silent, back to idle", clips() == ["fifi"] and M[3] == hl.IDLE, clips())

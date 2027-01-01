@@ -23,14 +23,14 @@ class HeadLink:
             updater.boot()
 
     def status(self, state=None, mood=None, vbat=None, flags=None):
-        """Update what the head sees. vbat = Pico reading in V (real = x 1.048)."""
+        """Update what the head sees. vbat = Pico reading in V (real = x 1.062, by meter 1 Jan)."""
         m = self.mem
         if state is not None:
             m[3] = state
         if mood is not None:
             m[4] = mood
         if vbat is not None:
-            struct.pack_into("<H", m, 5, int(vbat * 1048))
+            struct.pack_into("<H", m, 5, int(vbat * 1062))
         if flags is not None:
             m[7] = flags
         m[2] = (m[2] + 1) & 255

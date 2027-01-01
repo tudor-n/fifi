@@ -16,4 +16,4 @@ while time.ticks_diff(time.ticks_ms(), t0) < SECONDS * 1000:
         n += 1
         print("%5.1f s  command %d, argument %d" % (time.ticks_diff(time.ticks_ms(), t0) / 1000, c[0], c[1]))
     time.sleep_ms(50)
-print("done: %d commands, battery %.2f V" % (n, v * 1.048))
+print("done: %d commands, battery %.2f V" % (n, v * 1.062))

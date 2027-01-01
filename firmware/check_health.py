@@ -14,7 +14,7 @@ except NameError:
 
 v = sum(ADC(26).read_u16() for _ in range(16)) / 16 * 3.3 / 65535 * 147 / 47
 print("1. battery: %.2f V Pico = ~%.2f V real (%.2f V/cell)%s"
-      % (v, v * 1.048, v * 1.048 / 2, "   <-- switch OFF? (back-feed reading)" if v < 6.0 else ""))
+      % (v, v * 1.062, v * 1.062 / 2, "   <-- switch OFF? (back-feed reading)" if v < 6.0 else ""))
 
 imu = fifi.Imu()
 who = imu.i2c.readfrom_mem(fifi.IMU_ADDR, 0x75, 1)[0]

@@ -494,7 +494,7 @@ class Remote:
             return False
         self.batt_t = now
         v = f.vbat()
-        struct.pack_into("<H", self.m, 5, int(v * 1048))
+        struct.pack_into("<H", self.m, 5, int(v * 1062))
         self.lows = self.lows + 1 if v < fifi.MIN_VBAT_REST else 0
         return self.lows == 3
 
