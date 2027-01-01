@@ -28,6 +28,7 @@ static const char *const START = "Tap, then hands off", *const NO_BODY = "Her bo
 
 static lv_obj_t *v_btn[5], *v_num, *v_unit, *v_line;
 static int arrow, sum;      // cm or degrees, 0 = nothing tapped. Stays while she drives it
+static unsigned stops;      // step_stops() as last seen: one more (a phone's Stop) and what's tapped is over
 static bool going;          // the step is on, as far as this screen has seen
 static bool dim;            // the arrows, as drawn
 static const char *note;    // the line while nothing else is to be said
@@ -95,9 +96,18 @@ static void follow(int64_t now)             // is the step over?
     sum = 0;
     note = s.what == STEP_TOUCHED ? "Stopped" : s.what == STEP_BLOCKED ? why_text(s.why) : s.what == STEP_LOST ? s.why ? NO_TOUCH : link_body().online ? NOT_ON : NO_BODY : START;
 }
+static bool stopped(void)                   // before it set off
+{
+    unsigned n = step_stops();
+    bool gone = sum && !going && n != stops;
+    stops = n;
+    if (gone) { sum = 0; note = "Stopped"; }
+    return gone;
+}
 static void set_off(void)
 {
-    if (step_go(A[arrow].dir, sum * (A[arrow].px ? 1 : 10))) { going = true; return; }
+    if (step_go(A[arrow].dir, sum * (A[arrow].px ? 1 : 10), stops)) { going = true; return; }
+    if (stopped()) return;      // just now
     sum = 0;
     note = !link_body().online ? NO_BODY : low() ? why_text(6) : !touch_alive() ? NO_TOUCH : "She's busy. Try again";
 }
@@ -116,6 +126,7 @@ static void drive_tap(int i, lv_point_t p)
         note = why_text(6);
     } else if (i >= 0) {
         if (i != arrow) sum = 0;
+        stopped();
         arrow = i;
         bool more = sum + A[i].by <= A[i].most;
         if (more) sum += A[i].by;
@@ -152,6 +163,7 @@ static void drive_tick(void)
     int64_t now = now_ms();
     follow(now);
     if (!going && others(link_body(), now)) sum = 0;
+    stopped();
     if (note == NOT_ON && !link_body().online) note = NO_BODY;      // it was her body: known only now
     int n = touch_fingers();
     many |= n > 1;

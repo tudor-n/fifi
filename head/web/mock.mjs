@@ -159,7 +159,7 @@ export const server = http.createServer((q, r) => { const f = file[q.url]; if (!
 server.on("upgrade", (q, s) => {
   s.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " +
     crypto.createHash("sha1").update(q.headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64") + "\r\n\r\n");
-  let held = 0, line = Promise.resolve();
+  let held = 0, line = Promise.resolve(), pushing = false;      // pushing: while her own screen had the sticks. First it lets go
   const send = o => {
     if (!late && !held) { s.write(o); return; }
     const due = Date.now() + late; held++;
@@ -180,6 +180,7 @@ server.on("upgrade", (q, s) => {
       let a;
       if (op === 2) a = answer(t);
       else if (t === "s") { if (her.nav === 1) her.nav = 6; way = []; if (route) { route = null; her.st = 1; her.why = 9; her.f = 0; } d = [0, 0, 1]; }
+      else if (t[0] === "d" && (pushing = /^d,0,0,/.test(t) ? false : pushing || !!her.scr)) her.no = 0;
       else if (her.scr && "drgh".includes(t[0])) her.no = +(t[0] !== "d");             // the arrows are open on her own screen
       else if (t[0] === "d") { d = t.split(",").slice(1).map(Number); at = Date.now(); }
       else if (t[0] === "r") {
@@ -197,7 +198,7 @@ server.on("upgrade", (q, s) => {
       else if (/^zm,\d+$/.test(t)) { const m = +t.slice(3); if (m >= 1 && m <= 20) her.nm = m; }
       else a = answer(t);
       if (silent) continue;
-      const o = t === "m" ? pack() : a ?? { ...her, x: Math.round(her.x), y: Math.round(her.y), h: Math.round(her.h) };
+      const o = t === "m" ? pack() : a ?? { ...her, let: her.scr === undefined ? undefined : +pushing, x: Math.round(her.x), y: Math.round(her.y), h: Math.round(her.h) };
       send(Buffer.isBuffer(o) ? frame(2, o) : frame(1, Buffer.from(JSON.stringify(o))));
     }
   });

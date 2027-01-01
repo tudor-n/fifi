@@ -17,7 +17,7 @@ class Head:
     def v(s, n, t=ctypes.c_int): return t.in_dll(s.c, n)
     def info(s): a = (ctypes.c_int * 3)(); s.c.t_info(a); return WHAT[a[0]], a[1], a[2]
     def clock(s): s.v("now_us", ctypes.c_int64).value = W.us
-    def go(s, d, n): s.clock(); s.ok.append(s.c.step_go(d, n)); s.see(); return s.ok[-1]
+    def go(s, d, n): s.clock(); s.ok.append(s.c.step_go(d, n, s.c.step_stops())); s.see(); return s.ok[-1]
     def stop(s): s.clock(); s.c.step_stop(); s.see()
     def see(s):
         w = s.info()
@@ -204,9 +204,11 @@ for d, n in ((FWD, 500), (BACK, 200), (LEFT, 180)):
 for gap, want in ((290, "on"), (340, "lost")):
     h = Head(); c = h.c; h.b = [1, 1, hl.IDLE, 0, 0, 0, 0, 0, 0]
     def feed(ms, st, x, news): h.v("now_us", ctypes.c_int64).value = ms * 1000; h.b[2], h.b[5] = st, x; c.t_body(*h.b); c.t_feed(news)
-    feed(950, hl.IDLE, 0, 1); c.step_go(FWD, 300)
+    feed(950, hl.IDLE, 0, 1); c.step_go(FWD, 300, c.step_stops())
     for i in range(20): feed(1000 + 50 * i, hl.DRIVE if i > 4 else hl.IDLE, max(0, i - 5) * 5, 1)
     feed(1950 + 280, hl.DRIVE, 75, 0); feed(1950 + gap, hl.DRIVE, 80, 1); check("a heartbeat after %.2f s without one: %s" % (gap / 1000, "goes on" if want == "on" else "over"), h.info()[0] == want, h.info())
+# a stop with nothing on counts for a start that was waiting then
+h = Head(); c = h.c; h.b = [1, 1, hl.IDLE, 0, 0, 0, 0, 0, 0]; c.t_body(*h.b); seen = c.step_stops(); c.step_stop(); a = c.step_go(FWD, 100, seen); w = h.info()[0]; b = c.step_go(FWD, 100, c.step_stops()); check("stopped while it waited: no start; asked anew: she goes", not a and w == "none" and b and h.info()[0] == "on", a, w, b)
 # single rounds fail
 for n_ in (3, 5):
     for d, n in ((FWD, 300), (LEFT, 90)):

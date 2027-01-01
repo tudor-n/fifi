@@ -24,8 +24,9 @@ class Her:
         for p, m in s.push.items():      # a stick that's held: every 50 ms, as web/page.html
             if W.us >= s.next.get(p, 0): s.next[p] = W.us + 50000; s.say(m, p)
     def say(s, m, phone=5): assert s.c.t_ws(phone, m.encode(), s.out); s.last = json.loads(s.out.value); return s.last      # -> her state
-    def open(s, on=True): s.c.step_hold(on)      # as drive_open() / drive_closed()
-    def go(s, d, n): s.ok.append(s.c.step_go(d, n))
+    def open(s, on=True): s.c.t_open() if on else s.c.step_hold(False)      # as drive_open() / drive_closed()
+    def tap(s): s.seen = s.c.step_stops()      # the last tap before go()
+    def go(s, d, n): s.ok.append(s.c.step_go(d, n, getattr(s, "seen", s.c.step_stops()))); s.__dict__.pop("seen", None)
     def finger(s): s.c.step_stop(); s.c.link_pause()      # as drive_touch() while a step is on
 def run(script, secs, each=None, **k):      # script: [(s after S, what(her))]
     h = Her()
@@ -70,6 +71,17 @@ h = run([(-.5, Her.open), (0, lambda h: h.push.__setitem__(5, "d,100,0,1")), (2,
 for t in (.02, .1, .3, 1.5):
     h = run([(-.5, Her.open), (0, lambda h: h.go(FWD, 300)), (t, lambda h: (setattr(h, "x", W.x), h.say("s")))], t + 5); check("a phone's Stop %.2f s into a step: over, she stands" % t, h.info()[0] == "touched" and W.x - h.x < 20 and still_from(t + .6) and h.last["scr"] == 1, h.info(), "%.0f mm more" % (W.x - h.x))
 h = run([(-.5, Her.open), (0, lambda h: h.go(FWD, 300)), (1, lambda h: h.say("s")), (3.5, lambda h: h.go(FWD, 100))], 9); check("  and the next step goes", [q[1] for q in h.ended] == ["touched", "done"], h.ended)
+
+for t in (.9, .5, .05, 0):
+    h = run([(-1.5, Her.open), (-1, Her.tap), (-t, lambda h: h.say("s")), (0, lambda h: h.go(FWD, 300)), (4, Her.tap), (5, lambda h: h.go(FWD, 100))], 10)
+    check("a phone's Stop %.2f s before a step starts, after the last tap: 0 mm" % t, h.ok[0] is False and way(-1, 5) < .1, h.ok, "%.0f mm" % way(-1, 5)); check("  tapped again: she goes", h.ok[1] and [q[1] for q in h.ended] == ["done"] and way(5) > 90, h.ended)
+
+# ---- a phone's order that was already past the check as the arrows opened ----
+for m in ORDERS:
+    for n in (1, 2):
+        def order(h): h.v("opens_in").value = n; h.a = h.say(m)
+        h = run([(0, order), (4, lambda h: h.go(FWD, 100))], 9); check("%s (%s), the arrows open %s: she stays" % (name[m[0]], m, "before it's carried out" if n == 1 else "right after"), h.a["scr"] == 1 and way(0, 4) < .1 and h.nav() in ("none", "stopped"), "%.0f mm" % way(0, 4), h.nav())
+        if m in ("d,100,0,2", "r,1,0,0,300,0"): check("  her own step goes after it", [q[1] for q in h.ended] == ["done"], h.ended)
 
 # ---- the steps, over the real link ----
 for what, d, n in (("10 cm", FWD, 100), ("50 cm", FWD, 500), ("20 cm back", BACK, 200), ("90 degrees to her left", LEFT, 90), ("180 to her right", RIGHT, 180)):

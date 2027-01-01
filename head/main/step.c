@@ -30,6 +30,7 @@ static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
 static step_t info;
 static volatile bool hold;
 static int64_t ended = -OURS;
+static unsigned halts;          // step_stop() so far
 // the step that's on. Everything under mux, link_drive() too: whatever step_feed() was about to send, a stop comes after it
 static struct {
     int dir, amount, last;      // last: heading, 0.1 deg. Going straight: the one at the start
@@ -112,7 +113,7 @@ static void feed(const body_t *b, bool news, bool touch, int64_t now)
     link_drive(s.dir == STEP_FWD ? k : s.dir == STEP_BACK ? -k : 0, s.dir == STEP_LEFT ? -k : s.dir == STEP_RIGHT ? k : 0, 1);
 }
 
-bool step_go(int dir, int amount)
+bool step_go(int dir, int amount, unsigned seen)
 {
     if (dir < STEP_FWD || dir > STEP_RIGHT || amount < 1 || amount > (dir == STEP_FWD ? 500 : dir == STEP_BACK ? 200 : 180)) return false;
     if (!touch_alive() || map_info().nav == NAV_GOING) return false;
@@ -121,7 +122,7 @@ bool step_go(int dir, int amount)
     int64_t now = esp_timer_get_time();
     // standing in the DRIVE of the step before: she may go again. Not when somebody else's sticks move her in it
     bool ours = b.state == ST_DRIVE && !b.starting && now - ended < OURS && !link_steer() && (!b.speed || now - ended < ROLL);
-    bool ok = info.what != STEP_ON && b.online && (ours || !link_moving(b)) && b.state != ST_LOWBATT && b.state != ST_BOOT && b.state != ST_UPDATE;
+    bool ok = seen == halts && info.what != STEP_ON && b.online && (ours || !link_moving(b)) && b.state != ST_LOWBATT && b.state != ST_BOOT && b.state != ST_UPDATE;
     if (ok) {
         s.dir = dir; s.amount = amount;
         s.t0 = s.beat = s.heard = s.wait = now;
@@ -137,8 +138,16 @@ bool step_go(int dir, int amount)
 void step_stop(void)
 {
     portENTER_CRITICAL(&mux);
+    halts++;
     if (info.what == STEP_ON) over(STEP_TOUCHED, W_NONE);
     portEXIT_CRITICAL(&mux);
+}
+unsigned step_stops(void)
+{
+    portENTER_CRITICAL(&mux);
+    unsigned n = halts;
+    portEXIT_CRITICAL(&mux);
+    return n;
 }
 step_t step_info(void)
 {

@@ -8,6 +8,8 @@
 #include "maps.h"
 #include "settings.h"
 #include "step.h"
+#include "themes.h"
+#include "wifi.h"
 
 // ---- the clock, and link.c's endless task on a stack of its own (as in link_test.c)
 static int64_t now, wake, map_at;
@@ -95,9 +97,35 @@ int maps_lines(uint8_t *o) { return 0; }
 maps_state_t maps_state(void) { return (maps_state_t){0}; }
 static int face_now(void) { return 0; }
 static int battery_percent(void) { return 50; }
-static const char *theme_name(void) { return "appy"; }
-static const char *TAG = "net", *ip = "";
+const char *theme_name(void) { return "appy"; }
+themes_state_t themes_state(void) { return (themes_state_t){"appy", 0, ""}; }     // colours don't drive
+maps_r themes_use(const char *id) { return M_OK; }
+maps_r themes_try(const six_t *c) { return M_OK; }
+void themes_end(void) {}
+maps_r themes_save(int i, const six_t *c, const char *name, int *to) { return M_BAD; }
+maps_r themes_delete(int i) { return M_BAD; }
+int themes_list(char *o, int max) { return snprintf(o, max, "{}"); }
+void wifi_awake(void) {}
+wifi_state_t wifi_state(void) { return (wifi_state_t){W_HOME, 0, "192.168.1.5"}; }
+static const char *TAG = "net";
+// her arrows open in the middle of a phone's message: 1 = right after it looked whether they are, 2 = after its order, before it looks again
+int opens_in;
+void t_open(void)                           // as drive_open()
+{
+    step_hold(true);
+    if (moving() || map_info().nav == NAV_GOING) { map_stop(); link_send(CMD_STOP, 0); }
+}
+static bool looks(void)
+{
+    if (opens_in == 2 && ++opens_in) return step_held();
+    if (opens_in == 3) { opens_in = 0; t_open(); return step_held(); }
+    bool was = step_held();
+    if (opens_in == 1) { opens_in = 0; t_open(); }
+    return was;
+}
+#define step_held looks
 #include "net_ws.inc"
+#undef step_held
 
 // ---- the test
 bool t_init(uint8_t *memory)
