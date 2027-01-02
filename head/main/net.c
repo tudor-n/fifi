@@ -568,11 +568,11 @@ static esp_err_t h_ws(httpd_req_t *r)
     maps_state_t m = maps_state();
     themes_state_t t = themes_state();
     int n = snprintf(s, sizeof s,
-                     "{\"on\":%d,\"st\":%d,\"f\":%d,\"mv\":%d,\"pc\":%d,\"ld\":%u,\"x\":%d,\"y\":%d,\"h\":%d,\"v\":%d,\"fr\":%d,\"l\":%d,\"r\":%d,"
+                     "{\"on\":%d,\"st\":%d,\"f\":%d,\"mv\":%d,\"pc\":%d,\"ch\":%d,\"ld\":%u,\"x\":%d,\"y\":%d,\"h\":%d,\"v\":%d,\"fr\":%d,\"l\":%d,\"r\":%d,"
                      "\"why\":%d,\"tof\":%d,\"busy\":%d,\"no\":%d,\"th\":\"%s\",\"tv\":%u,\"tc\":\"%s\","
                      "\"lost\":%d,\"nav\":%d,\"tr\":%d,\"bx\":%d,\"by\":%d,\"ver\":%u,\"vol\":%d,\"li\":%d,\"nap\":%d,\"nm\":%d,"
                      "\"map\":%d,\"rev\":%u,\"lv\":%u,\"learn\":%d,\"kp\":%d,\"sv\":%d,\"dk\":%d,\"td\":%d,\"let\":%d,\"scr\":%d}",
-                     k.online, k.state, face_now(), k.mv, k.mv > 3000 ? battery_percent() : -1, load_rev(), i.x, i.y, i.h, k.speed, k.front, k.left, k.right,
+                     k.online, k.state, face_now(), k.mv, k.mv > 3000 ? battery_percent() : -1, k.online && k.mv > 3000 && battery_charging(), load_rev(), i.x, i.y, i.h, k.speed, k.front, k.left, k.right,
                      k.why, k.flags & 1, !mine, refused, t.id, t.tv, t.c, i.lost, i.nav, i.tries, i.bx, i.by, i.ver, set.volume, set.light, set.sleep, set.wait,
                      m.cur, m.rev, m.lv, m.learn, i.lost && i.same_ok, m.unsaved, i.has_dock, i.to_dock, !!(pushing & bit), step_held());
     return ws_send(r, HTTPD_WS_TYPE_TEXT, s, n);

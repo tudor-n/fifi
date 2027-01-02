@@ -29,6 +29,7 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .batt i{width:26px;height:13px;border:1.5px solid var(--muted);border-radius:4px;padding:1.5px;position:relative}
 .batt i:after{content:"";position:absolute;right:-4.5px;top:3px;width:2.5px;height:4px;border-radius:1px;background:var(--muted)}
 .batt b{display:block;height:100%;border-radius:1.5px;background:var(--onBg)}
+.batt.charging b{width:100%;animation:fill 2.8s ease-in-out infinite}@keyframes fill{from{width:8%}86%,to{width:100%}}
 .batt.low,.batt.low i{color:var(--cautionOnBg);border-color:var(--cautionOnBg)}.batt.low b{background:var(--cautionOnBg)}
 .big{font:var(--dw) 40px/1.08 var(--display);letter-spacing:-.025em;text-wrap:balance}
 .sub{color:var(--muted);margin-top:8px;min-height:46px;text-wrap:pretty}
@@ -281,7 +282,7 @@ const moving=()=>!!(link()&&S.on&&([GESTURE,ROUTE,DRIVE].includes(S.st)||S.nav==
 const free=()=>link()&&S.on&&[IDLE,DOCKED,STOPPED,DRIVE].includes(S.st);
 let seenRoute=0,routeT=0,lastSt=-1;
 function text(el,s){if(el.textContent!==s)el.textContent=s}
-function battery(el){const p=link()&&S.on?S.pc:-1;el.style.visibility=p<0?"hidden":"";el.classList.toggle("low",p<15);el.querySelector("b").style.width=Math.max(8,p)+"%";text(el.lastElementChild,p+"%")}
+function battery(el){const p=link()&&S.on?S.pc:-1;el.style.visibility=p<0?"hidden":"";const c=p>=0&&!!S.ch;el.classList.toggle("low",p<15&&!c);el.querySelector("b").style.width=c?"":Math.max(8,p)+"%";el.classList.toggle("charging",c);text(el.lastElementChild,c?"Charging":p+"%")}
 function update(){
   const now=performance.now();
   if(S){setTheme(S.th,S.tc);

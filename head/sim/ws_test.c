@@ -114,6 +114,7 @@ bool load_preset_remove(const char *n) { note("remove[%s] ", n); return !strcmp(
 int load_json(char *o, int max) { return snprintf(o, max, "{\"things\":[]}"); }
 static int face_now(void) { return 1; }
 static int battery_percent(void) { return 50; }
+static bool battery_charging(void) { return false; }
 static themes_state_t ts = {"appy", 0, ""};
 themes_state_t themes_state(void) { return ts; }
 const char *theme_name(void) { return ts.id; }

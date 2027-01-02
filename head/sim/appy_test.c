@@ -21,6 +21,8 @@ uint32_t esp_rom_crc32_le(uint32_t c, const uint8_t *b, uint32_t n) { return 0; 
 bool store_load_read(void *b, int n) { return false; }
 bool store_load_save(const void *b, int n) { return true; }
 int battery_percent(void) { return 55; }
+static bool plugged;
+bool battery_charging(void) { return plugged; }
 static body_t body; static map_info_t mi;
 body_t link_body(void) { return body; }
 map_info_t map_info(void) { return mi; }
@@ -77,6 +79,7 @@ int main(int argc, char **argv)
     body = (body_t){.online = true, .state = ST_IDLE, .mv = 8000};
     load_put("Cola", "Drink", BY_SCREEN); load_put("", "Tool", BY_PHONE);
     check("state", ask(HTTP_GET, "/appy/state", NULL, NULL, -1) && is("200") && strstr(out, "\"moving\":false") && strstr(out, "\"battery_pct\":55")); file(argv[1], "state.json");
+    check("  on her battery", strstr(out, "\"charging\":false")); plugged = true; ask(HTTP_GET, "/appy/state", NULL, NULL, -1); check("  plugged in", strstr(out, "\"charging\":true")); plugged = false;
     body.state = ST_ROUTE; ask(HTTP_GET, "/appy/state", NULL, NULL, -1); check("  on her way", strstr(out, "\"moving\":true") && strstr(out, "\"busy\":true"));
     body = (body_t){0}; ask(HTTP_GET, "/appy/state", NULL, NULL, -1); check("  her body offline", strstr(out, "\"arm\":\"lost\"") && strstr(out, "\"battery_pct\":null") && strstr(out, "\"carrying\":[{"));
     body = (body_t){.online = true, .state = ST_ROUTE, .mv = 8000};

@@ -187,6 +187,7 @@ static eye_t e[2];
 static float dim, lookx, looky, fromx, fromy, wantx, wanty, mx, my, acc;
 static int64_t look_t0; static int look_len = 1000;
 static int batt = -1;
+static bool plugged;
 static lv_area_t last_eyes;
 
 static int64_t ms_now(void) { return esp_timer_get_time() / 1000; }
@@ -200,6 +201,22 @@ static float key(float t, const float (*k)[2], int n)       // eased keyframes, 
 }
 static float phase(int64_t now, int period) { return ((now - t_shown) % period) / (float)period; }
 
+#define FILL_MS 2400                     // once from left to right, then a moment full
+#define BOLT 388, 30, 440, 92
+#define BAR 116, 388, 364, 406
+static bool bolts(face_t f) { return f == FACE_IDLE || f == FACE_HAPPY || f == FACE_LOVE || f == FACE_BOOP_L || f == FACE_BOOP_R; }     // the others have signs of their own there, or she's moving
+static void bolt(lv_layer_t *l, lv_color_t c)
+{
+    static const int P[2][3][2] = {{{420, 32}, {392, 66}, {418, 66}}, {{408, 90}, {436, 56}, {410, 56}}};
+    for (int i = 0; i < 2; i++) {
+        lv_draw_triangle_dsc_t t;
+        lv_draw_triangle_dsc_init(&t);
+        t.color = c; t.opa = LV_OPA_COVER;
+        for (int j = 0; j < 3; j++) { t.p[j].x = P[i][j][0]; t.p[j].y = P[i][j][1]; }
+        lv_draw_triangle(l, &t);
+    }
+}
+
 static void on_draw(lv_event_t *ev)
 {
     lv_layer_t *l = lv_event_get_layer(ev);
@@ -212,6 +229,7 @@ static void on_draw(lv_event_t *ev)
     blit(l, &eye_m[1], c);
     if (acc < 0.02f) return;
     const uint32_t accent = theme_word(TH.accent, TH.bg), caution = theme_word(TH.caution, TH.bg);      // the signs are words too. Only her eyes keep a colour that can't be seen
+    if (plugged && bolts(shown)) bolt(l, mix(accent, acc));
     switch (shown) {
     case FACE_ARRIVED:
         for (int i = 0; i < 3; i++) blit(l, &star_m[i], mix(accent, acc));
@@ -244,7 +262,7 @@ static void on_draw(lv_event_t *ev)
         }
         if (batt >= 0) {
             box(l, 120, 392, 240, 10, 5, TH.own ? mix(accent, 0.3f * acc) : mix(TH.surface, acc), 0);
-            box(l, 120, 392, LV_MAX(10, 240 * batt / 100), 10, 5, mix(accent, acc), 0);
+            box(l, 120, 392, LV_MAX(10, plugged ? 240 * smooth(phase(now, FILL_MS + 400) * (FILL_MS + 400) / FILL_MS) : 240 * batt / 100), 10, 5, mix(accent, acc), 0);
         }
         break;
     default: break;
@@ -356,7 +374,8 @@ static void tick(lv_timer_t *t)
             dirty(star_m[i].x, star_m[i].y, star_m[i].x + SN, star_m[i].y + SN);
         }
     } else if (shown == FACE_LIFT && (odd++ & 1)) dirty(200, 318, 280, 420);
-    else if (shown == FACE_ASLEEP && (odd++ & 1)) { dirty(346, 26, 430, 152); if (fading) dirty(116, 388, 364, 406); }
+    else if (shown == FACE_ASLEEP && (odd++ & 1)) { dirty(346, 26, 430, 152); if (fading || plugged) dirty(BAR); }
+    else if (fading && plugged && bolts(shown)) dirty(BOLT);
     else if (fading && shown == FACE_EDGE) dirty(76, 420, 404, 434);
     else if (fading && shown == FACE_STARTLED) { dirty(360, 30, 479, 110); dirty(56, 196, 72, 268); dirty(408, 196, 424, 268); }
     else if (fading && shown == FACE_LOW) dirty(376, 40, 446, 76);
@@ -393,4 +412,10 @@ void face_look_auto(void)
     manual = false; fromx = lookx; fromy = looky; wantx = wanty = 0; look_t0 = ms_now(); look_len = 900; next_look = ms_now() + 2500;
 }
 void face_battery(int p) { batt = p; }
+void face_charging(bool on)
+{
+    if (on == plugged) return;
+    plugged = on;
+    dirty(BOLT); dirty(BAR);
+}
 void face_redraw(void) { lv_obj_set_style_bg_color(lv_obj_get_parent(canvas), lv_color_hex(TH.bg), 0); lv_obj_invalidate(canvas); }

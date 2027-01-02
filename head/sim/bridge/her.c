@@ -112,6 +112,7 @@ bool step_busy(void) { return false; }
 static bool no_orders(void) { return false; }   // no update comes in
 static int face_now(void) { return 0; }
 static int battery_percent(void) { return 55; }
+static bool battery_charging(void) { return false; }
 void wifi_awake(void) {}
 wifi_state_t wifi_state(void) { return (wifi_state_t){W_HOME, 0, "192.168.1.5"}; }
 static const char *TAG = "net";

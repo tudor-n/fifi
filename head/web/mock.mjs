@@ -5,7 +5,7 @@ import http from "node:http"; import crypto from "node:crypto"; import fs from "
 import "./mapdef.js";
 const M = globalThis.MapDef, SH = [80, 59, 59], LETTERS = "ABCDEF";
 const dir = path.dirname(fileURLToPath(import.meta.url)), port = +process.argv[2] || 8123;
-export const her = { on: 1, st: 1, f: 0, mv: 7620, pc: 55, x: 0, y: 0, h: 0, v: 0, fr: 255, l: 0, r: 0, why: 0, tof: 1, busy: 0, no: 0, th: "appy", lost: 0, nav: 0, tr: 0, bx: 0, by: 0, ver: 1, vol: 100, li: 100, nap: 1, nm: 3, map: 0, rev: 0, lv: 0, learn: 1, kp: 0, sv: 0, dk: 0, td: 0, scr: 0, tv: 0 };
+export const her = { on: 1, st: 1, f: 0, mv: 7620, pc: 55, ch: 0, x: 0, y: 0, h: 0, v: 0, fr: 255, l: 0, r: 0, why: 0, tof: 1, busy: 0, no: 0, th: "appy", lost: 0, nav: 0, tr: 0, bx: 0, by: 0, ver: 1, vol: 100, li: 100, nap: 1, nm: 3, map: 0, rev: 0, lv: 0, learn: 1, kp: 0, sv: 0, dk: 0, td: 0, scr: 0, tv: 0 };
 export const got = [], asked = [];             // what the phone sent: orders (text or a Buffer), and what it only asked for
 const links = new Set;
 let d = [0, 0, 1], at = 0, route = null, setOff, driver = null, driverAt = 0, silent = false, late = 0, away = false, edge = 500;

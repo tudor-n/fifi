@@ -389,6 +389,36 @@ static void wears(void)
 #undef OWN
     wear(-1); settings_light(100); settings_volume(100, false); settings_wait(3); run(300);
 }
+// plugged in, as she shows it
+static int bar_end(void)                                // how far the bar under her sleeping eyes is filled: the last column like its start
+{
+    int x = 125;
+    while (x < 356 && gap(125, 397, x, 397) < 12) x++;
+    return x;
+}
+static void charging_checks(void)
+{
+    idle_body(); body.mv = 7600; screens_command("auto"); run(70000);
+    check("on her battery: no bolt", !battery_charging() && !any(388, 30, 440, 92));
+    char pct[8]; screens_command("status"); run(600); snprintf(pct, 8, "%d", battery_percent()); check("  status: On battery, her %", find(lv_screen_active(), "On battery") && find(lv_screen_active(), pct));
+    body.mv = 8000; run(15000); check("plugged in: status says Charging", find(lv_screen_active(), "Charging") && !find(lv_screen_active(), "On battery"));
+    check("  and no number, it'd be the charger's", find(lv_screen_active(), "\xE2\x80\x93") && (snprintf(pct, 8, "%d", battery_percent()), !find(lv_screen_active(), pct))); shot("status-charging");
+    screens_command("auto"); run(1500); check("  a bolt beside her eyes", any(388, 30, 440, 92)); shot("charging");
+    screens_command("low"); run(1500); check("  not over the battery sign", any(370, 36, 446, 80)); shot("charging-low"); screens_command("auto");
+    screens_command("asleep"); run(1500); shot("charging-asleep");
+    int lo = 480, hi = 0, back = 0, was = bar_end(), jumps = 0;
+    for (int i = 0; i < 150; i++) {                     // 6 s
+        run(40); int e = bar_end(); lo = LV_MIN(lo, e); hi = LV_MAX(hi, e);
+        if (e < was - 100) back++; else if (e < was - 3) jumps++;
+        was = e;
+    }
+    check("asleep: her bar fills from the left to the end, over and over", lo < 170 && hi > 340 && back >= 2); check("  never backwards in between", !jumps);
+    body.mv = 7600; run(15000); lo = 480; hi = 0;
+    for (int i = 0; i < 100; i++) { run(40); int e = bar_end(); lo = LV_MIN(lo, e); hi = LV_MAX(hi, e); }
+    check("pulled out while asleep: her level again, still", hi - lo <= 1 && abs(lo - (120 + 240 * battery_percent() / 100)) <= 6);
+    screens_command("auto"); run(1500); check("  awake: no bolt", !any(388, 30, 440, 92));
+    body = (body_t){0}; run(1500);
+}
 // her Theme tab. Slots 0..5: two in a row, from the top
 static lv_obj_t *tile_in(lv_obj_t *o, const char *name, int x, int y)
 {
@@ -636,7 +666,7 @@ static void battery_checks(void)
         if (i >= 20) { lo = LV_MIN(lo, battery_percent()); hi = LV_MAX(hi, battery_percent()); }
     }
     check("+-60 mV around 7800: after a minute it moves by 2 at most", lo >= 67 && hi <= 71 && hi - lo <= 2);
-    int was = settled(7800); reads(7500, false, 60000); check("300 mV lower while driving: held", was == 69 && battery_percent() == was);
+    settled(8400); int was = settled(7800); reads(7500, false, 60000); check("300 mV lower while driving: held", was == 69 && battery_percent() == was);
     reads(7500, true, 9000); check("9 s after she stopped: still held", battery_percent() == was);
     reads(7500, true, 11000); check("then it glides", battery_percent() < was && battery_percent() > 41);
     reads(7500, true, 50000); check("70 s after: the new level", battery_percent() == 41);
@@ -655,6 +685,22 @@ static void battery_on_the_way(void)                   // the display restarted 
     reads(8000, true, 9000); check("  9 s after she stopped: still held", battery_percent() == 29);
     reads(8000, true, 1500); check("  then replaced, not averaged in", battery_percent() == 85);
 }
+static void charger_checks(void)                       // her charger lifts the reading at once, pulled out it falls back
+{
+    battery_light(10);
+    reads(7700, true, 60000); check("on her battery: not charging", !battery_charging());
+    reads(8000, true, 6000); check("plugged in, 6 s: not sure yet", !battery_charging());
+    reads(8000, true, 9000); check("  15 s: charging", battery_charging());
+    for (int i = 0; i < 200; i++) reads(8000 + i + rand() % 121 - 60, true, 3000);
+    check("  10 minutes on, climbing: still", battery_charging());
+    reads(7900, false, 20000); check("  a gesture on the cable: still", battery_charging()); reads(8200, true, 30000); check("  and after it", battery_charging());
+    reads(7800, true, 15000); check("pulled out: 15 s later not any more", !battery_charging());
+    check("  and her % is the battery's again, nothing of the charger in it", battery_percent() == 69);
+    reads(7800, false, 30000); reads(7500, false, 60000); reads(7700, true, 60000); check("after a drive: not charging", !battery_charging());
+    battery_light(100); reads(7570, true, 60000); battery_light(10); reads(7700, true, 60000); check("the screen dims: not charging", !battery_charging());
+    for (int i = 0; i < 2000; i++) { reads(7700 + rand() % 121 - 60, true, 3000); if (battery_charging()) break; }
+    check("100 minutes of its normal jumping: never", !battery_charging());
+}
 static void as_after_boot(void (*f)(void))             // battery.c keeps its state: each story in a fresh copy of the program
 {
     int st = 1;
@@ -665,7 +711,7 @@ static void as_after_boot(void (*f)(void))             // battery.c keeps its st
 int main(int c, char **v)
 {
     load_start();
-    as_after_boot(battery_checks); as_after_boot(battery_on_the_way);
+    as_after_boot(battery_checks); as_after_boot(battery_on_the_way); as_after_boot(charger_checks);
     dir = v[1];
     lv_init();
     lv_tick_set_cb(ms);
@@ -856,6 +902,7 @@ int main(int c, char **v)
     free_checks();
     why_checks();
     theme_checks();
+    charging_checks();
     screens_command("auto"); body = (body_t){0}; run(2500);
     sim_drive();
     sim_send();

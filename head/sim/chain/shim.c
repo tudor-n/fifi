@@ -150,6 +150,7 @@ int maps_lines(uint8_t *o) { return 0; }
 maps_state_t maps_state(void) { return (maps_state_t){0}; }
 static int face_now(void) { return 0; }
 static int battery_percent(void) { return 50; }
+static bool battery_charging(void) { return false; }
 const char *theme_name(void) { return "appy"; }
 themes_state_t themes_state(void) { return (themes_state_t){"appy", 0, ""}; }     // colours don't drive
 maps_r themes_use(const char *id) { return M_OK; }
