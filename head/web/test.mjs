@@ -3,6 +3,9 @@ import fs from "node:fs"; import path from "node:path"; import zlib from "node:z
 import { start, crowded } from "./harness.mjs";
 const { her, got, asked, set, switchOn, book, wall, server, out, sleep, cdp, js, size, shot, touch, mid, tap, second, taps, txt, check, errors, end } = await start(8124, 9333);
 check("home: ready, battery", await txt("#hbig") === "Ready when you are" && await txt("#batt") === "55%", await txt("#hbig"), await txt("#batt")); await shot("home");
+{ set({ pc: 85, ch: 1 }); await sleep(500); check("plugged in: says Charging, no number", await txt("#batt") === "Charging" && await txt("#dbatt") === "Charging", await txt("#batt")); await shot("home-charging");
+  set({ pc: 4 }); await sleep(500); check("  not in the warning colour", !await js(`document.querySelector("#batt").classList.contains("low")`));
+  set({ pc: 55, ch: 0 }); await sleep(500); check("  pulled out: her % again", await txt("#batt") === "55%", await txt("#batt")); }
 check("nothing sent to her by just looking", got.length === 0, got);
 // settings: volume and brightness (her side: head/main/net.c)
 { const val = s => js(`document.querySelector("${s}").getAttribute("aria-valuenow")`), off = s => js(`document.querySelector("${s}").getAttribute("aria-disabled")`);

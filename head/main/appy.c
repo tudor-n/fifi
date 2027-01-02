@@ -45,9 +45,9 @@ static esp_err_t h_state(httpd_req_t *r)
     if (b.online && b.mv > 3000) snprintf(pc, sizeof pc, "%d", battery_percent());
     // live false: she takes no orders from Appy yet (/appy/say)
     int n = snprintf(s, 400, "{\"live\":false,\"awake\":%s,\"limp\":%s,\"arm\":\"%s\",\"page_open\":true,\"busy\":%s,\"moving\":%s,"
-                     "\"voice_mode\":null,\"appy_mode\":null,\"seq\":0,\"battery_pct\":%s,\"docked\":%s,",
+                     "\"voice_mode\":null,\"appy_mode\":null,\"seq\":0,\"battery_pct\":%s,\"charging\":%s,\"docked\":%s,",
                      b.online ? "true" : "false", moves ? "false" : "true", b.online ? "up" : "lost", busy ? "true" : "false", moves ? "true" : "false",
-                     pc, b.online && b.state == ST_DOCKED ? "true" : "false");
+                     pc, b.online && b.mv > 3000 && battery_charging() ? "true" : "false", b.online && b.state == ST_DOCKED ? "true" : "false");
     n += load_appy(s + n, OUT_MAX - n - 1);
     s[n++] = '}';
     esp_err_t e = answer(r, "200 OK", s, n);

@@ -325,13 +325,14 @@ static void fill_status(void)
     body_t b = link_body();
     char s[16];
     bool on = b.online && b.mv > 3000;
+    bool plugged = on && battery_charging();          // no number then: it'd be the charger's voltage
     snprintf(s, sizeof s, "%d", battery_percent());
-    set_text(v_pct, on ? s : "\xE2\x80\x93");
-    lv_obj_set_style_text_opa(v_sign, on ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+    set_text(v_pct, on && !plugged ? s : "\xE2\x80\x93");
+    lv_obj_set_style_text_opa(v_sign, on && !plugged ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
     lv_obj_align_to(v_sign, v_pct, LV_ALIGN_OUT_RIGHT_BOTTOM, 0, -(inter_sb_136.base_line - inter_sb_52.base_line));
     bool low = b.state == ST_LOWBATT;
-    set_text(v_state, !b.online ? "Body offline" : b.state == ST_UPDATE ? "Updating" : low ? "Low battery" : "On battery");
-    lv_obj_set_style_text_color(v_state, C(theme_word(!b.online || low ? TH.caution : TH.ok, TH.bg)), 0);
+    set_text(v_state, !b.online ? "Body offline" : b.state == ST_UPDATE ? "Updating" : plugged ? "Charging" : low ? "Low battery" : "On battery");
+    lv_obj_set_style_text_color(v_state, C(theme_word(!b.online || (low && !plugged) ? TH.caution : TH.ok, TH.bg)), 0);
     char in_her[200];
     load_line(in_her, sizeof in_her, &inter_20, 290);
     const char *t[3] = {in_her, "Not built yet", !b.online ? "Offline" : b.state == ST_STOPPED ? "Stopped" : "Link OK"};
@@ -807,6 +808,7 @@ static void tick(lv_timer_t *t)
         if (b.online && fresh && !net_updating()) link_send(CMD_TAP, 0);
     }
     face_battery(b.online && b.mv > 3000 ? battery_percent() : -1);
+    face_charging(b.online && b.mv > 3000 && battery_charging());
     trip_tick(now);
 
     two_fingers(now);

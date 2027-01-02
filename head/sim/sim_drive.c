@@ -88,7 +88,7 @@ static void adding_up(void)
     int64_t t = us / 1000;
     check("3 taps forward = 30 cm, hands off", sum("30", "cm") && line("Hands off")); shot("drive-30cm");
     run(880); check("  not before 1 s", !go.n);
-    run(200); check("  then once, 300 mm", went(STEP_FWD, 300) && go.at - t >= 900 && go.at - t <= 1060);
+    run(260); check("  then once, 300 mm", went(STEP_FWD, 300) && go.at - t >= 900 && go.at - t <= 1120);    // she looks every 60 ms: where that falls differs
     check("  she moves: touch her to stop", line("Touch her to stop") && sum("30", "cm"));
     run(3000); check("  only once", go.n == 1);
     fresh(); for (int i = 0; i < 5; i++) tap(UP);

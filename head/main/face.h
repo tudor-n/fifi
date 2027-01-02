@@ -23,4 +23,5 @@ int face_find(const char *name);            // -1 = unknown
 void face_look(float x, float y);           // -1..1: eyes follow a finger
 void face_look_auto(void);
 void face_battery(int percent);             // bar under the sleeping eyes; -1 = unknown, no bar
+void face_charging(bool on);                 // a bolt beside her eyes; asleep: that bar fills from left to right, over and over
 void face_redraw(void);
